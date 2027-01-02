@@ -105,10 +105,12 @@ public final class StripePaymentSheetPresenter: PaymentSheetPresenting {
         } else {
             configuration.primaryButtonLabel = buttonLabel
         }
-        return await present(PaymentSheet(setupIntentClientSecret: setupIntentClientSecret, configuration: configuration))
+        let sheet = PaymentSheet(setupIntentClientSecret: setupIntentClientSecret, configuration: configuration)
+        return await present(sheet) { StripeFault.words($0, while: bankAccount ? .savesAccount : .savesCard) }
     }
 
     /// The bank's own approval of a payment on a card that is already saved: its page alone, with no card to pick again.
+    /// An empty message: how it ended isn't known here, and the server has to be asked.
     func approve(clientSecret: String, paymentMethodId: String, publishableKey: String?) async -> PaymentSheetOutcome {
         StripeBootstrap.configure(publishableKey: publishableKey ?? "")
         guard let presenter = AppWindow.topViewController else {
@@ -125,8 +127,7 @@ public final class StripePaymentSheetPresenter: PaymentSheetPresenting {
                 case .succeeded: continuation.resume(returning: .completed)
                 case .canceled: continuation.resume(returning: .canceled)
                 default:
-                    let words = error?.localizedDescription ?? "Your bank didn't approve this. Try another card."
-                    continuation.resume(returning: .failed(message: words))
+                    continuation.resume(returning: .failed(message: StripeFault.words(error, while: .approves)))
                 }
             }
         }
@@ -158,7 +159,10 @@ public final class StripePaymentSheetPresenter: PaymentSheetPresenting {
 
     // MARK: - Presentation
 
-    private func present(_ sheet: PaymentSheet) async -> PaymentSheetOutcome {
+    private func present(
+        _ sheet: PaymentSheet,
+        words: @escaping @MainActor (any Error) -> String = { $0.localizedDescription }
+    ) async -> PaymentSheetOutcome {
         guard let presenter = AppWindow.topViewController else {
             return .failed(message: "Couldn't present the payment sheet. Please try again.")
         }
@@ -172,7 +176,7 @@ public final class StripePaymentSheetPresenter: PaymentSheetPresenting {
                 case .canceled:
                     continuation.resume(returning: .canceled)
                 case let .failed(error):
-                    continuation.resume(returning: .failed(message: error.localizedDescription))
+                    continuation.resume(returning: .failed(message: words(error)))
                 }
             }
         }

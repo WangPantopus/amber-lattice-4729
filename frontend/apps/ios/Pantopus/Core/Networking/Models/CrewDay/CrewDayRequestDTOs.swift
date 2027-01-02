@@ -288,6 +288,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     @KeptPart var title: String?
     @KeptPart var text: String?
     @KeptPart var crewDayId: String?
+    @KeptPart var yesAhead: CrewDayYesAheadDTO?
 
     private enum CodingKeys: String, CodingKey {
         case id, status, crew, included, excluded, note, can, title, text, works, group
@@ -323,6 +324,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         case askedAgain = "asked_again"
         case crewDayId = "crew_day_id"
         case teamId = "team_id"
+        case yesAhead = "yes_ahead"
     }
 }
 

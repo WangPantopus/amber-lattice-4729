@@ -67,10 +67,20 @@ struct CrewDayListDTO: Decodable, Hashable {
     struct Service: Decodable, Hashable, Identifiable {
         @Kept var key: String
         @Kept var label: String
+        /// The name in the crew's own list, which also says that no such day can open yet. Homes read `label`.
+        @KeptPart var formLabel: String?
+        /// Why no day of this kind can open now.
+        @KeptPart var closedText: String?
         @Kept var included: [String]
 
         var id: String {
             key
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case key, label, included
+            case formLabel = "form_label"
+            case closedText = "closed_text"
         }
     }
 
@@ -103,6 +113,8 @@ struct CrewDayListDTO: Decodable, Hashable {
     @KeptPart var templates: [CrewDayTemplateDTO]?
     @KeptPart var pilot: CrewDayPilotDTO?
     @KeptPart var holdTexts: CrewDayHoldTexts?
+    /// Who collects the sales tax, in the server's words; nil while that isn't known, and then nothing is said of it.
+    @KeptPart var taxNote: String?
     let limits: Limits
 
     private enum CodingKeys: String, CodingKey {
@@ -115,6 +127,7 @@ struct CrewDayListDTO: Decodable, Hashable {
         case paidRoutes = "paid_routes"
         case myStops = "my_stops"
         case holdTexts = "hold_texts"
+        case taxNote = "tax_note"
     }
 }
 
@@ -140,6 +153,8 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var note: String?
     @KeptPart var priceCents: Int?
     @KeptPart var fee: CrewDayFeeDTO?
+    /// Instead of the fee while the crew's share isn't known: "Being worked out".
+    @KeptPart var feeNote: String?
     @KeptPart var scope: String?
     @KeptPart var serviceDate: String?
     @Kept var visitText: String
@@ -148,6 +163,8 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var accessNote: String?
     @Kept var hasAccessNote: Bool
     @KeptPart var problem: CrewDayProblemDTO?
+    /// The dates it was offered last, while it waits for another day.
+    @KeptPart var newDates: CrewDayDatesDTO?
     /// When its address, and how to get in, open for this reader; nil once open, or when they won't.
     @KeptPart var addressOpensText: String?
     @KeptPart var accessOpensText: String?
@@ -177,6 +194,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     /// What the household pays after refunds: the most a lower price can be.
     @KeptPart var paysNowCents: Int?
     @KeptList var extras: [CrewDayTakenExtraDTO]
+    @KeptList var asks: [CrewDayAskDTO]
     @KeptPart var onDay: CrewDayOnDayDTO?
     /// Nobody could get in, and the crew went on. Last on the route, until there is a way in.
     @Kept var skipped: Bool
@@ -205,13 +223,21 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         addressOpensText ?? accessOpensText
     }
 
-    /// Its address while the server opens it, else "Home A".
+    /// Its address while the server opens it. One without a street is none: nobody is sent to a town.
+    var openAddress: CrewDayAddressDTO? {
+        address.flatMap { $0.line.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+    }
+
+    /// Its address while it is open, else "Home A".
     var shownName: String {
-        address?.line ?? label
+        openAddress?.line ?? label
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, extras, fee, minutes, skipped
+        case feeNote = "fee_note"
+        case asks
+        case newDates = "proposal"
         case aboutText = "about_text"
         case movedText = "moved_text"
         case addressShared = "address_shared"
@@ -269,19 +295,25 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
     @KeptPart var netCents: Int?
     @Kept var included: [String]
     @Kept var canMessage: Bool
-    @KeptList var asks: [CrewDayAskDTO]
+    /// Why no extra work can be proposed here just now, for whoever may set prices.
+    @KeptPart var extraNotNowText: String?
 
     var id: String {
         home.id
     }
 
+    var asks: [CrewDayAskDTO] {
+        home.asks
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case day, thread, photos, summary, included, asks
+        case day, thread, photos, summary, included
         case requestPhotos = "request_photos"
         case problemPhotos = "problem_photos"
         case photoOut = "photo_out"
         case netCents = "net_cents"
         case canMessage = "can_message"
+        case extraNotNowText = "extra_not_now_text"
     }
 
     init(from decoder: any Decoder) throws {
@@ -297,7 +329,7 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
         _netCents = try container.decode(KeptPart<Int>.self, forKey: .netCents)
         _included = try container.decode(Kept<[String]>.self, forKey: .included)
         _canMessage = try container.decode(Kept<Bool>.self, forKey: .canMessage)
-        _asks = try container.decode(KeptList<CrewDayAskDTO>.self, forKey: .asks)
+        _extraNotNowText = try container.decode(KeptPart<String>.self, forKey: .extraNotNowText)
     }
 }
 
@@ -310,27 +342,6 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
 
         var id: String {
             key
-        }
-    }
-
-    struct Route: Decodable, Hashable, Identifiable {
-        @Kept var date: String
-        @Kept var dateText: String
-        @KeptList var stops: [CrewDayHomeDTO]
-        @KeptList var offRoute: [CrewDayHomeDTO]
-        @Kept var done: Int
-        @Kept var total: Int
-        /// None on a day that doesn't say how long a home takes.
-        @KeptPart var time: CrewDayRouteTimeDTO?
-
-        var id: String {
-            date
-        }
-
-        private enum CodingKeys: String, CodingKey {
-            case date, stops, done, total, time
-            case dateText = "date_text"
-            case offRoute = "off_route"
         }
     }
 
@@ -405,6 +416,8 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @Kept var invitationsOpened: Int
     /// That Pantopus keeps a note of who opened a home's address; nil from a server that keeps none.
     @KeptPart var addressNoteText: String?
+    /// The server knows a press that reaches every home by its number. Without it the same press again reaches them twice.
+    @KeptPart var onceNumbers: Bool?
 
     var id: String {
         offer.id
@@ -431,6 +444,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         case credits
         case invitationsOpened = "invitations_opened"
         case addressNoteText = "address_note_text"
+        case onceNumbers = "once_numbers"
     }
 
     init(from decoder: any Decoder) throws {
@@ -468,5 +482,6 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _credits = try container.decode(KeptList<CrewDayCreditDTO>.self, forKey: .credits)
         _invitationsOpened = try container.decode(Kept<Int>.self, forKey: .invitationsOpened)
         _addressNoteText = try container.decode(KeptPart<String>.self, forKey: .addressNoteText)
+        _onceNumbers = try container.decode(KeptPart<Bool>.self, forKey: .onceNumbers)
     }
 }

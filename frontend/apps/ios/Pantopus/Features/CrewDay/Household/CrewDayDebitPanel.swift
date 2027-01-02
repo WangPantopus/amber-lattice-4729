@@ -8,9 +8,11 @@ import SwiftUI
 extension CrewDayVisitView {
     func state(_ visit: CrewDayVisitDTO) -> some View {
         let showsBank = visit.needsBankWords
+        // The server's title is still the one from before the approval.
+        let isApproved = visit.paymentApproved == true && visit.payBeside("pay") != nil
         return CrewDayStateCard(
             tone: showsBank ? "info" : visit.state.tone,
-            title: showsBank ? "Bank payment" : visit.state.title,
+            title: showsBank ? "Bank payment" : isApproved ? "Your bank gave its approval" : visit.state.title,
             words: showsBank ? visit.bankWords ?? "" : visit.state.body,
             deadline: visit.waitsForBank ? nil : visit.state.deadlineLine
         ) {

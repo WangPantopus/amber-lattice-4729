@@ -240,6 +240,27 @@ struct CrewDayFormBody: Encodable {
     }
 }
 
+/// What is changed on a saved day, and nothing else of its form.
+struct CrewDayEditBody: Encodable {
+    var fields: CrewDayFormBody.Fields
+    /// The version of the day it was read from, as the server gave it: once the day is another one, the server saves nothing.
+    var version: String?
+    /// The crew picked the number of homes itself: then it stands, also when nothing else would say so.
+    var hasPickedPlaces = false
+
+    private enum CodingKeys: String, CodingKey {
+        case version = "form_version"
+        case hasPickedPlaces = "capacity_picked"
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try fields.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(version, forKey: .version)
+        if hasPickedPlaces { try container.encode(true, forKey: .hasPickedPlaces) }
+    }
+}
+
 /// New dates to offer: two or three for a whole day, one to three for one home.
 struct CrewDayDatesBody: Encodable, Hashable {
     struct Day: Encodable, Hashable {

@@ -59,16 +59,13 @@ struct CrewDayStatementView: View {
             CrewDayStateCard(tone: "neutral", title: "No homes to show for this day", words: "Once a home reserves, its amounts are here.")
                 .crewDaySection(.leading, 1)
         } else {
-            sum(statement).crewDaySection(.leading, 1)
-            if let delayed = statement.delayed { waiting(delayed, statement).crewDaySection(.leading, 2) }
-            CrewDayPanel(title: "Every dollar", identifier: "crewDay.statement.lines") {
-                CrewDayRows(rows: statement.lines.map {
-                    .init(label: $0.label, value: CrewDayMoney.text($0.amountCents), isStrong: $0.key == "net")
-                })
-                if let tax = statement.tax { CrewDayWords(text: tax.text, isQuiet: true) }
-                if let open = statement.open { CrewDayWords(text: open.text, isQuiet: true) }
+            if let working = statement.working, working.all {
+                unknown(working, statement).crewDaySection(.leading, 1)
+            } else {
+                sum(statement).crewDaySection(.leading, 1)
             }
-            .crewDaySection(.leading, 3)
+            if let delayed = statement.delayed { waiting(delayed, statement).crewDaySection(.leading, 2) }
+            if statement.working?.all != true { lines(statement).crewDaySection(.leading, 3) }
             CrewDayPanel(title: "By home", identifier: "crewDay.statement.homes") {
                 ForEach(statement.homes) { home in
                     if home.id != statement.homes.first?.id { Divider().overlay(Theme.Color.appBorder) }
@@ -77,6 +74,25 @@ struct CrewDayStatementView: View {
             }
             .crewDaySection(.trailing, 4)
             more.crewDaySection(.trailing, 5)
+        }
+    }
+
+    private func lines(_ statement: CrewDayStatementDTO) -> some View {
+        CrewDayPanel(title: "Every dollar", identifier: "crewDay.statement.lines") {
+            CrewDayRows(rows: statement.lines.map {
+                .init(label: $0.label, value: CrewDayMoney.text($0.amountCents), isStrong: $0.key == "net")
+            })
+            if let tax = statement.tax { CrewDayWords(text: tax.text, isQuiet: true) }
+            if let open = statement.open { CrewDayWords(text: open.text, isQuiet: true) }
+        }
+    }
+
+    /// Without one known share there is no sum: only what is open, in the server's words.
+    private func unknown(_ working: CrewDayWorkingDTO, _ statement: CrewDayStatementDTO) -> some View {
+        CrewDayPanel(identifier: "crewDay.statement.sum") {
+            CrewDayWords(text: statement.state.title, isQuiet: true)
+            CrewDayWords(text: statement.open?.text ?? working.text)
+            if let note = statement.payoutNote, !note.isEmpty { CrewDayWords(text: note) }
         }
     }
 
@@ -123,19 +139,21 @@ struct CrewDayStatementView: View {
                 CrewDayWords(text: moved).accessibilityIdentifier("crewDay.statement.moved")
             }
             if let rows = Self.rows(home) { CrewDayRows(rows: rows) }
-            CrewDayWords(text: "Payout: \(home.payout.text)", isQuiet: true)
+            // Its payout would only say the same once more.
+            if !home.working { CrewDayWords(text: "Payout: \(home.payout.text)", isQuiet: true) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.statement.home")
     }
 
-    /// Nil where there is no price yet.
+    /// Nil where there is no price yet, or the crew's share of it isn't known.
     private static func rows(_ home: CrewDayStatementDTO.Home) -> [CrewDayRows.Row]? {
-        guard let net = home.netCents, let paid = home.paidCents else { return nil }
+        guard !home.working, let net = home.netCents, let paid = home.paidCents else { return nil }
         var rows: [CrewDayRows.Row] = [.init(label: home.counted ? "They paid" : "They pay", value: CrewDayMoney.text(paid))]
         if home.refundedCents != 0 { rows.append(.init(label: "Went back", value: CrewDayMoney.text(-home.refundedCents))) }
         if let fee = home.feeCents, fee != 0 { rows.append(.init(label: "Pantopus fee", value: CrewDayMoney.text(-fee))) }
         if let card = home.cardFeeCents, card != 0 { rows.append(.init(label: "Card fee", value: CrewDayMoney.text(-card))) }
+        rows += CrewDayRows.Row.collectedTax(home.taxWithheldCents)
         let waits = ["paused", "disputed"].contains(home.payout.key)
         rows.append(.init(
             label: waits ? "Waits" : home.final ? "You get" : "You'd get",
@@ -182,7 +200,7 @@ struct CrewDayStatementCSV: View {
     @State private var visible = false
     @State private var isExporting = false
     @State private var isSharing = false
-    /// The copy there is, also after its share sheet was closed without sharing it: until it is shared, replaced or left.
+    /// The copy there is, as long as its share sheet is open.
     @State private var file: File?
     @State private var problem: String?
 
@@ -192,9 +210,11 @@ struct CrewDayStatementCSV: View {
             CrewDayIconButton(title: "Share as a spreadsheet", icon: .download, isBusy: isExporting) { Task { await export() } }
                 .disabled(isExporting)
                 .accessibilityIdentifier("crewDay.statement.csv")
-                .systemShareSheet(isPresented: $isSharing, onCompleted: discard) { [file?.url].compactMap { $0 } }
+                .systemShareSheet(isPresented: $isSharing) { [file?.url].compactMap { $0 } }
         }
         .onAppear { visible = true }
+        // Shared or not: nothing of it stays behind once the sheet is closed.
+        .onChange(of: isSharing) { _, isOpen in if !isOpen { discard() } }
         .onDisappear(perform: clear)
         .onChange(of: reader.isCurrentReader) { _, current in if !current { clear() } }
     }

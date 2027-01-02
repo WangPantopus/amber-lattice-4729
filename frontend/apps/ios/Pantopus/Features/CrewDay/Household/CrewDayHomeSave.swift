@@ -14,6 +14,9 @@ struct CrewDayHomeSave: View {
     @State private var record: CrewDayHomeSaveDTO?
     @State private var isOpen = false
     @State private var editsProfile = false
+    /// Why it was refused, once the sheet with the names has closed over it.
+    @State private var refusal: String?
+    @Environment(\.scenePhase) private var scenePhase
 
     /// The one reason a person can do something about here.
     private var needsAge: String? {
@@ -40,31 +43,60 @@ struct CrewDayHomeSave: View {
                     CrewDayIconButton(title: "Add my date of birth", icon: .user) { editsProfile = true }
                         .accessibilityIdentifier("crewDay.homeSave.addAge")
                 }
+            } else if let refusal {
+                CrewDayPanel(identifier: "crewDay.homeSave.refused") { CrewDayProblemNote(text: refusal) }
             }
         }
-        .padding(.bottom, record?.saved == true || record?.canSave == true || needsAge != nil ? Spacing.s4 : Spacing.s0)
+        .padding(.bottom, showsSomething ? Spacing.s4 : Spacing.s0)
         .task(id: visitId) { await read() }
+        // Who may read the home's record can change while the app is away. The open sheet asks for itself.
+        .onChange(of: scenePhase) { _, now in if now == .active, !isOpen { Task { await read() } } }
         .sheet(isPresented: $editsProfile, onDismiss: { Task { await read() } }, content: {
             EditProfileView().presentationSizingPageOnIPad()
         })
         .sheet(isPresented: $isOpen) {
-            if record != nil { CrewDayHomeSaveSheet(visitId: visitId, record: $record) { isOpen = false } }
+            if record != nil {
+                CrewDayHomeSaveSheet(visitId: visitId, record: $record, refusal: $refusal) { isOpen = false }
+            }
         }
     }
 
+    private var showsSomething: Bool {
+        record?.saved == true || record?.canSave == true || needsAge != nil || refusal != nil
+    }
+
     private func read() async {
-        guard let now: CrewDayHomeSaveDTO = try? await APIClient.shared.request(CrewDayEndpoints.homeSave(visit: visitId)) else { return }
-        record = now
+        do {
+            let now: CrewDayHomeSaveDTO = try await APIClient.shared.request(CrewDayEndpoints.homeSave(visit: visitId))
+            // The sheet opened meanwhile, and what it shows is its own.
+            guard !isOpen else {
+                if !now.canSave, !now.saved { closed(now.why) }
+                return
+            }
+            record = now
+            if now.canSave || now.saved { refusal = nil }
+        } catch {
+            guard CrewDayErrors.deniesAccess(error) else { return }
+            if isOpen { closed(CrewDayErrors.message(error)) } else { record = nil }
+        }
+    }
+
+    /// Refused just after the sheet opened: the names of the home's people go at once, and the page says why.
+    private func closed(_ why: String?) {
+        (record, refusal) = (nil, why)
+        isOpen = false
     }
 }
 
 private struct CrewDayHomeSaveSheet: View {
     let visitId: String
     @Binding var record: CrewDayHomeSaveDTO?
+    @Binding var refusal: String?
     let onClose: @MainActor () -> Void
     @State private var showsPrice = false
     @State private var isSaving = false
     @State private var problem: String?
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         CrewDaySheet(title: "Save to my home", isBusy: isSaving, detents: [.large], onClose: onClose) {
@@ -87,6 +119,7 @@ private struct CrewDayHomeSaveSheet: View {
             PrimaryButton(title: "Save to my home", isLoading: isSaving) { await save() }
                 .accessibilityIdentifier("crewDay.homeSave.save")
         }
+        .onChange(of: scenePhase) { _, now in if now == .active, !isSaving { Task { await lookAgain() } } }
     }
 
     private var rows: [CrewDayRows.Row] {
@@ -106,16 +139,38 @@ private struct CrewDayHomeSaveSheet: View {
             )
             onClose()
         } catch {
+            // A refusal comes without its code: the names of the home's people go with it, whatever can be read after.
+            if CrewDayErrors.deniesAccess(error) { return refused(CrewDayErrors.message(error)) }
             problem = CrewDayErrors.message(error)
-            if ["CHANGED", "OPEN_AGAIN", "NOT_ALLOWED"].contains(CrewDayErrors.code(error) ?? "") { await lookAgain() }
+            // It may be saved already, with only the answer lost: then the sheet closes.
+            let isOld = ["CHANGED", "OPEN_AGAIN"].contains(CrewDayErrors.code(error) ?? "")
+            if isOld || CrewDayErrors.leavesOpen(error) { await lookAgain() }
         }
+    }
+
+    /// Nothing of the home stays here, and the page says why.
+    private func refused(_ why: String?) {
+        (record, refusal) = (nil, why)
+        onClose()
     }
 
     /// Somebody else can read it now, or the price isn't the same: both stand here anew, and the price is ticked anew. A person
     /// who may not save it any more reads why on the page.
     private func lookAgain() async {
-        guard let now: CrewDayHomeSaveDTO = try? await APIClient.shared.request(CrewDayEndpoints.homeSave(visit: visitId)) else { return }
-        (record, showsPrice) = (now, false)
-        if !now.canSave { onClose() }
+        let before = record?.shown
+        do {
+            let now: CrewDayHomeSaveDTO = try await APIClient.shared.request(CrewDayEndpoints.homeSave(visit: visitId))
+            // Saved, or closed over a refusal, meanwhile: that is newer than this answer.
+            guard record?.shown == before, record?.canSave == true else { return }
+            if !now.canSave, !now.saved { return refused(now.why) }
+            if now.shown != before {
+                showsPrice = false
+                if problem == nil { problem = "Who can read this, or the price, isn't what you saw. Look again before you save." }
+            }
+            record = now
+            if now.saved { onClose() }
+        } catch {
+            if CrewDayErrors.deniesAccess(error) { refused(CrewDayErrors.message(error)) }
+        }
     }
 }

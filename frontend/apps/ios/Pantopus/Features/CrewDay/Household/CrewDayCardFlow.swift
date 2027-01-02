@@ -252,7 +252,7 @@ final class CrewDayCardFlow {
                 publishableKey: approve.publishableKey
             )
             guard self.stillHere, self.opening == started else { return }
-            if case let .failed(message) = outcome { self.problem = message }
+            if case let .failed(message) = outcome { self.problem = message.isEmpty ? nil : message }
             if case .completed = outcome { self.bankSaidYes = true }
         }
         let answer: CrewDayVisitAnswer
@@ -264,6 +264,8 @@ final class CrewDayCardFlow {
             answer = try await APIClient.shared.request(CrewDayEndpoints.cardCheck(visit: visitId), expectedSessionGeneration: session)
         }
         guard stillHere, started == opening, answer.booking.id == visitId else { throw CrewDayOpenEnd(text: nil) }
+        // The server asked Stripe meanwhile. Where nothing is asked of the home any more, the visit says how it ended.
+        if problem == StripeFault.unclear, !CrewDayUnsure.asks(answer.booking) { problem = nil }
         return answer.booking
     }
 }

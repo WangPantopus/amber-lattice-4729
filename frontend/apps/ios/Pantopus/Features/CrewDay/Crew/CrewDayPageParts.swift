@@ -69,7 +69,7 @@ struct CrewDayNextStop: View {
                 .accessibilityIdentifier("crewDay.next.here")
             }
             CrewDayBeside(alignment: .center) {
-                if let address = home.address {
+                if let address = home.openAddress {
                     MapsAsk { ask in
                         CrewDayIconButton(title: "Directions", icon: .navigation) {
                             if model.nextStop == home { ask(.words(address.whole, byCar: true)) }
@@ -149,12 +149,13 @@ struct CrewDayRouteSection: View {
                 ) { onOpen(home) }
             }
             if !route.offRoute.isEmpty {
-                CrewDayWords(text: "Off the route until their card is fixed", isQuiet: true).padding(.top, Spacing.s2)
+                CrewDayWords(text: "Not on the route yet", isQuiet: true).padding(.top, Spacing.s2)
                 ForEach(route.offRoute) { home in CrewDayHomeRow(home: home, isChosen: home.id == chosen) { onOpen(home) } }
             }
             if route.done < route.total {
                 CrewDayIconButton(title: "Running late", icon: .clock) { model.open(.late) }
                     .accessibilityIdentifier("crewDay.day.late")
+                CrewDayLateUnheard(model: model)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -229,8 +230,9 @@ struct CrewDayHomeRow: View {
                         if !facts.isEmpty { Text(facts).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
                         if let movedText { Text(movedText).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
                         if let about = home.aboutWhen { Text(about).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
-                        if let line = home.state.line,
-                           !(hidesMoney && line.contains("$")) { Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
+                        if let line = hidesMoney ? home.state.line?.forWorker : home.state.line {
+                            Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong)
+                        }
                     }
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -340,8 +342,8 @@ struct CrewDayMoneyCard: View {
     private var real: [CrewDayRows.Row] {
         [
             ("Collected from homes", money.collectedCents), ("On its way to you", money.awaitingPayoutCents),
-            ("Paid out to you", money.paidOutCents), ("In review, not charged yet", money.inReviewCents),
-            ("Paused with support", money.pausedCents), ("Card needs attention", money.cardProblemCents),
+            ("Paid out to you", money.paidOutCents), ("In review", money.inReviewCents),
+            ("Paused with support", money.pausedCents), ("Not on the route yet", money.offRouteCents),
             ("Refunded", money.refundedCents)
         ]
         .filter { $0.1 > 0 }
@@ -350,34 +352,65 @@ struct CrewDayMoneyCard: View {
 
     var body: some View {
         CrewDayPanel(title: "Projected for you", identifier: "crewDay.money") {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(CrewDayMoney.text(money.projectedNetCents))
-                    .scaledFont(32, weight: .bold)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.Color.appText)
-                    .wholePrice()
-                let priced = CrewDayCount.homes(money.homes - money.stoppedHomes)
-                CrewDayWords(text: "\(priced) at agreed prices\(isOn ? "" : ", if the day goes ahead")", isQuiet: true)
-                if money.stoppedHomes > 0 {
-                    CrewDayWords(
-                        text: "Without \(CrewDayCount.homes(money.stoppedHomes)) where work stopped, until a price is agreed.",
-                        isQuiet: true
-                    )
-                }
-            }
-            .accessibilityElement(children: .combine)
-            CrewDayRows(rows: [.init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents))] + CrewDayFees.rows(money))
-            // Each rate in the server's words: who pays the card's fee goes with it.
-            ForEach(money.rates, id: \.self) { CrewDayWords(text: $0.text, isQuiet: true) }
-            if let moved = money.moved?.text { CrewDayWords(text: moved, isQuiet: true) }
-            Divider().overlay(Theme.Color.appBorder)
-            if real.isEmpty {
-                CrewDayWords(text: "Nothing is collected until the work is done and reviewed.", isQuiet: true)
+            if money.isWithoutSums {
+                ForEach(unsaid, id: \.self) { CrewDayWords(text: $0) }
+                if let moved = money.moved?.text { CrewDayWords(text: moved, isQuiet: true) }
+                // What came in from the other homes is known all the same.
+                if !real.isEmpty { CrewDayRows(rows: real) }
             } else {
-                CrewDayRows(rows: real)
+                sums
             }
             CrewDayQuietButton(title: "See every dollar", perform: onStatement).accessibilityIdentifier("crewDay.money.statement")
         }
+    }
+
+    /// The homes that are in no sum, in the server's words.
+    private var unsaid: [String] {
+        [money.working?.text, money.waiting?.text].compactMap { $0 }
+    }
+
+    @ViewBuilder private var sums: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(CrewDayMoney.text(money.projectedNetCents))
+                .scaledFont(32, weight: .bold)
+                .monospacedDigit()
+                .foregroundStyle(Theme.Color.appText)
+                .wholePrice()
+            // Counted as homes, and in no sum.
+            let priced = CrewDayCount.homes(money.countedHomes)
+            CrewDayWords(text: "\(priced) at agreed prices\(isOn ? "" : ", if the day goes ahead")", isQuiet: true)
+            if money.stoppedHomes > 0 {
+                CrewDayWords(
+                    text: "Without \(CrewDayCount.homes(money.stoppedHomes)) where work stopped, until a price is agreed.",
+                    isQuiet: true
+                )
+            }
+        }
+        .accessibilityElement(children: .combine)
+        CrewDayRows(
+            rows: [.init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents))]
+                + CrewDayFees.rows(money) + CrewDayRows.Row.collectedTax(money.taxWithheldCents)
+        )
+        // Each rate in the server's words: who pays the card's fee goes with it.
+        ForEach(money.rates, id: \.self) { CrewDayWords(text: $0.text, isQuiet: true) }
+        ForEach([money.moved?.text].compactMap { $0 } + unsaid, id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
+        // Money that is being worked out, or waits for a bank, was paid: nothing says then that homes still have to.
+        if !real.isEmpty || unsaid.isEmpty {
+            Divider().overlay(Theme.Color.appBorder)
+            if real.isEmpty {
+                CrewDayWords(text: "Homes pay after the work is done and reviewed.", isQuiet: true)
+            } else {
+                CrewDayRows(rows: real)
+            }
+        }
+    }
+}
+
+extension CrewDayMoneyDTO {
+    /// A called-off day still shows what was paid, paused or given back on it.
+    var hasMoved: Bool {
+        if projectedNetCents != 0 || working != nil || waiting != nil { return true }
+        return [collectedCents, awaitingPayoutCents, paidOutCents, inReviewCents, pausedCents, refundedCents].contains { $0 > 0 }
     }
 }
 

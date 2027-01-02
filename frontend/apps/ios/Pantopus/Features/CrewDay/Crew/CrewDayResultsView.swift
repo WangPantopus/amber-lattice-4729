@@ -79,9 +79,12 @@ struct CrewDayResultsView: View {
 
     private func made(of day: CrewDayResultDTO) -> some View {
         CrewDayPanel(title: "What it is made of", identifier: "crewDay.results.made") {
-            CrewDayRows(rows: Self.rows(day))
+            let rows = day.isUnknown ? Self.own(day.ownCosts) : Self.rows(day)
+            if !rows.isEmpty { CrewDayRows(rows: rows) }
+            if !day.isUnknown, let tax = day.taxNote, !tax.isEmpty { CrewDayWords(text: tax, isQuiet: true) }
             if let note = day.ownCosts.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
-            ForEach(day.notes, id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
+            // The card above says it already.
+            ForEach(day.notes.filter { !day.isUnknown || $0 != day.working?.text }, id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
             CrewDayProblemNote(text: model.problem)
             if day.ownCosts.isEmpty {
                 PrimaryButton(title: "Add what it cost you", isLoading: model.busy == "open") { await model.openCosts(of: day) }
@@ -97,12 +100,17 @@ struct CrewDayResultsView: View {
         }
     }
 
+    /// What the crew typed itself stays, also on a day without a result.
+    private static func own(_ costs: CrewDayOwnCostsDTO) -> [CrewDayRows.Row] {
+        [("Your work", costs.workCents), ("Your trip", costs.tripCents)].compactMap { label, cents in
+            cents.map { .init(label: label, value: CrewDayMoney.text(-$0)) }
+        }
+    }
+
     private static func rows(_ day: CrewDayResultDTO) -> [CrewDayRows.Row] {
-        let costs = day.ownCosts
         var rows: [CrewDayRows.Row] = [.init(label: day.estimate ? "You'd get" : "You get", value: CrewDayMoney.text(day.netCents))]
-        if day.taxCents != 0 { rows.append(.init(label: "Sales tax you report and pay", value: CrewDayMoney.text(-day.taxCents))) }
-        if let work = costs.workCents { rows.append(.init(label: "Your work", value: CrewDayMoney.text(-work))) }
-        if let trip = costs.tripCents { rows.append(.init(label: "Your trip", value: CrewDayMoney.text(-trip))) }
+        if day.taxCents != 0 { rows.append(.init(label: "Sales tax", value: CrewDayMoney.text(-day.taxCents))) }
+        rows += own(day.ownCosts)
         let kept = day.leftCents.map { $0 < 0 ? "Less than it cost you" : day.estimate ? "You'd keep" : "Left for you" }
         rows.append(.init(label: kept ?? "Before your own costs", value: CrewDayMoney.text(day.resultCents), isStrong: true))
         if let minutes = day.crewMinutes, minutes > 0, let label = day.minutesText {
@@ -124,13 +132,15 @@ struct CrewDayResultsView: View {
                             .scaledFont(15.5, weight: .semibold)
                             .foregroundStyle(Theme.Color.appText)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(CrewDayMoney.text(day.resultCents))
-                            .scaledFont(15.5, weight: .semibold)
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.Color.appText)
+                        if !day.isUnknown {
+                            Text(CrewDayMoney.text(day.resultCents))
+                                .scaledFont(15.5, weight: .semibold)
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.Color.appText)
+                        }
                     }
                     Text("\(day.dateText), \(day.homesText)").scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary)
-                    if let mark = day.mark ?? (day.leftCents == nil ? "Before costs" : nil) {
+                    if let mark = day.mark ?? (day.leftCents == nil && !day.isUnknown ? "Before costs" : nil) {
                         Text(mark).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary)
                     }
                 }
@@ -142,6 +152,11 @@ struct CrewDayResultsView: View {
 }
 
 extension CrewDayResultDTO {
+    /// Nobody can say yet what the crew gets of any home that day, so the day has no result.
+    var isUnknown: Bool {
+        working?.all == true
+    }
+
     /// While anything can still change.
     var mark: String? {
         estimate ? "Estimate" : settled ? nil : "Not final yet"
@@ -167,12 +182,16 @@ private struct CrewDayResultCard: View {
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 CrewDayWords(text: "\(day.streetText), \(day.dateText), \(day.homesText)", isQuiet: true)
                 if let mark = day.mark { CrewDayChip(text: mark, tone: "neutral") }
-                Text(CrewDayMoney.text(day.resultCents))
-                    .scaledFont(32, weight: .bold)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.Color.appText)
-                    .wholePrice()
-                CrewDayWords(text: day.resultLine)
+                if let working = day.working, working.all {
+                    CrewDayWords(text: working.text)
+                } else {
+                    Text(CrewDayMoney.text(day.resultCents))
+                        .scaledFont(32, weight: .bold)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Color.appText)
+                        .wholePrice()
+                    CrewDayWords(text: day.resultLine)
+                }
             }
             .accessibilityElement(children: .combine)
         }

@@ -51,8 +51,18 @@ extension CrewDayFormModel {
         onDate?.jobs.filter { !$0.otherTeam }
     }
 
-    var rainJobs: [CrewDayJobsDTO.Job]? {
-        onRainDate?.jobs.filter { !$0.otherTeam }
+    /// The same times from this team's calendars outside Pantopus. They never go into the form's own busy hours.
+    var calendarTimes: [CrewDayJobsDTO.Job] {
+        onDate?.calendarTimes.filter { !$0.otherTeam } ?? []
+    }
+
+    /// Everything known of that day, to read.
+    var taken: [CrewDayJobsDTO.Job]? {
+        jobs.map { $0 + calendarTimes }
+    }
+
+    var rainTaken: [CrewDayJobsDTO.Job]? {
+        onRainDate.map { ($0.jobs + $0.calendarTimes).filter { !$0.otherTeam } }
     }
 
     /// Other teams' jobs that day: shown, and no time of this one's.
@@ -141,8 +151,9 @@ extension CrewDayFormModel {
         guard editing == nil, !rule.from.isEmpty, !rule.to.isEmpty else { return }
         let now = [CrewDayClock.hour(draft[keyPath: from]), CrewDayClock.hour(draft[keyPath: until])]
         guard now == startHours || now == givenHours else { return }
-        draft[keyPath: from] = CrewDayClock.time(rule.from)
-        draft[keyPath: until] = CrewDayClock.time(rule.to)
-        givenHours = [rule.from, rule.to]
+        let usual = Self.usualHours(from: rule.from, to: rule.to, in: limits)
+        draft[keyPath: from] = CrewDayClock.time(usual.from)
+        draft[keyPath: until] = CrewDayClock.time(usual.to)
+        givenHours = [usual.from, usual.to]
     }
 }

@@ -109,11 +109,13 @@ final class CrewDaysTabModel {
             return true
         } catch {
             problem = CrewDayErrors.message(error)
-            if CrewDayErrors.deniesAccess(error) {
-                isDoubted = true
-                await load()
-            }
-            return false
+            if CrewDayErrors.deniesAccess(error) { isDoubted = true }
+            let isLost = CrewDayErrors.leavesOpen(error)
+            if isDoubted || isLost { await load() }
+            // It arrived, and only its answer was lost: the street is off the list.
+            guard isLost, let list = phase.value, !list.requests.contains(where: { $0.id == street.id }) else { return false }
+            problem = nil
+            return true
         }
     }
 }
@@ -384,6 +386,7 @@ struct CrewDaysTabView: View {
                 if enough == nil { CrewDayQuietLine(icon: .thumbsUp, text: offer.worksText ?? CrewDayPooledWords.fewYet) }
                 // Why it can't be opened; where it can, the button says enough.
                 if !offer.canOpen, let text = offer.openText, !text.isEmpty { CrewDayQuietLine(icon: .info, text: text) }
+                if let yes = offer.yesAhead, yes.given != nil { CrewDayQuietLine(icon: .clock, text: yes.text) }
             }
             if let reserved = offer.reserved.text, !reserved.isEmpty { CrewDayQuietLine(icon: .users, text: reserved) }
             let check: @MainActor () -> Void = { open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id))) }
@@ -394,6 +397,10 @@ struct CrewDaysTabView: View {
                 // Fewer than it needs said yes so far. Or its yes comes later, but its calendar and a no are there already.
                 GhostButton(title: offer.canOpen ? "Open this day" : "Check your calendar") { check() }
                     .accessibilityIdentifier("crewDay.street.check")
+            } else if offer.isPooled, offer.status == "pending", let yes = offer.yesAhead {
+                // Nothing else leads to the offer's page yet, where the number is said and the yes can be taken back.
+                GhostButton(title: yes.given == nil ? "Say yes now" : "See your offer") { check() }
+                    .accessibilityIdentifier("crewDay.street.yesAhead")
             }
             if offer.can?.withdraw == true {
                 CrewDayTakeBackButton(asksFirst: offer.isPooled, isBusy: model.withdrawing == offer.id) {

@@ -261,7 +261,8 @@ extension CrewDayHomeView {
             CrewDayWords(text: [home.details, home.visitText].compactMap { $0 }.joined(separator: ", "), isQuiet: true)
             if let moved = home.movedText, moved != home.state.label { CrewDayWords(text: moved) }
             // A stopped home's card says it all, and what to do first.
-            if home.stop == nil, let line = home.state.line, !(hidesMoney && line.contains("$")) { CrewDayWords(text: line) }
+            let line = hidesMoney || home.seesMoney == false ? home.state.line?.forWorker : home.state.line
+            if home.stop == nil, let line { CrewDayWords(text: line) }
             CrewDayDue(home: home)
             if let short = home.timeText { CrewDayQuietLine(icon: .alertCircle, text: short) }
             if home.address == nil, let opens = home.opensText {
@@ -337,9 +338,9 @@ extension CrewDayHomeView {
                     CrewDayActionButton(action: action, busy: model.busy) { model.perform(action.key)?() }
                 }
             }
-            if home.address != nil || isVisit {
+            if home.openAddress != nil || isVisit {
                 CrewDayBeside(alignment: .center) {
-                    if let address = home.address {
+                    if let address = home.openAddress {
                         MapsAsk { ask in
                             CrewDayIconButton(title: "Directions", icon: .navigation) { ask(.words(address.whole, byCar: true)) }
                                 .accessibilityIdentifier("crewDay.home.directions")
@@ -382,9 +383,29 @@ extension CrewDayHomeView {
 
 private extension CrewDayHomeView {
     func price(_ home: CrewDayHomeDTO, _ cents: Int, net: Int?) -> some View {
-        var rows: [CrewDayRows.Row] = [.init(label: home.scope ?? home.details ?? "Total", value: CrewDayMoney.text(cents))]
-        if let net { rows.append(.init(label: "You keep", value: CrewDayMoney.text(net), isStrong: true, under: home.fee?.text)) }
-        return CrewDayPanel(title: "Price", identifier: "crewDay.home.price") { CrewDayRows(rows: rows) }
+        var rows: [CrewDayRows.Row] = []
+        // Only what is back already: the server counts no refund that is still on its way.
+        if ["paid", "refunded"].contains(home.status), let now = home.paysNowCents, now >= 0, now < cents {
+            rows.append(.init(label: "Home pays", value: CrewDayMoney.text(cents), under: home.scope ?? home.details))
+            rows.append(.init(label: "Went back to them", value: CrewDayMoney.text(now - cents)))
+            if now > 0 { rows.append(.init(label: "They pay now", value: CrewDayMoney.text(now))) }
+        } else {
+            rows.append(.init(label: home.scope ?? home.details ?? "Total", value: CrewDayMoney.text(cents)))
+        }
+        if let net, home.feeNote == nil {
+            let under = [home.fee?.text, home.fee?.taxInside == true ? "Sales tax is still inside." : nil].compactMap { $0 }
+            rows += CrewDayRows.Row.collectedTax(home.fee?.taxWithheldCents ?? 0)
+            rows.append(.init(
+                label: "You keep",
+                value: CrewDayMoney.text(net),
+                isStrong: true,
+                under: under.isEmpty ? nil : under.joined(separator: "\n")
+            ))
+        }
+        return CrewDayPanel(title: "Price", identifier: "crewDay.home.price") {
+            CrewDayRows(rows: rows)
+            if let note = home.feeNote { CrewDayWords(text: "What you keep: \(note)") }
+        }
     }
 
     /// The report's photos that the server says can be taken out, and the question that comes first.

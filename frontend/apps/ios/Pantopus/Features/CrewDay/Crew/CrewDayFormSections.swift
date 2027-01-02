@@ -22,7 +22,8 @@ struct CrewDayFormSections: View {
             FormFieldGroup("The work") {
                 CrewDayPicker(
                     label: "Service",
-                    choices: list.services.map { ($0.key, $0.label) },
+                    hint: list.services.first { $0.key == model.draft.service }?.closedText,
+                    choices: list.services.map { ($0.key, $0.formLabel ?? $0.label) },
                     selection: Binding(get: { model.draft.service }, set: { model.pick(service: $0) }),
                     identifier: "crewDay.form.service"
                 )
@@ -229,6 +230,9 @@ private struct CrewDayFormPrices: View {
                     + "if someone cancels.",
                 isQuiet: true
             )
+            if model.optionInUse != nil, !(model.draft.prices + model.draft.addOns).contains(where: { needed($0) != nil }) {
+                CrewDayProblemNote(text: model.problem)
+            }
             if model.usesPackages {
                 CrewDayPackageRows(model: model).id("crewDay.form.prices")
             } else {
@@ -236,6 +240,7 @@ private struct CrewDayFormPrices: View {
             }
             CrewDayHeading(text: "Extras")
             ForEach(model.draft.addOns) { price in
+                CrewDayProblemNote(text: needed(price))
                 CrewDayPriceEditor(
                     price: $model.draft.addOns.row(price),
                     placeholder: "Gutter guards",
@@ -254,7 +259,7 @@ private struct CrewDayFormPrices: View {
                     label: "Sales tax inside these prices, %",
                     text: $model.draft.tax,
                     placeholder: "0",
-                    hint: "You report and pay it.",
+                    hint: list.taxNote ?? "It's part of the total homes pay.",
                     limit: 6,
                     keyboard: .decimalPad,
                     identifier: "crewDay.form.tax"
@@ -278,6 +283,7 @@ private struct CrewDayFormPrices: View {
     @ViewBuilder private var ownPrices: some View {
         CrewDayHeading(text: "Kinds of homes").id("crewDay.form.prices")
         ForEach(model.draft.prices) { price in
+            CrewDayProblemNote(text: needed(price))
             CrewDayPriceEditor(
                 price: $model.draft.prices.row(price),
                 placeholder: "One story",
@@ -292,6 +298,12 @@ private struct CrewDayFormPrices: View {
                 .accessibilityIdentifier("crewDay.form.addPrice")
         }
         CrewDayWorthIt(model: model)
+    }
+
+    /// The server's sentence at the price it is about; above them all where that one was taken out.
+    private func needed(_ price: CrewDayPriceInput) -> String? {
+        guard let inUse = model.optionInUse, !model.usesPackages, price.savedId == inUse else { return nil }
+        return model.problem
     }
 
     private func remover(of price: CrewDayPriceInput) -> @MainActor () -> Void {

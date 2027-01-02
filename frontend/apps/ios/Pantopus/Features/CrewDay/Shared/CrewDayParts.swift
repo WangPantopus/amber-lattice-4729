@@ -49,6 +49,13 @@ enum CrewDayMoney {
     }
 }
 
+extension CrewDayRows.Row {
+    /// What of a price is neither the crew's nor a fee. None where Pantopus collects no tax.
+    static func collectedTax(_ cents: Int) -> [CrewDayRows.Row] {
+        cents > 0 ? [.init(label: "Sales tax, collected by Pantopus", value: CrewDayMoney.text(-cents))] : []
+    }
+}
+
 enum CrewDayErrors {
     static func message(_ error: any Error) -> String {
         if let error = error as? CrewDayNotStarted { return error.words }
@@ -67,11 +74,24 @@ enum CrewDayErrors {
         return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) }?.next
     }
 
+    /// The price that homes still need, where the list was saved without it: its id, or nothing where the server names none.
+    static func optionInUse(_ error: any Error) -> String? {
+        struct Body: Decodable { @Kept var option_id: String }
+        guard code(error) == "OPTION_IN_USE" else { return nil }
+        return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) }?.option_id ?? ""
+    }
+
+    /// Whether a refusal lists what somebody else changed.
+    static func namesFields(_ error: any Error) -> Bool {
+        struct Body: Decodable { let fields: [String] }
+        return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) } != nil
+    }
+
     /// Whether the charge may still happen: the server couldn't say, or its answer never came.
     static func leavesOpen(_ error: any Error) -> Bool {
         // An answer that came and couldn't be read is none either.
         switch error as? APIError {
-        case .server, .decoding, .invalidResponse, .retriesExhausted: true
+        case .server, .decoding, .invalidResponse, .retriesExhausted, .clientError(status: 408, _): true
         case let .transport(underlying): ![.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost].contains(underlying.code)
         default: error is CancellationError
         }

@@ -46,10 +46,14 @@ struct CrewDayRouteTime: View {
     /// Said when the day has routes on more than one date.
     let dateText: String?
     let takesHomes: Bool
+    /// Whoever only works the route reads nothing about cards.
+    var showsCards = true
 
     private var rows: [CrewDayRows.Row] {
         let more = takesHomes ? time.newHomesText : nil
-        return [.init(label: "Cards held", value: time.cardsText)] + (more.map { [.init(label: "New homes", value: $0)] } ?? [])
+        let cards = showsCards ? time.cardsText.flatMap { $0.isEmpty ? nil : $0 } : nil
+        return (cards.map { [.init(label: "Cards held", value: $0)] } ?? [])
+            + (more.map { [.init(label: "New homes", value: $0)] } ?? [])
     }
 
     /// The bar in words, for somebody who doesn't see it.
@@ -81,7 +85,7 @@ struct CrewDayRouteTime: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken)
-            CrewDayRows(rows: rows)
+            if !rows.isEmpty { CrewDayRows(rows: rows) }
             if let note = time.note { CrewDayWords(text: note, isQuiet: true) }
         }
     }

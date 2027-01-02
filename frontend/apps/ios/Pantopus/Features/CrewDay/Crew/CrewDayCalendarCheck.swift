@@ -108,6 +108,17 @@ final class CrewDayCalendarCheckModel {
         return true
     }
 
+    /// The offer as an answer to the crew's yes brought it. Nil: what became of that one is read.
+    func take(_ offer: CrewDayProposalDTO?) async -> CrewDayProposalDTO? {
+        if let offer, isCurrent, var check = phase.value {
+            readNumber += 1
+            check.offer = offer
+            phase = .loaded(check)
+        }
+        await load()
+        return phase.value?.offer
+    }
+
     func refresh() async {
         problem = nil
         heard = nil
@@ -189,11 +200,16 @@ final class CrewDayCalendarCheckModel {
         } catch {
             busy = nil
             problem = CrewDayErrors.message(error)
-            if CrewDayErrors.deniesAccess(error) {
-                isDoubted = true
-                await load()
+            if CrewDayErrors.deniesAccess(error) { isDoubted = true }
+            let isLost = CrewDayErrors.leavesOpen(error)
+            if isDoubted || isLost { await load() }
+            // It arrived, and only its answer was lost.
+            guard isLost, let offer = phase.value?.offer, offer.can?.decline != true, offer.group?.can?.decline != true else {
+                return false
             }
-            return false
+            problem = nil
+            NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+            return true
         }
     }
 }
@@ -264,6 +280,10 @@ struct CrewDayCalendarCheckView: View {
             CrewDayGroupCard(group: group).id(CrewDayGroupCard.top).crewDaySection(.leading, 0)
         } else if isPooled {
             CrewDayPooledState(check: check).crewDaySection(.leading, 0)
+            if let yes = offer.yesAhead {
+                CrewDayYesAheadCard(businessId: businessId, offer: offer, yes: yes, pageStep: model.busy, take: model.take, open: open)
+                    .crewDaySection(.leading, 0)
+            }
         } else {
             CrewDayStateCard(
                 tone: offer.status == "chosen" && !check.canConfirm && !offer.waitsForPantopus ? "warn" : "info",

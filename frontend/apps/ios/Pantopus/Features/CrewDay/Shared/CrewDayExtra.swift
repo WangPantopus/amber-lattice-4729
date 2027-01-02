@@ -148,6 +148,7 @@ struct CrewDayExtraSheet: View {
     @State private var tray: CrewDayPhotoTray
     @State private var pressed = false
     private let startText: String
+    private let startCents: Int?
 
     init(page: CrewDayHomePageDTO, prices: Bool, model: CrewDayHomeModel, suggestion: CrewDayPackageFit? = nil) {
         self.page = page
@@ -156,7 +157,8 @@ struct CrewDayExtraSheet: View {
         // A worker's note starts the proposal: nothing is typed twice.
         let note = prices && suggestion == nil ? page.home.extraNote : nil
         startText = suggestion?.label ?? note?.description ?? ""
-        _cents = State(initialValue: suggestion?.moreCents)
+        startCents = suggestion?.moreCents
+        _cents = State(initialValue: startCents)
         _text = State(initialValue: startText)
         _minutes = State(initialValue: suggestion?.moreMinutes.flatMap { $0 > 0 ? $0 : nil } ?? note?.minutes ?? 15)
         _tray = State(initialValue: CrewDayPhotoTray(place: .extra(homeId: page.id), most: 4, kept: note?.photos ?? []) {
@@ -170,6 +172,16 @@ struct CrewDayExtraSheet: View {
 
     private var key: String {
         prices ? "extra" : "extra_note"
+    }
+
+    /// Why no price can go out just now, in the server's words.
+    private var notNow: String? {
+        guard prices, let text = page.extraNotNowText, !text.isEmpty else { return nil }
+        return text
+    }
+
+    private var hasTyped: Bool {
+        text != startText || cents != startCents || !tray.isEmpty
     }
 
     private var missing: String? {
@@ -186,42 +198,55 @@ struct CrewDayExtraSheet: View {
             detents: [.large],
             onClose: model.close
         ) {
-            CrewDayField(label: "Photo", hint: "Take it from the ground.", isGroup: true) { CrewDayPhotoPicker(tray: tray) }
-            CrewDayTextBox(
-                label: "What is it?",
-                text: $text,
-                placeholder: "The shed gutter is packed too",
-                problem: pressed && words.isEmpty ? "Say what it is." : nil,
-                limit: 200,
-                lines: 2...6,
-                identifier: "crewDay.step.text"
-            )
-            CrewDayField(label: "How much longer?", isGroup: true) {
-                CrewDayPills(
-                    choices: Array(Set([5, 10, 15, 20, 30, 45, 60, minutes])).sorted().map { ($0, "\($0) min") },
-                    isOn: { minutes == $0 },
-                    pick: { minutes = $0 }
-                )
+            if let notNow {
+                CrewDayStateCard(tone: "info", title: notNow, words: nil) { EmptyView() }
+                    .accessibilityIdentifier("crewDay.extra.notNow")
             }
-            if prices { price }
+            // In place of the form. What was typed before it came stays to be read.
+            if notNow == nil || hasTyped { form }
         } dock: {
             CrewDayProblemNote(text: model.problem ?? (pressed ? missing : nil))
-            PrimaryButton(
-                title: prices ? "Send for approval" : "Send to my manager",
-                isLoading: model.busy == key,
-                isEnabled: !tray.isBusy
-            ) {
-                await send()
-            }
-            .accessibilityIdentifier("crewDay.step.send")
-            Text(prices ? "They have 10 minutes at most. No answer means no." : "Don't start it until the home says yes.")
-                .scaledFont(13)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
+            if notNow == nil { send }
         }
         .environment(\.mainButtonKind, .business)
+    }
+
+    @ViewBuilder private var form: some View {
+        CrewDayField(label: "Photo", hint: "Take it from the ground.", isGroup: true) { CrewDayPhotoPicker(tray: tray) }
+        CrewDayTextBox(
+            label: "What is it?",
+            text: $text,
+            placeholder: "The shed gutter is packed too",
+            problem: pressed && words.isEmpty ? "Say what it is." : nil,
+            limit: 200,
+            lines: 2...6,
+            identifier: "crewDay.step.text"
+        )
+        CrewDayField(label: "How much longer?", isGroup: true) {
+            CrewDayPills(
+                choices: Array(Set([5, 10, 15, 20, 30, 45, 60, minutes])).sorted().map { ($0, "\($0) min") },
+                isOn: { minutes == $0 },
+                pick: { minutes = $0 }
+            )
+        }
+        if prices { price }
+    }
+
+    @ViewBuilder private var send: some View {
+        PrimaryButton(
+            title: prices ? "Send for approval" : "Send to my manager",
+            isLoading: model.busy == key,
+            isEnabled: !tray.isBusy
+        ) {
+            await propose()
+        }
+        .accessibilityIdentifier("crewDay.step.send")
+        Text(prices ? "They have 10 minutes at most. No answer means no." : "Don't start it until the home says yes.")
+            .scaledFont(13)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private var price: some View {
@@ -238,7 +263,7 @@ struct CrewDayExtraSheet: View {
         }
     }
 
-    private func send() async {
+    private func propose() async {
         pressed = true
         guard missing == nil else { return }
         let body = CrewDayExtraBody(description: words, amountCents: prices ? cents : nil, minutes: minutes, photoPaths: tray.paths)

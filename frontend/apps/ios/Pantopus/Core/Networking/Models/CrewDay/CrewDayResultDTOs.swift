@@ -58,6 +58,8 @@ struct CrewDayResultDTO: Decodable, Hashable, Identifiable {
     @Kept var settled: Bool
     @Kept var netCents: Int
     @Kept var taxCents: Int
+    /// Who collected the sales tax, in the server's words; nil while that isn't known.
+    @KeptPart var taxNote: String?
     let ownCosts: CrewDayOwnCostsDTO
     /// Nil without costs of its own.
     @KeptPart var leftCents: Int?
@@ -68,6 +70,7 @@ struct CrewDayResultDTO: Decodable, Hashable, Identifiable {
     @KeptPart var minutesText: String?
     @KeptPart var perHourCents: Int?
     @Kept var notes: [String]
+    @KeptPart var working: CrewDayWorkingDTO?
     // What the day was worth beside its sums (`CrewDayWorthDTOs.swift`); an older server sends none of it.
     @KeptPart var tries: Fact?
     @KeptPart var between: Fact?
@@ -79,7 +82,7 @@ struct CrewDayResultDTO: Decodable, Hashable, Identifiable {
     @Kept var assumed: [String]
 
     private enum CodingKeys: String, CodingKey {
-        case id, estimate, settled, notes, tries, between, given, fees, compare, assumed
+        case id, estimate, settled, notes, working, tries, between, given, fees, compare, assumed
         case compareText = "compare_text"
         case businessUserId = "business_user_id"
         case streetText = "street_text"
@@ -87,6 +90,7 @@ struct CrewDayResultDTO: Decodable, Hashable, Identifiable {
         case homesText = "homes_text"
         case netCents = "net_cents"
         case taxCents = "tax_cents"
+        case taxNote = "tax_note"
         case ownCosts = "own_costs"
         case leftCents = "left_cents"
         case resultCents = "result_cents"
@@ -167,21 +171,26 @@ struct CrewDayStatementDTO: Decodable, Hashable {
         @Kept var refundedCents: Int
         @KeptPart var feeCents: Int?
         @KeptPart var cardFeeCents: Int?
+        /// Sales tax that Pantopus collects itself.
+        @Kept var taxWithheldCents: Int
         @KeptPart var netCents: Int?
         /// False: an estimate.
         @Kept var final: Bool
         /// Whether it is in the lines.
         @Kept var counted: Bool
+        /// Its share isn't known yet, so none of its amounts is one. `state` says so.
+        @Kept var working: Bool
         let payout: Payout
 
         private enum CodingKeys: String, CodingKey {
-            case id, label, state, final, counted, payout
+            case id, label, state, final, counted, working, payout
             case movedText = "moved_text"
             case basisText = "basis_text"
             case paidCents = "paid_cents"
             case refundedCents = "refunded_cents"
             case feeCents = "fee_cents"
             case cardFeeCents = "card_fee_cents"
+            case taxWithheldCents = "tax_withheld_cents"
             case netCents = "net_cents"
         }
     }
@@ -193,6 +202,7 @@ struct CrewDayStatementDTO: Decodable, Hashable {
     @KeptPart var tax: Words?
     @KeptPart var delayed: Delayed?
     @KeptPart var open: Words?
+    @KeptPart var working: CrewDayWorkingDTO?
     @KeptList var homes: [Home]
     /// False for whoever sees the money only: no home opens from here. Missing means yes, as before.
     @KeptPart var homesOpen: Bool?
@@ -200,7 +210,7 @@ struct CrewDayStatementDTO: Decodable, Hashable {
     @KeptPart var payoutNote: String?
 
     private enum CodingKeys: String, CodingKey {
-        case title, state, lines, tax, delayed, open, homes
+        case title, state, lines, tax, delayed, open, working, homes
         case visitText = "visit_text"
         case homesOpen = "homes_open"
         case payoutNote = "payout_note"

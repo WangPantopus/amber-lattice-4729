@@ -56,7 +56,7 @@ struct CrewDayPageSheet: View {
         let title = day.confirmHomes.map { "Go ahead with \(CrewDayCount.homes($0))?" } ?? "Go ahead early?"
         return page(day.confirmWith?.title ?? title) {
             CrewDayWords(text: "Each home keeps its agreed price. The day stays on even if a home cancels.")
-            if let money = day.money {
+            if let money = day.money, !money.isWithoutSums {
                 CrewDayPanel {
                     let projected = CrewDayMoney.text(money.projectedNetCents)
                     CrewDayRows(rows: [.init(label: "Projected for you", value: projected, isStrong: true)])
@@ -123,7 +123,8 @@ struct CrewDayPageSheet: View {
             CrewDayTextBox(label: "Message", text: $text, limit: 1000, lines: 4...10, identifier: "crewDay.day.messageText")
             CrewDayProblemNote(text: model.problem)
             main("Send", "message", isReady: !words.isEmpty) {
-                await model.run("message", CrewDayCrewEndpoints.messageAll(day: day.id, text: words)) { result in
+                let number = model.number(of: "message", saying: words)
+                await model.run("message", CrewDayCrewEndpoints.messageAll(day: day.id, text: words, number: number)) { result in
                     "Sent to \(CrewDayCount.homes(result?.sent ?? 0))."
                 }
             }
@@ -155,10 +156,9 @@ struct CrewDayPageSheet: View {
             CrewDayWords(text: "With nobody picked, the business's owners and editors see them.", isQuiet: true)
             CrewDayProblemNote(text: model.problem)
             main("Save", "team", isReady: model.team != nil) {
-                var fields = CrewDayFormBody.Fields()
                 // Somebody who left the team can't be unticked here, so they come off with the next save.
-                fields.assignedUserIds = (model.team ?? []).map(\.id).filter(picked.contains).sorted()
-                await model.run("team", CrewDayCrewEndpoints.edit(day: day.id, fields)) { _ in "Saved." }
+                let people = (model.team ?? []).map(\.id).filter(picked.contains).sorted()
+                await model.assign(people)
             }
         }
     }
@@ -197,5 +197,31 @@ struct CrewDayPageSheet: View {
     private func main(_ title: String, _ key: String, isReady: Bool = true, _ perform: @escaping () async -> Void) -> some View {
         PrimaryButton(title: title, isLoading: model.busy == key, isEnabled: isReady, action: perform)
             .accessibilityIdentifier("crewDay.day.\(key)Send")
+    }
+}
+
+extension CrewDayPageModel {
+    /// Saves who works the route, unless somebody else changed that since it was shown here.
+    func assign(_ people: [String]) async {
+        guard busy == nil, sheet == .team, let shown = day else { return }
+        problem = nil
+        var body = CrewDayEditBody(fields: .init())
+        body.fields.assignedUserIds = people
+        do {
+            let now: CrewDayDetailDTO = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.day(dayId), expectedSessionGeneration: CrewDayReports.shared.asked.session
+            )
+            guard busy == nil, sheet == .team else { return }
+            if now.team != shown.team || Set(now.assignedUserIds) != Set(shown.assignedUserIds) {
+                sheet = nil
+                toast = ToastMessage(text: "Somebody changed who works this route meanwhile. Nothing was saved.", kind: .neutral)
+                return await load()
+            }
+            body.version = now.form.version
+        } catch {
+            problem = CrewDayErrors.message(error)
+            return
+        }
+        await run("team", CrewDayCrewEndpoints.edit(day: dayId, body)) { _ in "Saved." }
     }
 }

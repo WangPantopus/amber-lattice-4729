@@ -39,6 +39,7 @@ struct CrewDayVisitView: View {
     private let open: CrewDayOpen
     private static let top = "crewDay.top"
     private static let thread = "crewDay.thread"
+    private static let withMemos = "Receipt and credit memos"
 
     init(visitId: String, reviews: Bool, onBack: @escaping @MainActor () -> Void, open: @escaping CrewDayOpen) {
         _model = State(initialValue: CrewDayVisitModel(id: visitId, reviews: reviews))
@@ -223,7 +224,8 @@ struct CrewDayVisitView: View {
             let receipts = visit.receipts.filter { $0.path != nil && !$0.invoiceId.isEmpty }
             if receipts.count > 1 {
                 ForEach(receipts, id: \.invoiceId) { receipt in
-                    CrewDayIconButton(title: "Receipt: \(receipt.label), \(CrewDayMoney.text(receipt.amountCents))", icon: .fileText) {
+                    let name = receipt.creditMemos ? Self.withMemos : "Receipt"
+                    CrewDayIconButton(title: "\(name): \(receipt.label), \(CrewDayMoney.text(receipt.amountCents))", icon: .fileText) {
                         open(.invoice(id: receipt.invoiceId))
                     }
                     .accessibilityIdentifier("crewDay.receipt")
@@ -231,8 +233,12 @@ struct CrewDayVisitView: View {
             }
             ForEach(visit.actions.filter { $0.key == "receipt" && receipts.count <= 1 }) { action in
                 if let perform = perform(action.key, visit: visit, proxy: proxy) {
-                    CrewDayIconButton(title: action.label, icon: .fileText, perform: perform)
-                        .accessibilityIdentifier("crewDay.action.receipt")
+                    CrewDayIconButton(
+                        title: receipts.first?.creditMemos == true ? Self.withMemos : action.label,
+                        icon: .fileText,
+                        perform: perform
+                    )
+                    .accessibilityIdentifier("crewDay.action.receipt")
                 }
             }
         }

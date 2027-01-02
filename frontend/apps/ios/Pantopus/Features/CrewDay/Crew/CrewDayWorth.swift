@@ -21,7 +21,7 @@ private extension CrewDayResultDTO {
 extension CrewDayResultDTO {
     /// An older server says nothing beside the sums.
     var saysItsWorth: Bool {
-        isCompared || hasFacts || !assumed.isEmpty
+        !isUnknown && (isCompared || hasFacts || !assumed.isEmpty)
     }
 }
 

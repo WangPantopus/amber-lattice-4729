@@ -31,7 +31,8 @@ struct CrewDayRouteTimeDTO: Decodable, Hashable {
     @Kept var freeText: String
     /// In place of the free time where the homes left don't fit any more.
     @KeptPart var shortText: String?
-    @Kept var cardsText: String
+    /// Nil where how many cards hold isn't said.
+    @KeptPart var cardsText: String?
     @KeptPart var newHomesText: String?
     @KeptPart var note: String?
 
@@ -44,5 +45,35 @@ struct CrewDayRouteTimeDTO: Decodable, Hashable {
         case shortText = "short_text"
         case cardsText = "cards_text"
         case newHomesText = "new_homes_text"
+    }
+}
+
+extension CrewDayDetailDTO {
+    struct Route: Decodable, Hashable, Identifiable {
+        @Kept var date: String
+        @Kept var dateText: String
+        @KeptList var stops: [CrewDayHomeDTO]
+        /// The homes that aren't on it yet, never why. An older server has them in `off_route` alone, a newer one in both.
+        @KeptPart private var notOnRoute: [CrewDayHomeDTO]?
+        @KeptList private var listedOff: [CrewDayHomeDTO]
+        @Kept var done: Int
+        @Kept var total: Int
+        /// None on a day that doesn't say how long a home takes.
+        @KeptPart var time: CrewDayRouteTimeDTO?
+
+        var id: String {
+            date
+        }
+
+        var offRoute: [CrewDayHomeDTO] {
+            notOnRoute ?? listedOff
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case date, stops, done, total, time
+            case dateText = "date_text"
+            case notOnRoute = "not_on_route"
+            case listedOff = "off_route"
+        }
     }
 }
