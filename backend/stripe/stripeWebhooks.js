@@ -2377,15 +2377,16 @@ async function giveFirstPaymentBack(subscription, stripeAccountId, sinceMs) {
 /** How long a paid membership may take to be recorded before staff hear of it. */
 const MEMBERSHIP_LATE_MS = 60 * 60 * 1000;
 
-// Somebody pays for a membership Pantopus hasn't got: staff read it once.
+// Somebody pays for a membership Pantopus hasn't got: staff read it once for each
+// payment. It is the only trace, so it throws when it couldn't be written.
 async function tellStaffUnknownMembership(invoice, subscriptionId, stripeAccountId) {
   logger.error('persona.invoice_paid.membership_unknown', { invoiceId: invoice.id, subscriptionId });
-  await require('../services/personaSubscriptionLifecycleService').tellStaff(`membership-unknown:${subscriptionId}`, {
+  await require('../services/personaSubscriptionLifecycleService').tellStaff(`membership-unknown:${invoice.id}`, {
     type: 'membership_unknown',
     title: 'A member paid and has no membership',
     body: `They paid $${(invoice.amount_paid / 100).toFixed(2)} and nothing was given back. If the membership still isn't there, give the payment back at Stripe and end the subscription, or set the membership right: subscription ${subscriptionId}, account ${stripeAccountId}.`,
     metadata: { invoice_id: invoice.id },
-  });
+  }, { orThrow: true });
 }
 
 // An invoice was paid on a subscription no membership here has. If nobody can
@@ -2410,7 +2411,11 @@ async function paidForNobody(invoice, stripeAccountId) {
       return;
     }
     if (!blocked) {
-      if (PERSONA_SUBSCRIPTION_OVER.includes(subscription.status)) return;
+      // Over at Stripe, and the person may have a new membership since: what was collected after that end goes back.
+      if (PERSONA_SUBSCRIPTION_OVER.includes(subscription.status)) {
+        await givePaidAfterEndBack(invoice, stripeAccountId, (subscription.ended_at || Infinity) * 1000, { subscriptionId: subscription.id });
+        return;
+      }
       // Stripe goes on sending it for about three days, and a later try can still succeed.
       if (Date.now() - (invoice.status_transitions?.paid_at || 0) * 1000 > MEMBERSHIP_LATE_MS) {
         await tellStaffUnknownMembership(invoice, subscription.id, stripeAccountId);
@@ -2831,7 +2836,9 @@ async function handlePersonaSubscriptionDeleted(subscription, stripeAccountId = 
   if (!meta.persona_id) return;
 
   const status = subscription.cancel_at_period_end ? 'canceled' : 'expired';
-  const periodEndIso = tsToIso(shapes.periodOf(subscription)?.end);
+  // One ended at once leaves no access until the end of its period, so the email names no day.
+  const periodEnd = shapes.periodOf(subscription)?.end;
+  const periodEndIso = subscription.ended_at && subscription.ended_at < periodEnd ? null : tsToIso(periodEnd);
   const deletedResult = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
     .update({
