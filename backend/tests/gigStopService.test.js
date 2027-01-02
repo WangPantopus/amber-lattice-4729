@@ -149,7 +149,8 @@ test('a current denied retry returns local pending status without provider reads
   data.canRetry = false; expect(await stop.execute(command)).toMatchObject({ status: 'pending', canRetry: false });
   expect(mockStripe.paymentIntents.retrieve).not.toHaveBeenCalled(); expect(refunds.create).not.toHaveBeenCalled();
 });
-test('background reconciliation records an existing canceled hold but never issues cancellation', async () => {
+test('background reconciliation records a hold that was canceled already without asking for it again', async () => {
+  data.request.created_at = new Date(Date.now() - 5 * 60 * 1000).toISOString();
   intent.status = 'canceled'; intent.amount_capturable = 0;
   const base = handler; handler = async (name, args) => name === 'claim_gig_stop_reconciliation' ? { data: [{ id: 'operation', actor_id: 'payer' }] } : base(name, args);
   expect(await stop.reconcilePending()).toEqual({ checked: 1, completed: 1 });
