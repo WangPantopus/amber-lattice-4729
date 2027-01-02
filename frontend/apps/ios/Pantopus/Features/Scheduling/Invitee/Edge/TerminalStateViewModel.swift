@@ -41,6 +41,9 @@ final class TerminalStateViewModel {
     private var didLoad = false
     private var isFetching = false
 
+    /// A link that couldn't be read isn't over: only the server's own "no" says that.
+    private static let unread = "We couldn't load this right now. Please try again in a moment."
+
     /// The `private`-link access code the invitee types into the inline field
     /// (design: "Have a code?" → "Enter access code"). View-only for now; the
     /// unlock round-trip is deferred backend.
@@ -102,13 +105,11 @@ final class TerminalStateViewModel {
             switch error {
             case .notFound, .conflict:
                 state = .resolved(.expired, hostName: nil)
-            case .transport:
-                state = .error(message: error.userMessage ?? "Can't reach Pantopus. Check your connection.")
             default:
-                state = .resolved(.expired, hostName: nil)
+                state = .error(message: error.userMessage ?? Self.unread)
             }
         } catch {
-            state = .resolved(.expired, hostName: nil)
+            state = .error(message: Self.unread)
         }
     }
 
@@ -134,13 +135,11 @@ final class TerminalStateViewModel {
                 state = .resolved(.notFound, hostName: nil)
             case .forbidden:
                 state = .resolved(.privateLink, hostName: nil)
-            case .transport:
-                state = .error(message: error.userMessage ?? "Can't reach Pantopus. Check your connection.")
             default:
-                state = .resolved(.notFound, hostName: nil)
+                state = .error(message: error.userMessage ?? Self.unread)
             }
         } catch {
-            state = .resolved(.notFound, hostName: nil)
+            state = .error(message: Self.unread)
         }
     }
 
