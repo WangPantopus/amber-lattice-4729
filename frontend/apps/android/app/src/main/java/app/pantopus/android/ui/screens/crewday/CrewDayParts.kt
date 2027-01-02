@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import app.pantopus.android.data.api.models.crewday.CrewDayCreditLineDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCrewDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProgressDto
 import app.pantopus.android.ui.components.PantopusFieldState
@@ -182,11 +183,12 @@ fun CrewDayStateCard(
 fun CrewDayProgress(
     progress: CrewDayProgressDto,
     modifier: Modifier = Modifier,
+    label: String = "${progress.committed} of ${progress.needed} homes committed",
 ) {
     Row(
         modifier =
             modifier.fillMaxWidth().clearAndSetSemantics {
-                contentDescription = "${progress.committed} of ${progress.needed} homes committed"
+                contentDescription = label
             },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -663,5 +665,15 @@ fun CrewDayPill(
             color = if (picked) PantopusColors.appTextInverse else PantopusColors.appText,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+/** Keep the full price, consent and totals apart from the credit. Money details depend on the reader. */
+@Composable
+internal fun CrewDayCredit(credit: CrewDayCreditLineDto?) {
+    val text = credit?.text?.takeIf(String::isNotBlank) ?: return
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+        CrewDayHeading(text)
+        credit.note?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
     }
 }
