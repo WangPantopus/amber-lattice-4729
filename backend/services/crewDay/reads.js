@@ -541,7 +541,7 @@ async function routeOn(date, rows, homeOf, day, { joining = null, canEdit = fals
   const off = canEdit ? here.filter(rules.offRoute).map((b) => homeOf.get(b.id)) : [];
   // The next one still to do stands for the route: what is left of it is counted the same way on that stop.
   const next = active.find((b) => rules.ON_ROUTE.includes(b.status) && !rules.stopped(b));
-  const { time, homes } = dayTime.routeTime(date, active, day, { joining, taking: bookings.isTaking(day), none: standingForNew(day, rows).key === 'closed', places: lengths.leftOn(day, rows) ?? require('./places').leftOf(day, committedIn(rows, day)), shortText: next ? await extras.shortText(next, day) : null, cardsOf: canEdit && !off.length ? here : null });
+  const { time, homes } = dayTime.routeTime(date, active, day, { joining, taking: bookings.isTaking(day), none: standingForNew(day, rows).key === 'closed', places: lengths.leftOn(day, rows) ?? require('./places').leftOf(day, committedIn(rows, day)), shortText: next ? await extras.shortText(next, day) : null, cardsOf: canEdit && !here.some((b) => rules.notHeld(b) || rules.offRoute(b)) ? here : null });
   return { date, date_text: rules.formatDay(date, { long: true }), time, stops: active.map((b) => ({ ...homeOf.get(b.id), minutes: null, about_text: null, ...homes.get(b.id) })), off_route: [], not_on_route: off, not_on_route_text: off.length ? 'Not on the route yet' : null,
     done: active.filter((b) => rules.workDone(b)).length, total: active.length };
 }

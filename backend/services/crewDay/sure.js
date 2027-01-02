@@ -10,7 +10,7 @@ const rules = require('./rules');
 const store = require('./store');
 const { count } = require('./words');
 
-/** What the crew reads of a home that reserved and isn't one of the stops that stand now (rules.offRoute). Why is the home's affair: no word, key or time here tells it. */
+/** What the crew reads of a home that reserved and isn't one of the stops that stand now (rules.offRoute). Why is the home's affair, and no word or key here tells it. The time can still hint at it, for whoever plans the day. */
 const NOT_YET = 'Isn\'t on the route yet';
 /** Until when it can come back. Null while nobody can say. */
 function backUntil(b, day, now = Date.now()) {

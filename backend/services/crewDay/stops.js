@@ -371,7 +371,7 @@ async function crewView(booking, day, { operator = false, works = true, canEdit 
   const told = TOLD[canEdit || operator ? 'manager' : 'worker'];
   return {
     reason: was.reason, reason_text: text, at: was.at, at_text: at(was.at, day), urgent, cleared: Boolean(was.cleared_at),
-    told_text: was.reason === 'hurt' ? told.hurt : quiet(booking) ? told.quiet : require('./again').truly(booking, urgent ? told.urgent : told.usual, 'crew'), hold_text: holdText(booking, day),
+    told_text: was.reason === 'hurt' ? told.hurt : quiet(booking) ? told.quiet : require('./again').truly(booking, urgent ? told.urgent : told.usual, 'crew'), hold_text: operator ? holdText(booking, day) : null, // A crew would read from a missing one that the card failed.
     captured_at: was.captured_at || null, times_text: timesText(was, day),
     note: operator || (works && was.reason !== 'hurt') ? was.note : null, photos: works || operator ? await photos.signedUrls(was.photo_paths || []) : [],
     report: said && (works || operator) ? { done: said.done, note: said.note, photos: await photos.signedUrls(said.photo_paths || []), at_text: at(said.at, day) } : null,
