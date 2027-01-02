@@ -6,14 +6,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { serviceBooking } from '@pantopus/api';
-import type { ServiceNeeds, VisitInTheWay } from '@pantopus/types';
+import type { VisitInTheWay } from '@pantopus/types';
 import { copyToClipboard } from '@pantopus/utils';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { decodeError } from '@/components/scheduling/decodeError';
-import { NeedsPicker, VisitsInTheWay, visitsOf } from '@/components/scheduling/business/needs';
+import { chosenNeeds, NeedsPicker, VisitsInTheWay, visitsOf, type NeedsChoice } from '@/components/scheduling/business/needs';
 
 export const serviceBookingKey = (businessId: string, itemId?: string) => ['service-booking', businessId, ...(itemId ? [itemId] : [])] as const;
 
@@ -45,13 +45,13 @@ interface Draft {
   approve: boolean;
   staff: string[];
   where: string | null;
-  needs: ServiceNeeds['needs'];
+  needs: NeedsChoice;
 }
 
 const dollars = (cents: number | null | undefined) => (cents ? (cents % 100 ? (cents / 100).toFixed(2) : String(cents / 100)) : '');
 
 function draftOf(booking: serviceBooking.ServiceBooking): Draft {
-  return { on: booking.on, pay: booking.pay, deposit: dollars(booking.deposit_cents), cancel: booking.cancel ?? null, minutes: booking.duration_min, approve: booking.requires_approval, staff: booking.staff_user_ids, where: booking.where ?? null, needs: booking.needs?.needs ?? [] };
+  return { on: booking.on, pay: booking.pay, deposit: dollars(booking.deposit_cents), cancel: booking.cancel ?? null, minutes: booking.duration_min, approve: booking.requires_approval, staff: booking.staff_user_ids, where: booking.where ?? null, needs: chosenNeeds(booking.needs) };
 }
 
 /** A few ways to do it, as the server sends them: one that isn't possible says why. */
@@ -128,7 +128,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
   const cantSwitchOn = Boolean(booking && !booking.on && booking.blocked && !needsSchedule && !STILL_ON.has(booking.blocked.code) && booking.blocked.code !== NEEDS_ELSEWHERE);
   const readOnly = booking ? !booking.can_change : true;
   // With the page off, saving it "on" again is itself the change: that opens the page.
-  const changed = Boolean(booking && draft && (JSON.stringify(draft) !== JSON.stringify(draftOf(booking)) || (draft.on && (booking.blocked?.code === 'PAGE_OFF' || booking.needs?.moved))));
+  const changed = Boolean(booking && draft && (JSON.stringify(draft) !== JSON.stringify(draftOf(booking)) || (draft.on && booking.blocked?.code === 'PAGE_OFF')));
 
   const toggle = () => {
     if (!draft) return;
@@ -153,8 +153,8 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
         ...(cancelChoices.length && draft.cancel ? { cancel: draft.cancel } : {}),
         duration_min: draft.minutes, requires_approval: draft.approve, staff_user_ids: draft.staff,
         ...(draft.where ? { where: draft.where } : {}),
-        // Only what was changed here: what somebody else chose meanwhile stays.
-        ...(booking.needs?.available && (booking.needs.moved || JSON.stringify(draft.needs) !== JSON.stringify(booking.needs.needs)) ? { needs: draft.needs } : {}),
+        // Only what was chosen here: what somebody else chose meanwhile stays, and a service that moved waits for its choice.
+        ...(booking.needs?.available && draft.needs && JSON.stringify(draft.needs) !== JSON.stringify(chosenNeeds(booking.needs)) ? { needs: draft.needs } : {}),
       } : { on: false });
       queryClient.setQueryData(serviceBookingKey(businessId, item.id), result.booking);
       setDraft(null);
