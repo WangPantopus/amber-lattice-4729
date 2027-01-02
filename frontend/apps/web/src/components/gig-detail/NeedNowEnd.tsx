@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
-import type { Gig } from '@pantopus/types';
 import { hourText, momentText, toField } from '@/components/deals/times';
 
 /** Reads again a moment after `at`, so that no page says "open" once the time is over. */
@@ -24,7 +23,7 @@ export function untilText(at: string): string {
 }
 
 /** Nobody took a Need now task in time: what its poster can do. The words come from the server, and nothing is posted again by itself. */
-export function NobodyTook({ gigId, view }: { gigId: string; view: NonNullable<Gig['nobody_took']> }) {
+export function NobodyTook({ gigId, view }: { gigId: string; view: { title: string; body: string; hint: string } }) {
   return (
     <section aria-label={view.title} data-testid="gig-nobody-took" className="rounded-xl border border-app-border bg-app-surface p-5 space-y-3">
       <div className="space-y-1">

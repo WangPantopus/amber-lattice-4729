@@ -8496,7 +8496,7 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigFetchErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, accepted_at, payment_id, payment_status, status, price, pay_type, engagement_mode, scheduled_start, worker_completed_at, owner_confirmed_at, confirm_by, completion_problem_at')
+      .select('id, user_id, accepted_by, accepted_at, payment_id, payment_status, status, price, pay_type, engagement_mode, exact_location, scheduled_start, worker_completed_at, owner_confirmed_at, confirm_by, completion_problem_at')
       .eq('id', gigId)
       .maybeSingle();
 
@@ -8583,10 +8583,11 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
       shown.hold_note = await holdNoteFor(gig, payment, workerView);
       // A Need now task whose money couldn't be held: until when it can be, by the round that ends it.
       const { endOf, endNote } = require('../services/gigHoldEnd');
-      const end = await endOf({ ...gig, payment_status: payment.payment_status });
+      const end = await endOf({ ...gig, payment_status: payment.payment_status }).catch((err) => { logger.warn('The end of a hold that failed was not read', { gigId, error: err.message }); return null; });
       if (end) {
         const other = await loadTaskPersonName(...(workerView ? [gig.user_id, 'the poster', gig.accepted_by] : [gig.accepted_by, 'your helper', gig.user_id]));
-        const timeZone = await require('../services/ai/chatContext').userTimeZone(userId);
+        // By the clock at the task, where both of them are.
+        const timeZone = gig.exact_location ? gigZone(gig) : await require('../services/ai/chatContext').userTimeZone(userId);
         shown.hold_note = endNote(end, { worker: workerView, other, time: new Date(end.at).toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }) });
         shown.hold_ends_at = end.at;
       }
