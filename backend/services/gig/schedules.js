@@ -22,7 +22,6 @@ const { isBlocked } = require('../blockService');
 const { loadTaskPersonName } = require('../../utils/listingCreatorIdentity');
 const { rpc, unread, same, personOf, cardsOf, cardView, notHeld } = require('./bookAgain').shared;
 
-const FLAG = 'task_schedules';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LISTED_MS = 30 * DAY_MS;
 const CARD = ['CARD_REQUIRED', 'CARD_EXPIRED', 'CARD_ENDS_FIRST', 'CARD_CHANGED'];
@@ -54,6 +53,7 @@ const priceOf = (series) => gigPriceRules.money(Number(series.price));
 /** Why a visit isn't booked (yet), as one of the two may know it. */
 function whyNot(why, helper) {
   if (why === 'passed') return 'It wasn’t booked in time.';
+  if (why === 'unsettled' && !helper) return 'The payment of the finished visit it started from has an open refund, dispute or problem.';
   if (why === 'busy') return helper ? 'Your calendar had something then.' : 'It couldn’t be booked at that time.';
   if (CARD.includes(why) && !helper) return 'The money couldn’t be held on your card.';
   return 'It couldn’t be booked.';
@@ -61,10 +61,11 @@ function whyNot(why, helper) {
 /** Why Pantopus paused it. The home and the card are the poster's own; about the two accounts nobody reads more than this. */
 function whyPaused(why, helper) {
   if (why === 'clock') return 'A clock change makes the agreed hour unclear. Choose another time in a new schedule.';
-  if (why === 'scope') return 'This work asks for a license or insurance now, so it can’t repeat by itself.';
+  if (why === 'scope') return 'This work asks for a license or insurance now, so it can’t repeat by itself. Each visit can be asked for by itself.';
   if (!helper && why === 'home') return 'This home isn’t yours to book for any more. Start a new schedule from another finished visit.';
   if (!helper && why === 'source') return 'The finished visit it started from was refunded or is gone. Start a new schedule from another one.';
-  return 'It can’t be booked right now.';
+  // (The same for both, and it never says which of the two it is about.)
+  return 'It can’t be booked right now, and it won’t start again by itself. You can end it. To go on later, a new schedule can be asked for from a finished visit.';
 }
 
 // ─── What the two read ─────────────────────────────────────────────────────
@@ -136,7 +137,7 @@ async function view(series, readerId) {
     every: series.cadence, minutes: series.duration_minutes, time_zone: series.timezone, each: Number(series.price),
     sums: fee ? { total: fee.amount / 100, fee: fee.platform / 100, helper_gets: (fee.amount - fee.platform) / 100, repeat: fee.basis === 'own' } : null,
     visits: dates.length, last,
-    ends_line: ended ? `${same(series.ended_by, readerId) ? 'You' : other?.name || 'The other person'} ended it on ${shortDay(series.updated_at, series.timezone)}.`
+    ends_line: ended && !series.ended_by ? `It ended on ${shortDay(series.updated_at, series.timezone)}.` : ended ? `${same(series.ended_by, readerId) ? 'You' : other?.name || 'The other person'} ended it on ${shortDay(series.updated_at, series.timezone)}.`
       : `The last visit is on ${shortDay(last, series.timezone)}. It doesn’t renew by itself.`,
     other, card: card ? cardView(card) : null, card_needed: needed,
     next: ended ? null : ahead[0] || null, list, left,
@@ -233,17 +234,18 @@ async function end(user, id, { version, booked: said = [] }, sessionScope) {
 // ─── One notice for each thing that happens ────────────────────────────────
 
 /** What one of the two reads. `date`: the visit it is about; `after`: the next one; `card`: until when a card can be mended. */
-function noticeFor(series, side, event, name, { kept = [], date = null, after = null, why = null, left = 0, last = null, card = null } = {}) {
+function noticeFor(series, side, event, name, { kept = [], date = null, after = null, why = null, left = 0, last = null, card = null, money = '' } = {}) {
   const helper = side === 'helper';
   const zone = series.timezone;
   const title = `“${series.service_title}”`;
   const day = date && dayOf(date, zone);
   const then = after ? ` The next visit is ${dayOf(after, zone)}.` : '';
   const free = helper && why === 'busy' ? `Your calendar has something on ${date && atOf(date, zone)}. Free that time, and the visit is booked.`
+    : !helper && why === 'unsettled' ? `${whyNot(why, false)} That has to be settled first. We keep trying until the day before.`
     : !helper && CARD.includes(why) ? `The card for it can’t be used. Choose another one by ${card && atOf(card, zone)}.` : 'We keep trying until the day before. You don’t have to do anything.';
   const end = last && shortDay(last, zone);
   return {
-    started: [`Your schedule with ${name} has started: ${title}`, `${visits(left)}, the last on ${end}. It doesn’t renew by itself.`],
+    started: [`Your schedule with ${name} has started: ${title}`, `${visits(left)}, the first on ${date && atOf(date, zone)}, the last on ${end}. It doesn’t renew by itself.${money}`],
     not_booked: [`${day} can’t be booked yet: ${title}`, free],
     used_up: [`${day} wasn’t booked: ${title}`, `${whyNot(why, helper)}${then} Nothing is added at the end.`],
     old_price: [`The price stays the same: ${title}`, `Nobody answered the new price in time, so ${day} is booked for ${priceOf(series)}.`],
@@ -267,4 +269,4 @@ async function tell(series, side, event, about = {}) {
   }
 }
 
-module.exports = { FLAG, read, list, allowCard, endPage, end, tell };
+module.exports = { read, list, allowCard, endPage, end, tell };
