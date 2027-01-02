@@ -2171,26 +2171,59 @@ async function paidForNobody(invoice, stripeAccountId) {
   await givePaidAfterEndBack(invoice, stripeAccountId, since, { subscriptionId: subscription.id });
 }
 
+// How a subscription is at Stripe now: an event tells how it was, and can come
+// days late. { subscription, over }; `subscription` is null for one that is
+// gone. No answer throws, so that the event comes again.
+async function personaSubscriptionNow(subscriptionId, stripeAccountId) {
+  let subscription = null;
+  try {
+    subscription = await stripe.subscriptions.retrieve(subscriptionId, stripeAccountOpts(stripeAccountId));
+  } catch (err) {
+    if (err?.code !== 'resource_missing') throw err;
+  }
+  return { subscription, over: !subscription || PERSONA_SUBSCRIPTION_OVER.includes(subscription.status) };
+}
+
+// After a membership was recorded: the subscription can have ended between the
+// reading and the writing. Its deleted event found no membership then and was
+// acknowledged, so the end is written here.
+async function endPersonaMembershipIfOver(told, stripeAccountId) {
+  if (!stripeAccountId) return;
+  const { subscription, over } = await personaSubscriptionNow(told.id, stripeAccountId);
+  if (!over) return;
+  const { data: row } = assertSupabaseOk(await supabaseAdmin
+    .from('PersonaMembership').select('status, tier:PersonaTier!tier_id(rank)').eq('stripe_subscription_id', told.id).maybeSingle(),
+  'persona.subscription.created.end_lookup_error', { subscriptionId: told.id });
+  // Rank 1: they follow for free since, and the row only keeps the old number.
+  if (!row || row.tier?.rank === 1 || ['expired', 'canceled', 'removed', 'blocked'].includes(row.status)) return;
+  await handlePersonaSubscriptionDeleted(subscription || told, stripeAccountId);
+}
+
 // Later events find a persona subscription's membership by its id. When no
 // membership has it, the event is acknowledged without a write only if
 // customer.subscription.created never records one for this subscription
-// (the fan is blocked, or the subscription isn't bound to the Beacon it
-// names). Otherwise it throws as before, so Stripe redelivers the event
-// after the created event has written the membership. One whose Beacon or
-// fan is gone is ended.
+// (the fan is blocked, the subscription isn't bound to the Beacon it
+// names, or it is over at Stripe: then this returns 'over'). Otherwise it
+// throws as before, so Stripe redelivers the event after the created event
+// has written the membership. One whose Beacon or fan is gone is ended.
 async function acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId, operation, metadata) {
   if (await personaSubscriptionOrphaned(subscription?.metadata, operation)) {
     await endSubscriptionOfNobody(subscription, stripeAccountId, operation);
-    return;
+    return null;
   }
   const { bound, blocked } = await personaSubscriptionBinding(subscription, stripeAccountId, operation);
   if (bound && !blocked) {
+    if (stripeAccountId && (await personaSubscriptionNow(subscription.id, stripeAccountId)).over) {
+      logger.info('persona.subscription.no_membership', { ...metadata, operation, reason: 'over' });
+      return 'over';
+    }
     logger.error(operation, { ...metadata, error: 'no rows affected' });
     throw new Error(`${operation}: no rows affected`);
   }
   logger.info('persona.subscription.no_membership', {
     ...metadata, operation, reason: blocked ? 'blocked_fan' : 'not_bound',
   });
+  return null;
 }
 
 function subscriptionPriceId(subscription) {
@@ -2411,6 +2444,8 @@ async function handlePersonaSubscriptionCreated(told, stripeAccountId = null, { 
     logger.info('persona.subscription.created.recorded_already', {
       subscriptionId: subscription.id, membershipId: existing.id,
     });
+    // The first delivery may have stopped before this look.
+    await endPersonaMembershipIfOver(subscription, stripeAccountId);
     return;
   }
 
@@ -2418,13 +2453,9 @@ async function handlePersonaSubscriptionCreated(told, stripeAccountId = null, { 
   // throws, and the message comes again. One that is over gives nobody a
   // membership, and a row without it (somebody who follows for free) stays.
   if (stripeAccountId && !justRead) {
-    try {
-      subscription = await stripe.subscriptions.retrieve(told.id, stripeAccountOpts(stripeAccountId));
-    } catch (err) {
-      if (err?.code !== 'resource_missing') throw err;
-      subscription = null;
-    }
-    if (!subscription || PERSONA_SUBSCRIPTION_OVER.includes(subscription.status)) {
+    const now = await personaSubscriptionNow(told.id, stripeAccountId);
+    subscription = now.subscription;
+    if (now.over) {
       logger.info('persona.subscription.created.over_already', { subscriptionId: told.id, personaId: meta.persona_id });
       return;
     }
@@ -2512,6 +2543,9 @@ async function handlePersonaSubscriptionCreated(told, stripeAccountId = null, { 
       }, { subscriptionId: subscription.id, personaId: meta.persona_id });
     }
   }
+  // Last, because no answer throws here: the next delivery finds the row and
+  // only looks again.
+  await endPersonaMembershipIfOver(subscription, stripeAccountId);
 }
 
 // customer.subscription.updated — keeps period dates, status, tier and
@@ -2895,9 +2929,11 @@ async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null
   if (disputedRows.length === 0) {
     // A subscription with no membership is one of a fan already blocked, or
     // one whose metadata doesn't bind to a Beacon and so names no fan to block.
-    await acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId,
+    // One that was over before it was recorded never gets one: its fan is
+    // blocked all the same.
+    const why = await acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId,
       'persona.dispute.membership_update_error', { disputeId: dispute.id, subscriptionId: subscription.id });
-    return;
+    if (why !== 'over') return;
   }
   // The block names the Beacon and fan of the stored membership, which the
   // verified subscription.created event wrote; metadata can change later.
@@ -2979,6 +3015,7 @@ module.exports.personaWebhookHandlers = {
   handlePersonaSubscriptionCreated,
   handlePersonaSubscriptionUpdated,
   handlePersonaSubscriptionDeleted,
+  endPersonaMembershipIfOver,
   handlePersonaInvoicePaid,
   handlePersonaInvoicePaymentFailed,
   handlePersonaChargeRefunded,

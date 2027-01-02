@@ -25,8 +25,9 @@ const ON_RETURN_MS = 2000;
 const ROUNDS = 4;
 const RUNS = ['active', 'trialing', 'past_due'];
 const OVER = ['canceled', 'incomplete_expired'];
+const ENDED_HERE = ['expired', 'canceled', 'removed', 'blocked'];
 /** Rank 1 is free: who left a paid membership and follows for free still has the old subscription's id on the row. */
-const isPaid = (m) => Boolean(m) && !['expired', 'canceled', 'removed', 'blocked'].includes(m.status) && m.tier?.rank !== 1;
+const isPaid = (m) => Boolean(m) && !ENDED_HERE.includes(m.status) && m.tier?.rank !== 1;
 
 /** Nobody can say whether they paid already: no new page, because they may have. */
 function unclear(why, err) {
@@ -170,15 +171,15 @@ async function look(row, { personaId, fanUserId }) {
   try {
     await personaWebhookHandlers.handlePersonaSubscriptionCreated(subscription, opts.stripeAccount, { justRead: true });
   } catch (err) {
+    // The message was quicker, or Stripe didn't say whether it still runs after it was recorded.
     logger.info('persona.checkout.recorded_elsewhere', { subscriptionId: subscription.id, error: err.message });
+    await personaWebhookHandlers.endPersonaMembershipIfOver(subscription, opts.stripeAccount)
+      .catch((again) => { throw unclear('the subscription could not be read again', again); });
   }
   const after = await membershipOf(personaId, fanUserId);
   if (after?.stripe_subscription_id !== subscription.id) throw unclear(`no membership for subscription ${subscription.id}`);
-  // It can end between our reading and our writing. Its message found no membership then, so the end is written down here.
-  const still = await read(stripe.subscriptions.retrieve(subscription.id, {}, opts), 'the subscription could not be read again');
-  if (still && !OVER.includes(still.status)) return { member: true };
-  await personaWebhookHandlers.handlePersonaSubscriptionDeleted(still || subscription, opts.stripeAccount);
-  return { over: true };
+  // It can have ended between our reading and our writing: then the row says so by now.
+  return ENDED_HERE.includes(after.status) ? { over: true } : { member: true };
 }
 
 /** Closes an open page. A payment can be quicker than we are: then that one counts. */
