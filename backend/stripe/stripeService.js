@@ -561,6 +561,22 @@ class StripeService {
     }
   }
 
+  /** Whether Stripe refused to let us reach a connected account, as opposed to not answering. */
+  refusedAccount(err) {
+    return err?.code === 'account_invalid' || err?.type === 'StripePermissionError';
+  }
+
+  /** Whether Stripe still lets us reach a connected account: false once they disconnected from us or closed it. Throws when Stripe can't say. It only reads. */
+  async reachesAccount(stripeAccountId) {
+    try {
+      await stripe.accounts.retrieve(stripeAccountId);
+      return true;
+    } catch (err) {
+      if (this.refusedAccount(err)) return false;
+      throw err;
+    }
+  }
+
   /**
    * Get Connect account details
    */
@@ -582,7 +598,7 @@ class StripeService {
 
       const stripeAccount = await stripe.accounts.retrieve(account.stripe_account_id);
 
-      await supabaseAdmin
+      const row = supabaseAdmin
         .from('StripeAccount')
         .update({
           charges_enabled: stripeAccount.charges_enabled,
@@ -594,6 +610,13 @@ class StripeService {
           last_synced_at: new Date().toISOString()
         })
         .eq('user_id', userId);
+      // Only on the record as it was read: Stripe's own message, a disconnect above all, may have been written while Stripe was asked.
+      const { data: written, error: writeError } = await (account.last_synced_at ? row.eq('last_synced_at', account.last_synced_at) : row.is('last_synced_at', null)).select('id');
+      if (!writeError && !written.length) {
+        const { data: now, error: nowError } = await supabaseAdmin.from('StripeAccount').select('*').eq('user_id', userId).maybeSingle();
+        if (nowError) throw new Error('Stripe account lookup failed');
+        return now ? { success: true, account: now } : { success: false, error: 'No Stripe account found' };
+      }
 
       return {
         success: true,

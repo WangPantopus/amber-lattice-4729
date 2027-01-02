@@ -765,10 +765,11 @@ async function releaseForResident({ deliveryId, user, expectedReservationVersion
         || (invoice.recipient_user_id && invoice.recipient_user_id !== user.id)
         || (invoice.checkout_payer_id && invoice.checkout_payer_id !== user.id)) throw changed();
     // A named invoice issued before business payouts may still use the primary
-    // owner's wallet. Resolve that exception from the invoice, never the client.
+    // owner's wallet. Resolve that exception from the invoice, never the client. This
+    // payment was begun already, maybe before the business's account was disconnected.
     if (payment.payee_id !== redemption.merchant_id
         && (invoice.way_in || invoice.pay_link_token || invoice.recipient_user_id !== user.id
-          || !payment.payee_id || await invoices.payeeFor(invoice) !== payment.payee_id)) throw changed();
+          || !payment.payee_id || await invoices.payeeFor(invoice, { begun: true }) !== payment.payee_id)) throw changed();
     if (!payment.dispute_id && ['authorize_pending', 'authorization_failed', 'authorized'].includes(payment.payment_status)) {
       await invoices.undoPayment(payment.id, 'coupon_released');
     }
