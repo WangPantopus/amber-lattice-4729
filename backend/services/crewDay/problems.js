@@ -288,7 +288,7 @@ async function act(bookingId, operatorId, body) {
     await money.letGo(cancelled);
     // Read again: letting go may have found that its bank has the money already, and then nobody reads that they pay nothing.
     const after = await bookings.loadBooking(cancelled.id) || cancelled;
-    await tell(after, `We cancelled the ${rules.formatReceipt(left)} charge. You pay nothing.`);
+    await tell(after, `We cancelled the ${rules.formatReceipt(left)} charge. You pay nothing.${again.asksBank(after) && !again.bankTook(after) ? ` ${again.nothing(after)}` : ''}`);
     return after;
   }
   const total = booking.price_cents - amount;

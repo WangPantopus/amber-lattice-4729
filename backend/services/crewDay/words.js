@@ -206,7 +206,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
     case 'declined':
       return state('declined', 'neutral', `${crewName} can't take your home this time`, `${b.cancel_reason ? `${again.theirs(b.cancel_reason)} ` : ''}${again.owes(b)}`, null);
     default:
-      if (rules.doneFree(b)) return state('refunded', 'good', 'The work is done. You pay nothing.', `${endedText(b, again.theirs)} ${again.nothing(b)}`, null);
+      if (rules.doneFree(b)) return state('refunded', again.bankTook(b) ? 'warn' : 'good', again.bankTook(b) ? 'The work is done' : 'The work is done. You pay nothing.', `${endedText(b, again.theirs)} ${again.nothing(b)}`, null);
       return state('cancelled', 'neutral', 'Your visit was cancelled', `${endedText(b, again.theirs)} ${again.owes(b)}`, null);
   }
 }

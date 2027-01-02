@@ -34,7 +34,7 @@ const offItsDay = (b) => (!rules.workDone(b) || rules.doneFree(b)) && (ENDED.inc
 /** What its home reads while that lasts (the owner of payments, January 1): the sum its bank says it took, and no promise that nothing was charged. */
 function tookText(b) {
   const cents = require('./lostHolds').remembered(b.proposal).reduce((sum, one) => sum + (one.taken_cents || 0), 0);
-  return `Your bank already took the ${m(cents)} for this visit. That's earlier than it should be. We're looking into it, and nothing more is charged for this visit meanwhile.${offItsDay(b) ? ' We give back what you don\'t owe.' : ''} `
+  return `Your bank already took the ${m(cents)} for this visit.${rules.workDone(b) ? '' : ' That\'s earlier than it should be.'} We're looking into it, and nothing more is charged for this visit meanwhile.${offItsDay(b) ? ' We give back what you don\'t owe.' : ''} `
     + `We'll write to you. Questions? Write to ${process.env.SUPPORT_EMAIL || 'support@pantopus.com'}.`;
 }
 /** The same for finished work: its charge waits, for an open report or for somebody here, and its bank has the money already. */
