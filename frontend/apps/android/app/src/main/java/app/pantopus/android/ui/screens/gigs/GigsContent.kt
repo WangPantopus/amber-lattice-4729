@@ -252,6 +252,17 @@ data class GigsFeedToast(
     val text: String,
     val isError: Boolean = false,
     val undo: GigsFeedUndo? = null,
+    /** The task it is about, for its button. */
+    val opens: GigsFeedOpen? = null,
+    /** The draft that "Try again" sends. */
+    val retries: String? = null,
+)
+
+/** A task a message leads to: to change it, or to see how it stands. */
+@Immutable
+data class GigsFeedOpen(
+    val gigId: String,
+    val edits: Boolean,
 )
 
 /**
