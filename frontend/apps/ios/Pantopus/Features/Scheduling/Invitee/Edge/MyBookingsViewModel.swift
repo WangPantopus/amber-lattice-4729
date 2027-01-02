@@ -23,7 +23,7 @@ struct BookingGroup: Identifiable, Equatable {
 @Observable
 @MainActor
 final class MyBookingsViewModel {
-    enum Segment: Equatable { case upcoming, past }
+    enum Segment: Equatable { case upcoming, waiting, past }
 
     enum State: Equatable {
         case loading
@@ -50,6 +50,7 @@ final class MyBookingsViewModel {
     @ObservationIgnored private var answeredAt = Date.distantPast
     private(set) var upcomingGroups: [BookingGroup] = []
     private(set) var pastGroups: [BookingGroup] = []
+    let waitlist: CustomerWaitlist
     var segment: Segment = .upcoming {
         didSet {
             // The other list closes the booking open beside it, unless it has it too. One cancelled or moved while it is
@@ -75,6 +76,7 @@ final class MyBookingsViewModel {
     ) {
         self.push = push
         self.client = client
+        waitlist = CustomerWaitlist(client: client)
     }
 
     func load() async {
@@ -90,6 +92,9 @@ final class MyBookingsViewModel {
 
     /// Back from a booking that may have been made, moved, cancelled or paid for.
     func reread() async {
+        if segment == .waiting, let account = CustomerWaitlist.current {
+            await waitlist.load(for: account)
+        }
         guard didLoad, state != .loading else { return }
         await fetch(quietly: true)
     }
@@ -130,10 +135,12 @@ final class MyBookingsViewModel {
     /// so it is asked for when a row is tapped, one row at a time.
     func rowTapped(_ booking: BookingDTO) async {
         guard openingId == nil else { return }
+        let session = AuthManager.shared.requestSessionGeneration
         openingId = booking.id
         defer { openingId = nil }
         do {
             let answer: MyBookingManageResponse = try await client.request(ServiceBookingEndpoints.manageMine(bookingId: booking.id))
+            guard session == AuthManager.shared.requestSessionGeneration, segment != .waiting else { return }
             if !opensBeside {
                 push(.inviteeManageBooking(token: answer.manageToken))
             } else if isListed(booking.id) {
@@ -224,6 +231,7 @@ final class MyBookingsViewModel {
     var hasContentForSegment: Bool {
         switch segment {
         case .upcoming: !upcomingGroups.isEmpty
+        case .waiting: waitlist.hasRequests
         case .past: !pastGroups.isEmpty
         }
     }
@@ -231,7 +239,8 @@ final class MyBookingsViewModel {
     /// False before the first read, once the list has none, or when it couldn't be read: nothing beside it then asks to
     /// pick one.
     var mayHaveRows: Bool {
-        switch state {
+        if segment == .waiting { return true }
+        return switch state {
         case .loading: !(toPay.isEmpty && upcomingGroups.isEmpty && pastGroups.isEmpty)
         case .loaded: hasContentForSegment || !toPay.isEmpty
         case .empty, .error: false
@@ -255,6 +264,7 @@ final class MyBookingsViewModel {
 
     /// Whether the list on screen has this booking: To pay, then Upcoming's or Past's.
     private func isListed(_ bookingId: String) -> Bool {
+        guard segment != .waiting else { return false }
         let groups = segment == .upcoming ? upcomingGroups : pastGroups
         return (toPay + groups.flatMap(\.bookings)).contains { $0.id == bookingId }
     }
@@ -353,3 +363,114 @@ extension MyBookingsViewModel {
     }
 }
 #endif
+
+/// Personal waitlist requests have no appointment or manage token. Only a fresh
+/// read for this login offers Leave, and a lost reply calls for another read.
+@MainActor
+@Observable
+final class CustomerWaitlist {
+    typealias Entry = MyWaitlistResponse.Entry
+
+    struct Account: Hashable {
+        let id: String
+        let session: Int
+
+        @MainActor func check() throws {
+            guard self == CustomerWaitlist.current, NetworkMonitor.shared.isOnline else { throw CancellationError() }
+        }
+    }
+
+    enum State {
+        case loading
+        case ready([Entry])
+        case check(String)
+    }
+
+    static var current: Account? {
+        guard LaunchFeatures.publicScheduling, case let .signedIn(user) = AuthManager.shared.state,
+              !user.id.isEmpty else { return nil }
+        return Account(id: user.id, session: AuthManager.shared.requestSessionGeneration)
+    }
+
+    private let client: SchedulingClient
+    private(set) var account: Account?
+    private(set) var state = State.loading
+    private(set) var leaving: String?
+    private(set) var left = false
+    private var revision = 0
+
+    init(client: SchedulingClient) {
+        self.client = client
+    }
+
+    var hasRequests: Bool {
+        guard account == Self.current, case let .ready(rows) = state else { return false }
+        return !rows.isEmpty
+    }
+
+    func load(for viewer: Account) async {
+        guard viewer == Self.current else { return }
+        if account != viewer {
+            account = viewer
+            leaving = nil
+        }
+        // A join or refresh during Leave needs one fresh read once the write settles.
+        revision += 1
+        guard leaving == nil else { return }
+        let request = revision
+        left = false
+        state = .loading
+        guard NetworkMonitor.shared.isOnline else { return }
+        do {
+            let endpoint = SchedulingEndpoints.myWaitlist { try viewer.check() }
+            let response: MyWaitlistResponse = try await client.request(endpoint)
+            guard request == revision, viewer == Self.current else { return }
+            var seen = Set<String>()
+            state = .ready(response.waitlist.filter { !$0.id.isEmpty && seen.insert($0.id).inserted })
+        } catch {
+            guard request == revision, viewer == Self.current else { return }
+            state = .check("We couldn’t load your waitlists. Check again when you’re online.")
+        }
+    }
+
+    func leave(_ entry: Entry, for viewer: Account) async {
+        guard viewer == Self.current, account == viewer, NetworkMonitor.shared.isOnline,
+              leaving == nil, case let .ready(rows) = state, rows.contains(entry) else { return }
+        left = false
+        if let end = entry.desiredTo, let deadline = SchedulingTime.parseUTC(end), deadline <= Date() {
+            state = .check("That time window ended. Check your waitlists again.")
+            return
+        }
+        leaving = entry.id
+        let request = revision
+        let result: Result<WaitlistLeaveResponse, Error>
+        do {
+            let endpoint = SchedulingEndpoints.leaveMyWaitlist(id: entry.id) { try viewer.check() }
+            let response: WaitlistLeaveResponse = try await client.request(endpoint)
+            result = .success(response)
+        } catch {
+            result = .failure(error)
+        }
+        guard viewer == account else { return }
+        leaving = nil
+        guard viewer == Self.current else { return }
+        guard request == revision else { return await load(for: viewer) }
+        let uncertain = State.check("We couldn’t confirm whether you left. Check your waitlists again.")
+        switch result {
+        case let .success(response) where response.waitlist.id == entry.id && response.waitlist.status == "cancelled":
+            state = .ready(rows.filter { $0.id != entry.id })
+            left = true
+        case let .failure(error as SchedulingError):
+            switch error {
+            case .conflict("WAITLIST_CHANGED", _):
+                state = .check("An opening notice may already be on its way. Check your waitlists again.")
+            case .notFound:
+                state = .check("We couldn’t find that request. Check your waitlists again.")
+            default:
+                state = uncertain
+            }
+        default:
+            state = uncertain
+        }
+    }
+}
