@@ -683,6 +683,7 @@ async function refund(paymentId, { amountCents = null, actor = 'team', reason = 
 }
 
 const REFUSED = ['failed', 'canceled'];
+const isPaidOut = (payment) => Boolean(payment.transfer_completed_at) || ['transfer_scheduled', 'transfer_pending', 'transferred'].includes(payment.payment_status);
 const BY_PAYEE = 'dispatch payee';
 const PENDING_WORDS = "A refund was asked for. The bank hasn't confirmed it yet.";
 
@@ -717,18 +718,41 @@ async function giveBack(paymentId, { requestId }) {
 
 const refundRefused = (dispatchId) => fail(409, 'REFUND_REFUSED', "The bank didn't accept this refund, so this money hasn't gone back. Try again, or write to the Pantopus team.", { dispatchId });
 
-/** The newest refund asked for of a payment: { id, status, description }, or null. */
+/** The newest refund asked for of a payment: { id, status, description, amount_cents, provider_refund_id, created_at }, or null. */
 async function newestRefund(paymentId) {
-  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status, description').eq('payment_id', paymentId)
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status, description, amount_cents, provider_refund_id, created_at').eq('payment_id', paymentId)
     .eq('operation', 'refund').order('created_at', { ascending: false }).limit(1);
   if (error) throw unavailable();
   return data?.[0] || null;
 }
 
 /**
+ * Money that was to go back and didn't: its payee isn't paid it. True while the newest refund of it is on its way, and after the
+ * bank refused that one, until it is given back again, or staff decide: they close it in their list of unresolved money
+ * (services/moneyCases.js, 'refund_refused'), or decide that the request goes on (problems.js). No clock ends it. Read from the refund
+ * itself, whose refusal the database records in the same step that makes the payment an ordinary one again: no moment lies between.
+ */
+async function keptBack(payment, dispatch) {
+  const asked = await newestRefund(payment.id);
+  if (!asked || asked.status === 'succeeded') return false;
+  if (!REFUSED.includes(asked.status)) return true;
+  const decided = dispatch?.completion_proof?.decision;
+  if (decided?.what === 'confirm' && !decided.begun && Date.parse(decided.at) > Date.parse(asked.created_at)) return false;
+  return !(await require('../moneyCases').isLetGo(`refund:${asked.id}`));
+}
+
+/** A refused refund of a request that is done: its payout has no date any more, and staff have it on their list and hear it once. */
+async function keepRefused(payment, asked) {
+  const { error } = await supabaseAdmin.from('Payment').update({ payout_after: 'infinity' }).eq('id', payment.id).is('transfer_completed_at', null)
+    .in('payment_status', [...CAPTURED_STATES, 'refunded_partial']).or('payout_after.is.null,payout_after.neq.infinity');
+  if (error) throw unavailable();
+  return require('../moneyCases').report(`refund:${asked.id}`, { kind: 'refund_refused', cents: asked.amount_cents, refund_id: asked.provider_refund_id, intent_id: payment.stripe_payment_intent_id });
+}
+
+/**
  * Stripe said how a refund of a request's payment stands (services/paymentRefundService.js afterRecorded: the call itself, a
  * message from Stripe, or the clock). One that the payee gave back ends the request only now that the money is back, or opens it
- * again when it was refused. Any other refused refund is staff's to look at. Any number of times.
+ * again when it was refused. Staff hear of every refused one, and nothing of it is paid out (keptBack). Any number of times.
  */
 async function onRefundRecorded(payment) {
   if (!payment || !isDispatchPayment(payment) || !payment.sold_id) return;
@@ -738,17 +762,57 @@ async function onRefundRecorded(payment) {
   if (!asked || (!refused && payment.payment_status !== 'refunded_full')) return;
   const dispatch = await readDispatch(payment.sold_id);
   if (!dispatch) return;
-  const open = ['confirmed', 'recorded'].includes(dispatch.status) || Boolean(dispatch.completion_proof?.giving_back);
-  if (asked.description === BY_PAYEE && open) {
-    if (dispatch.dispatch_kind === 'item') await require('./goods/money').afterGiveBack(dispatch);
-    else await require('./lifecycle').afterGiveBack(dispatch, asked, refused);
-  } else if (refused) {
+  const done = ['confirmed', 'recorded'].includes(dispatch.status);
+  const waiting = Boolean(dispatch.completion_proof?.giving_back);
+  let news = true;
+  if (refused && done && !isPaidOut(payment)) news = (await keptBack(payment, dispatch)) && (await keepRefused(payment, asked)) !== false;
+  // (Of a paused one that support gave back, goods/money.js tells staff itself.)
+  if (refused && !waiting && news) {
     void require('../alertingService').sendAlert({
       severity: 'critical', title: "A refund of a request's payment was refused",
-      message: 'Money that was to go back to the payer is still here. Refund it again or settle it by hand, before it is paid out.',
+      message: isPaidOut(payment) ? 'The payee was paid already, and the payer has nothing back. Settle it by hand.'
+        : 'Money that was to go back to the payer is still here. It is held: see the list of unresolved money.',
       metadata: { dispatch_id: dispatch.id, payment_id: payment.id, status: dispatch.status }, dedup_key: `dispatch-refund-refused:${asked.id}`,
     }).catch(() => {});
   }
+  if (asked.description !== BY_PAYEE || !(done || waiting)) return;
+  if (dispatch.dispatch_kind === 'item') await require('./goods/money').afterGiveBack(dispatch);
+  else await require('./lifecycle').afterGiveBack(dispatch, asked, refused);
+}
+
+const ANSWERED_BACK_MS = 90 * 24 * 60 * 60 * 1000;
+/**
+ * Refunds that were answered while the step after it did not finish (jobs/dispatchSweep.js): a finished request whose money is back
+ * ends, and one whose refund was refused is open again, held and on the staff's list. Answers how many ended.
+ */
+async function finishRefunds(now = Date.now()) {
+  const asked = await require('../businessMoney/shared').readAllRows((from, to) => supabaseAdmin.from('PaymentRefundRequest')
+    .select('id, status, description, payment:payment_id!inner(id, sold_id, sold_type, payment_status, transfer_completed_at)', { count: 'exact' })
+    .eq('operation', 'refund').eq('payment.sold_type', 'dispatch').in('status', ['succeeded', ...REFUSED])
+    .gt('updated_at', new Date(now - ANSWERED_BACK_MS).toISOString()).lt('updated_at', new Date(now - 2 * 60 * 1000).toISOString()).order('id').range(from, to));
+  const open = new Map();
+  for (const { status, description, payment } of asked) {
+    const back = status === 'succeeded' && description === BY_PAYEE && payment.payment_status === 'refunded_full';
+    if (payment.sold_id && (back || (REFUSED.includes(status) && !isPaidOut(payment) && payment.payment_status !== 'refunded_full'))) open.set(payment.id, payment.sold_id);
+  }
+  const ids = [...new Set(open.values())];
+  const standing = new Set();
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabaseAdmin.from('Dispatch').select('id').in('id', ids.slice(i, i + 100)).in('status', ['confirmed', 'recorded']);
+    if (error) throw unavailable();
+    for (const row of data) standing.add(row.id);
+  }
+  let ended = 0;
+  for (const [paymentId, dispatchId] of open) {
+    if (!standing.has(dispatchId)) continue;
+    try {
+      await onRefundRecorded(await readPayment(paymentId));
+      if ((await readDispatch(dispatchId))?.status === 'refunded') ended += 1;
+    } catch (err) {
+      logger.warn('dispatch.refund_not_finished', { dispatchId, paymentId, error: err.message });
+    }
+  }
+  return ended;
 }
 
 /**
@@ -813,12 +877,15 @@ async function freeze(dispatchId) {
   }
 }
 
-/** The problem is over: held money goes out 48 hours from now, as any captured payment does. */
+/** Whether a payment waits for its refund, or for what becomes of a refused one: then no end of a problem sends it on. */
+const waitsForRefund = async (payment, dispatch) => payment.payment_status === 'refund_pending' || keptBack(payment, dispatch);
+
+/** The problem is over: held money goes out 48 hours from now, as any captured payment does. What was to go back stays (keptBack). */
 async function unfreeze(dispatchId) {
   const dispatch = await readDispatch(dispatchId);
   if (!dispatch) return;
   for (const payment of await paymentsOf(dispatch)) {
-    if (payment.payout_after !== 'infinity' || payment.payment_status === 'disputed') continue;
+    if (payment.payout_after !== 'infinity' || payment.payment_status === 'disputed' || await waitsForRefund(payment, dispatch)) continue;
     const { error } = await supabaseAdmin.from('Payment').update({ payout_after: new Date(Date.now() + PAYOUT_AFTER_MS).toISOString() })
       .eq('id', payment.id).eq('payout_after', 'infinity').neq('payment_status', 'disputed').is('transfer_completed_at', null);
     if (error) throw unavailable();
@@ -875,7 +942,7 @@ async function releaseAfterPartRefund(paymentId) {
 
 /**
  * What the payout job asks before paying a dispatch payment out: its dispatch is confirmed or recorded (so it is not
- * frozen, cancelled or still open), and its payee is known. Unread is no.
+ * frozen, cancelled or still open), its payee is known, and nothing of it was to go back (keptBack). Unread is no.
  */
 async function releasable(payment) {
   try {
@@ -883,7 +950,7 @@ async function releasable(payment) {
     const dispatchId = payment.sold_id || payment.metadata?.dispatch_id;
     if (payment.metadata?.payee_pending || !isUuid(dispatchId)) return false;
     const dispatch = await readDispatch(dispatchId);
-    return Boolean(dispatch) && ['confirmed', 'recorded'].includes(dispatch.status);
+    return Boolean(dispatch) && ['confirmed', 'recorded'].includes(dispatch.status) && !(await keptBack(payment, dispatch));
   } catch (err) {
     logger.warn('dispatch.releasable_unread', { paymentId: payment.id, error: err.message });
     return false;
@@ -896,6 +963,9 @@ async function viewFor(dispatch, viewerUserId) {
   for (const payment of await paymentsOf(dispatch)) {
     const state = await stateOf(payment.id, dispatch);
     const payee = same(state.payee_id, viewerUserId);
+    // Its refund was refused: it is held, and nobody reads that it is simply paid. (A problem's own hold reads the same.)
+    // eslint-disable-next-line no-await-in-loop -- one or two payments, and only one that was taken and not paid out
+    if (state.state === 'captured' && !state.paid_out && await keptBack(payment, dispatch)) state.state = 'frozen';
     // For whoever paid, when their bank sent a refund back.
     const returnedRefunds = require('../returnedRefunds');
     // eslint-disable-next-line no-await-in-loop -- one or two payments, and only a refunded one
@@ -988,7 +1058,7 @@ async function onPaymentEvent(payment, event) {
 
 module.exports = {
   META_TYPE, MIN_CENTS, MAX_CENTS, HOLD_STATES, CAPTURED_STATES, TAKEABLE,
-  isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund, giveBack, refundRefused, newestRefund, onRefundRecorded, REFUSED, BY_PAYEE, PENDING_WORDS,
+  isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund, giveBack, refundRefused, newestRefund, onRefundRecorded, finishRefunds, waitsForRefund, REFUSED, BY_PAYEE, PENDING_WORDS,
   freeze, unfreeze, releasable, paymentsOf, titlesFor, viewFor, onPaymentEvent, sheetOf,
   stalled, mayTryAgain, endingSoon, learnStalled, matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, partRefundShare, releaseAfterPartRefund, releaseOrphans,
 };

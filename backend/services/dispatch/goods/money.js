@@ -492,13 +492,16 @@ async function afterGiveBack(row, { late = false } = {}) {
   const all = await Promise.all(paymentIds(row).map(async (id) => ({ ...await payments.stateOf(id, row), asked: await payments.newestRefund(id) })));
   if (all.every(isBack)) return endGivenBack(row, waiting);
   const byPayee = (state) => state.asked?.description === payments.BY_PAYEE;
+  // Given back in part, with the rest paid out: only a person can settle that.
+  const partBack = all.some((state) => state.state === 'refunded' && byPayee(state));
+  const kept = partBack && all.find(isPaidOut);
+  if (kept) {
+    await tellHalfBack(row, kept);
+    return row;
+  }
   const refused = all.find((state) => !isBack(state) && byPayee(state) && payments.REFUSED.includes(state.asked.status));
   if (refused) return openAgain(row, waiting, refused);
-  // Given back in part by an older server, with the rest paid out: only a person can settle that.
-  if (!all.some((state) => state.state === 'refunded' && byPayee(state))) return row;
-  const kept = all.find(isPaidOut);
-  if (kept) await tellHalfBack(row, kept);
-  else if (late && all.some((state) => ['captured', 'frozen', 'refunded_part'].includes(state.state) && !byPayee(state))) {
+  if (partBack && late && all.some((state) => ['captured', 'frozen', 'refunded_part'].includes(state.state) && !byPayee(state))) {
     const { pending } = await giveBackAll(row);
     if (!pending) return endGivenBack(row, waiting);
   }
@@ -549,10 +552,10 @@ async function openAgain(row, waiting, { asked, payment_id: paymentId, amount_te
   }
   const item = notices.titleOf(row);
   await notices.update(now, 'owner', { key: `refund-refused:${asked.id}`, title: "The refund didn't go through",
-    body: `The bank didn't accept the refund for the ${item}, so ${amount} hasn't gone back. Open it to give it back again, or write to the Pantopus team.` });
+    body: `The bank didn't accept the refund for the ${item}, so ${amount} hasn't gone back. It is held and isn't paid out to you. Open it to give it back again, or write to the Pantopus team.` });
   // They could read that it was on its way.
   await notices.update(now, 'other', { key: `refund-refused-payer:${asked.id}`, title: "The refund didn't go through",
-    body: `Your bank didn't accept the refund for the ${item}, so ${amount} hasn't come back to your card. The owner can send it again.` });
+    body: `Your bank didn't accept the refund for the ${item}, so ${amount} hasn't come back to your card. The money is held. The owner can send it again, and the Pantopus team knows.` });
   return now;
 }
 

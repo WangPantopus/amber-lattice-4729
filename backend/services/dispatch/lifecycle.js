@@ -808,7 +808,7 @@ async function afterGiveBack(dispatch, asked, refused) {
   if (!refused) return endRefunded(dispatch);
   const title = "A refund didn't go through";
   const key = `dispatch-refund-refused:${asked.id}`;
-  const body = `${notices.what(dispatch)}: the bank didn't accept it, so the ${money(dispatch.price_cents)} hasn't gone back. Open it to give it back again, or write to the Pantopus team.`;
+  const body = `${notices.what(dispatch)}: the bank didn't accept it, so the ${money(dispatch.price_cents)} hasn't gone back. It is held and isn't paid out to you. Open it to give it back again, or write to the Pantopus team.`;
   const payee = dispatch.accepted_fulfiller_id;
   if (dispatch.accepted_fulfiller_type === 'business') {
     await notices.toTeam(payee, { type: 'dispatch_payment', permissions: ['finance.manage'], title, body, link: notices.businessLink(payee, dispatch.id),
@@ -817,7 +817,7 @@ async function afterGiveBack(dispatch, asked, refused) {
     await notices.toPerson(payee, dispatch, { type: 'dispatch_payment', title, body, idempotencyKey: key });
   }
   await notices.toRequester(dispatch, { type: 'dispatch_payment', title,
-    body: `${notices.what(dispatch)}: your bank didn't accept it, so nothing has come back to your card. They can send it again.`, idempotencyKey: `${key}:payer` });
+    body: `${notices.what(dispatch)}: your bank didn't accept it, so nothing has come back to your card. The money is held. They can send it again, and the Pantopus team knows.`, idempotencyKey: `${key}:payer` });
 }
 
 /**
@@ -896,7 +896,11 @@ async function captureConfirmed(dispatch) {
   if (!onRail(dispatch) || !['confirmed', 'recorded'].includes(dispatch.status)) return false;
   const list = await payments().paymentsOf(dispatch);
   const waiting = list.filter((payment) => payment.payment_status === 'authorized' && (payment.metadata?.role || 'price') !== 'deposit');
-  const frozen = list.some((payment) => payment.payout_after === 'infinity' && !payment.transfer_completed_at && payment.payment_status !== 'disputed');
+  let frozen = false;
+  for (const payment of list) {
+    // Held because its refund was refused: that isn't a hold that somebody forgot.
+    if (payment.payout_after === 'infinity' && !payment.transfer_completed_at && payment.payment_status !== 'disputed' && !(await payments().waitsForRefund(payment, dispatch))) frozen = true;
+  }
   if (!waiting.length && !frozen) return false;
   if (waiting.length) await captureFor(dispatch);
   await payments().unfreeze(dispatch.id);
