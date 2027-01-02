@@ -102,7 +102,31 @@ enum CrewDayArrived {
     }
 }
 
+/// One press that reaches every home, with its number. While its answer is missing, the same press again sends the same number,
+/// and no home gets it twice.
+struct CrewDayPress {
+    let number = UUID().uuidString.lowercased()
+    /// The words, or the minutes and the date: anything else is another press.
+    let said: String
+}
+
 extension CrewDayPageModel {
+    func number(of key: String, saying said: String) -> String {
+        if let press = unanswered[key], press.said == said { return press.number }
+        let press = CrewDayPress(said: said)
+        unanswered[key] = press
+        return press.number
+    }
+
+    /// A clear no ends the press. No answer, a server that was too busy, and a page that changed meanwhile don't.
+    func refused(_ key: String, _ error: any Error) {
+        if CrewDayErrors.isBusy(error) || CrewDayErrors.code(error) == "CHANGED" { return }
+        switch error as? APIError {
+        case .clientError, .unauthorized, .forbidden, .notFound: unanswered[key] = nil
+        default: break
+        }
+    }
+
     /// Read again after a lost answer. Where the step arrived, its sheet closes, and the page says the rest.
     func lookAfter(_ key: String, since before: CrewDayDetailDTO?) {
         guard let before, busy == nil, problemKey == key, let day, CrewDayArrived.day(key, before, day) else { return }

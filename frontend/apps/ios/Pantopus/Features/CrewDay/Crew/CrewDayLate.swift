@@ -48,7 +48,9 @@ struct CrewDayLateForm: View {
         CrewDayProblemNote(text: model.problem)
         PrimaryButton(title: "Tell the homes", isLoading: model.busy == "late", isEnabled: model.busy == nil) {
             let date = model.route?.date ?? day.offer.serviceDate
-            await model.run("late", CrewDayCrewEndpoints.runningLate(day: day.id, minutes: minutes, date: date)) { model.heard(late: $0) }
+            let number = model.number(of: "late", saying: "\(minutes) \(date)")
+            let tell = CrewDayCrewEndpoints.runningLate(day: day.id, minutes: minutes, date: date, number: number)
+            await model.run("late", tell) { model.heard(late: $0) }
         }
         .accessibilityIdentifier("crewDay.late.send")
     }

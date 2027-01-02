@@ -123,7 +123,8 @@ struct CrewDayPageSheet: View {
             CrewDayTextBox(label: "Message", text: $text, limit: 1000, lines: 4...10, identifier: "crewDay.day.messageText")
             CrewDayProblemNote(text: model.problem)
             main("Send", "message", isReady: !words.isEmpty) {
-                await model.run("message", CrewDayCrewEndpoints.messageAll(day: day.id, text: words)) { result in
+                let number = model.number(of: "message", saying: words)
+                await model.run("message", CrewDayCrewEndpoints.messageAll(day: day.id, text: words, number: number)) { result in
                     "Sent to \(CrewDayCount.homes(result?.sent ?? 0))."
                 }
             }

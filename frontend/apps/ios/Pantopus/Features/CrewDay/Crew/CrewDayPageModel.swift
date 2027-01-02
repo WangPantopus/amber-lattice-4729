@@ -33,6 +33,8 @@ final class CrewDayPageModel {
     private(set) var phase = CrewDayPhase<CrewDayDetailDTO>.loading
     private(set) var busy: String?
     private var readNumber = 0
+    /// What was pressed for all homes and has no answer yet.
+    @ObservationIgnored var unanswered: [String: CrewDayPress] = [:]
     private var teamRead = 0
     private let reader = CrewDayReports.shared.asked
     private var needsConfirmationRead = false
@@ -175,11 +177,11 @@ final class CrewDayPageModel {
         readNumber += 1
         let number = readNumber
         busy = key
-        problem = nil
-        problemAt = nil
+        (problem, problemAt) = (nil, nil)
         var (isOutdated, isLost) = (false, false)
         do {
             let answer = try await send(endpoint, asksCalendar: key != "confirm")
+            unanswered[key] = nil
             guard number == readNumber, currentReader else { throw CancellationError() }
             guard answer.crewDay.id == dayId, answer.crewDay.businessUserId == businessId else { throw APIError.notFound }
             if !answer.crewDay.hasRouteAccess {
@@ -193,6 +195,7 @@ final class CrewDayPageModel {
             // A home open beside the day reads again too.
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
+            refused(key, error)
             if CrewDayErrors.deniesAccess(error) || number != readNumber || !currentReader {
                 busy = nil
                 if !currentReader { clearPage() } else if CrewDayErrors.deniesAccess(error) { deny(error) }
@@ -208,7 +211,7 @@ final class CrewDayPageModel {
                 confirmationClosed = code == "DAY_NOT_OPEN"
             }
             isLost = CrewDayErrors.leavesOpen(error)
-            isOutdated = key == "confirm" || code == "TIME_TAKEN" || isLost
+            isOutdated = key == "confirm" || ["TIME_TAKEN", "CHANGED"].contains(code ?? "") || isLost
         }
         busy = nil
         guard isOutdated else { return }

@@ -446,7 +446,8 @@ extension CrewDayVisitModel {
         case "looks_good":
             return step(key, CrewDayEndpoints.looksGood(visit: id, shown: visit.payBeside("looks_good")))
         case "approve_extra", "decline_extra":
-            guard let extra = visit.extra else { return nil }
+            // While nobody knows whether the yes to this very extra arrived, a no beside it would contradict it.
+            guard let extra = visit.extra, unsure?.key != "approve_extra" else { return nil }
             return step(key, CrewDayEndpoints.answerExtra(visit: id, extra: extra, approve: key == "approve_extra"))
         default:
             return nil
