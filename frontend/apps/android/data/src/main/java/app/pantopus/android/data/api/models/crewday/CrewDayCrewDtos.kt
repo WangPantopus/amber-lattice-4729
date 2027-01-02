@@ -655,7 +655,7 @@ data class CrewDayMoneyDto(
     /** Homes that moved to another date: in none of these sums, which [CrewDayMovedMoneyDto.text] says. */
     val moved: CrewDayMovedMoneyDto? = null,
     /** Homes whose share nobody can say yet: in none of these sums, which its text says. */
-    val working: CrewDayStatementAsideDto? = null,
+    val working: CrewDayWorkingDto? = null,
 )
 
 @JsonClass(generateAdapter = true)

@@ -104,10 +104,10 @@ fun CrewDayResultsScreen(
                 )
             } else {
                 Sum(day)
-                MadeOf(day)
+                if (day.unknown == null) MadeOf(day) else Said(day)
                 if (!costs) CrewDayProblem(problem)
                 Next(day, busy, { viewModel.openCosts(day.id) }) { onStatement(day.id) }
-                Compared(day)
+                if (day.unknown == null) Compared(day)
                 Beyond(day)
             }
             if (page.days.size > 1) YourDays(page.days, day?.id) { picked = it }
@@ -177,8 +177,32 @@ private fun Sum(day: CrewDayResultDto) {
     ) {
         Text("${day.streetText}, ${day.dateText}, ${day.homesText}", style = smallBold, color = ink)
         day.mark()?.let { Text(it, style = PantopusTextStyle.small, color = ink) }
+        day.unknown?.let {
+            Text(it, style = PantopusTextStyle.small, color = ink, modifier = Modifier.testTag("crewDay.results.working"))
+            return@Column
+        }
         Text(day.resultText.replaceFirst("-", "−"), style = PantopusTextStyle.h1, color = ink)
         Text(day.resultLine, style = PantopusTextStyle.small, color = ink)
+    }
+}
+
+/** Why the day has no number: nobody can say yet what the crew gets of any home. Its costs alone would read as a loss. */
+private val CrewDayResultDto.unknown: String? get() = working?.takeIf { it.all }?.text
+
+/** A day without a number: what the crew itself said about it, and the notes that don't repeat the line above. */
+@Composable
+private fun Said(day: CrewDayResultDto) {
+    val costs = day.ownCosts
+    val rows =
+        listOfNotNull(
+            costs.workCents?.let { CrewDayRowText("Your work", exactDollars(-it)) },
+            costs.tripCents?.let { CrewDayRowText("Your trip", exactDollars(-it)) },
+        )
+    val notes = listOfNotNull(costs.note?.takeIf(String::isNotBlank)?.let { "“$it”" }) + day.notes.filter { it != day.unknown }
+    if (rows.isEmpty() && notes.isEmpty()) return
+    CrewDayCard(title = "What it is made of", modifier = Modifier.testTag("crewDay.results.parts")) {
+        if (rows.isNotEmpty()) CrewDayRows(rows)
+        notes.forEach { CrewDayQuiet(it) }
     }
 }
 
@@ -265,7 +289,7 @@ private fun YourDays(
                 CrewDayQuiet("${day.dateText}, ${day.homesText}")
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(day.resultText.replaceFirst("-", "−"), style = semibold, color = PantopusColors.appText)
+                if (day.unknown == null) Text(day.resultText.replaceFirst("-", "−"), style = semibold, color = PantopusColors.appText)
                 (day.mark() ?: "Before costs".takeIf { day.leftCents == null })?.let { CrewDayQuiet(it) }
             }
         }
