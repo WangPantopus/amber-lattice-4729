@@ -1,5 +1,5 @@
 -- Backwards compatible: yes. Two nullable columns that the backend before this one neither reads nor writes, new functions that only the
--- server calls, and three existing ones with the same name, arguments, answers, messages and privileges. A payment without a note goes
+-- server calls, and four existing ones with the same name, arguments, answers, messages and privileges. A payment without a note goes
 -- through those as before, but for one repair: after a dispute was lost, a refund no longer fails on what the bank took, or drops it.
 --
 -- How a dispute changes money: a message of Stripe only says "look at this dispute". The server reads how it stands at Stripe now, and
@@ -31,6 +31,11 @@ BEGIN
  IF position('payment_payee_keeps' IN live)>0 THEN
   RAISE EXCEPTION 'business_insights_payments_summary already counts what a payee keeps (payment_payee_keeps): that file has to come after this one, and start from its body';
  END IF;
+ IF to_regprocedure('public.order_app_payments(uuid[])') IS NULL THEN live:='';
+ ELSE live:=pg_get_functiondef('public.order_app_payments(uuid[])'::regprocedure); END IF;
+ IF position('going_back' IN live)=0 THEN
+  RAISE EXCEPTION 'This file comes after 20261231130735 (a counter payment is the order''s money): order_app_payments isn''t that one yet';
+ END IF;
 END $guard$;
 
 ALTER TABLE public."Payment" ADD COLUMN IF NOT EXISTS dispute jsonb;
@@ -43,14 +48,14 @@ COMMENT ON COLUMN public."AdCampaign".dispute IS
 
 -- ─── What a note says ───────────────────────────────────────────────────────
 
--- Every dispute of a charge that is known, as (id, status, amount_cents): the one that staff look at now, and the others (`earlier`).
+-- Every dispute of a charge that is known, as (id, status, amount_cents, closed_at): the one that staff look at now, and the others (`earlier`).
 CREATE OR REPLACE FUNCTION public.bank_disputes_in(p_note jsonb)
- RETURNS TABLE(id text, status text, amount_cents bigint)
+ RETURNS TABLE(id text, status text, amount_cents bigint, closed_at text)
  LANGUAGE sql IMMUTABLE SET search_path TO 'public', 'pg_temp'
 AS $function$
- SELECT p_note->>'id',p_note->>'status',coalesce((p_note->>'amount_cents')::bigint,0) WHERE p_note->>'id' IS NOT NULL
+ SELECT p_note->>'id',p_note->>'status',coalesce((p_note->>'amount_cents')::bigint,0),p_note->>'closed_at' WHERE p_note->>'id' IS NOT NULL
  UNION ALL
- SELECT e.key,e.value->>'status',coalesce((e.value->>'amount_cents')::bigint,0) FROM jsonb_each(coalesce(p_note->'earlier','{}'::jsonb)) e
+ SELECT e.key,e.value->>'status',coalesce((e.value->>'amount_cents')::bigint,0),e.value->>'closed_at' FROM jsonb_each(coalesce(p_note->'earlier','{}'::jsonb)) e
 $function$;
 
 CREATE OR REPLACE FUNCTION public.bank_dispute_over(p_status text)
@@ -674,7 +679,40 @@ REVOKE ALL ON FUNCTION public.settle_payment_dispute(uuid, integer, jsonb) FROM 
 REVOKE ALL ON FUNCTION public.settle_campaign_dispute(uuid, integer, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.record_payment_refund_receipts_before_stop_fence(uuid, jsonb, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.settle_payment_refund_wallet(uuid) FROM PUBLIC, anon, authenticated;
+-- order_app_payments below reads the disputes with the rights of who asks.
+GRANT EXECUTE ON FUNCTION public.bank_disputes_in(jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.settle_payment_dispute(uuid, integer, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.settle_campaign_dispute(uuid, integer, jsonb) TO service_role;
+
+-- From 20261231130735, with the time a lost dispute has in its note (`back_at`).
+CREATE OR REPLACE FUNCTION public.order_app_payments(p_order_ids uuid[])
+RETURNS TABLE (order_id uuid, payment_id uuid, invoice_id uuid, state text, paid_at timestamptz, amount_cents bigint, refunded_cents bigint, back_at timestamptz)
+LANGUAGE sql STABLE AS $$
+  SELECT i.business_order_id, p.id, i.id,
+         CASE WHEN p.payment_status IN ('authorized', 'capture_pending') THEN 'moving'
+              WHEN p.payment_status = 'refunded_full' OR coalesce(p.refunded_amount, 0) >= p.amount_total THEN 'back'
+              WHEN p.payment_status = 'refund_pending' AND (p.captured_at IS NULL OR coalesce(p.refunded_amount, 0)
+                + (SELECT coalesce(sum(r.amount_cents), 0) FROM public."PaymentRefundReceipt" r WHERE r.payment_id = p.id AND r.status IN ('pending', 'requires_action'))
+                -- Asked for, and Stripe's answer not noted yet: once it is, the line above has it.
+                + (SELECT coalesce(sum(q.amount_cents), 0) FROM public."PaymentRefundRequest" q WHERE q.payment_id = p.id AND q.operation = 'refund'
+                     AND q.status IN ('pending', 'requires_action') AND NOT EXISTS (SELECT 1 FROM public."PaymentRefundReceipt" r WHERE r.request_id = q.id))
+                >= p.amount_total) THEN 'going_back'
+              ELSE 'paid' END,
+         p.captured_at, p.amount_total::bigint, coalesce(p.refunded_amount, 0)::bigint,
+         CASE WHEN p.payment_status = 'refunded_full' OR coalesce(p.refunded_amount, 0) >= p.amount_total THEN
+           -- Stripe says it in whole seconds: the end of that second, or one made right after the handover would seem to come before it.
+           coalesce((SELECT CASE WHEN sum(r.amount_cents) >= p.amount_total THEN max(r.provider_created_at) + interval '999 milliseconds' END
+                       FROM public."PaymentRefundReceipt" r WHERE r.payment_id = p.id AND r.status = 'succeeded'),
+             -- The bank took the rest: when that was noted, or the last refund if it came later. Staff write on the payment after that (`updated_at`).
+             (SELECT greatest(max(d.closed_at::timestamptz), (SELECT max(r.provider_created_at) + interval '999 milliseconds'
+                        FROM public."PaymentRefundReceipt" r WHERE r.payment_id = p.id AND r.status = 'succeeded'))
+                FROM public.bank_disputes_in(p.dispute) d WHERE d.status = 'lost' HAVING max(d.closed_at) IS NOT NULL), p.updated_at) END
+    FROM public."BusinessInvoice" i JOIN public."Payment" p ON p.id = i.payment_id
+   WHERE i.business_order_id = ANY (p_order_ids)
+     AND (p.payment_status IN ('captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full', 'refund_pending', 'disputed')
+          OR (p.payment_status IN ('authorized', 'capture_pending') AND i.status <> 'void'))
+$$;
+REVOKE ALL ON FUNCTION public.order_app_payments(uuid[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.order_app_payments(uuid[]) TO service_role;
 
 COMMIT;
