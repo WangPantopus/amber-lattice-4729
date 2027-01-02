@@ -92,10 +92,15 @@ async function revokeActiveMembership({
       if (err.code !== 'NOTHING_PAID') await lifecycle.tellStaffRefundNotMade(membership, reason, err);
     }
   }
+  let level = {};
   if (membership.stripe_subscription_id) {
     try {
       await lifecycle.cancelSubscriptionImmediately(membership);
     } catch (err) {
+      // It may charge once more. Without the paid level, that charge doesn't
+      // bring the membership back once the block is taken away.
+      const free = await lifecycle.getTierByRank(membership.persona_id, 1);
+      if (free) level = { tier_id: free.id };
       logger.warn('persona_block.cancel_failed', {
         membershipId: membership.id, source, error: err.message,
       });
@@ -105,6 +110,7 @@ async function revokeActiveMembership({
     .from('PersonaMembership')
     .update({
       status: 'expired',
+      ...level,
       canceled_at: new Date().toISOString(),
       cancel_at_period_end: false,
       updated_at: new Date().toISOString(),
