@@ -12,8 +12,6 @@
  * `looked_at`: nothing more is sent by itself since then, and somebody at Pantopus looks at it (paymentRefundService.waitsForPerson).
  */
 
-const crypto = require('crypto');
-
 const logger = require('../../utils/logger');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const rules = require('./rules');
@@ -38,8 +36,15 @@ const pending = (booking) => Boolean(refundOf(booking)) && !refundOf(booking).do
 const looked = (booking) => pending(booking) && Boolean(refundOf(booking).looked_at);
 const backSoFar = (payments) => payments.reduce((sum, payment) => sum + (payment.refunded_amount || 0), 0);
 
-/** What a decision writes: from what is back now to what should be back in the end. */
-const decided = (booking, amount, fields) => ({ id: crypto.randomUUID(), from_cents: booking.refunded_cents || 0, to_cents: (booking.refunded_cents || 0) + amount, at: nowIso(), tries: 0, done_at: null, ...fields });
+/**
+ * What a decision writes: from what is back now to what should be back in the end. Its id, and with it the bank's key for each payment, comes from the visit, what
+ * was back before and the sum: the same decision twice is one refund at the bank too, and a second one of the same size has its own.
+ */
+function decided(booking, amount, fields) {
+  const from = booking.refunded_cents || 0;
+  const to = from + amount;
+  return { id: require('../businessMoney/invoicePayments').uuidFrom(`crew-day-refund-decided:${booking.id}:${from}:${to}`), from_cents: from, to_cents: to, at: nowIso(), tries: 0, done_at: null, ...fields };
+}
 
 /** One request for this decision on this payment, the same on every try. */
 async function requestId(refundId, paymentId) {
@@ -62,6 +67,12 @@ async function begun(booking) {
   const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id').in('payment_id', payments.map((p) => p.id)).in('status', ['pending', 'requires_action']).limit(1);
   if (error) throw store.unavailable('refund_requests', error);
   return data.length > 0;
+}
+
+/** What was given back for this visit and the household's bank sent back to us, in cents: it still hasn't reached them. */
+async function notArrived(booking) {
+  const stands = await require('../returnedRefunds').ofPayments(await paymentsNow(booking));
+  return [...stands.values()].reduce((sum, one) => sum + one.owed, 0);
 }
 
 /** Asks for the rest, the latest extra first and the visit's own payment last. Answers whether all of it is back. */
@@ -154,4 +165,4 @@ function text(booking, side) {
   return back ? `${rules.formatReceipt(back)} went back to ${whose}. We're still sending the other ${rules.formatReceipt(rest)}, and keep trying.` : `${rules.formatReceipt(rest)} is on its way back to ${whose}. We keep trying until it is there.`;
 }
 
-module.exports = { decided, pending, looked, begun, refundOf, goOn, run, text };
+module.exports = { notArrived, decided, pending, looked, begun, refundOf, goOn, run, text };
