@@ -1031,7 +1031,7 @@ async function keepsReservedTeam(businessId, bookingId, eventType, memberIds) {
 async function takenUnits(businessId, first, last, excludeBookingId) {
   const claims = await calendarRows(() => {
     const query = supabaseAdmin.from('BusinessResourceClaim')
-      .select('id, unit_id, guard_start, guard_end', { count: 'exact' })
+      .select('id, unit_id, booking_id, guard_start, guard_end', { count: 'exact' })
       .eq('business_id', businessId).is('released_at', null)
       .lt('guard_start', new Date(last).toISOString()).gt('guard_end', new Date(first).toISOString());
     // A route has no booking id. Keep its holds on every page when moving an appointment.
@@ -1043,15 +1043,26 @@ async function takenUnits(businessId, first, last, excludeBookingId) {
     const end = Date.parse(row.guard_end);
     if (!row.unit_id || !(end > start)) throw scheduleUnavailable();
     if (!busy.has(row.unit_id)) busy.set(row.unit_id, []);
-    busy.get(row.unit_id).push({ start, end });
+    busy.get(row.unit_id).push({ start, end, booking: row.booking_id });
   }
   return busy;
+}
+
+/** Which of these holds are the class's own, and of which start: booking id -> start in ms. One seat holds them for its class. */
+async function classHolds(eventType, busy) {
+  const ids = [...new Set([...busy.values()].flat().map((hold) => hold.booking).filter(Boolean))];
+  const seats = new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    const rows = checked(await supabaseAdmin.from('Booking').select('id, start_at').in('id', ids.slice(i, i + 100)).eq('event_type_id', eventType.id));
+    for (const row of rows) seats.set(row.id, Date.parse(row.start_at));
+  }
+  return seats;
 }
 
 /**
  * The times with enough free of everything the service needs (businessResources.js): one of three chairs, whoever does
  * it. A visit being moved keeps its own length and gaps, so neither is compared with the service's here. `seats`: how many
- * are in the class at each start; one that has somebody in it has its room already.
+ * others are in the class at each start; they have its room already, and it only has to be free for this service's breaks.
  */
 async function withFreeUnits(businessId, eventType, slots, excludeBookingId, { needs, team }, seats) {
   if (!Array.isArray(needs) || !needs.length || needs.some((need) => !(need.count > 0) || !Array.isArray(need.units))) throw scheduleUnavailable();
@@ -1061,11 +1072,17 @@ async function withFreeUnits(businessId, eventType, slots, excludeBookingId, { n
   const after = (eventType.buffer_after_min || 0) * MIN_MS;
   const first = slots.reduce((min, slot) => Math.min(min, slot.startMs), Infinity) - before;
   const last = slots.reduce((max, slot) => Math.max(max, slot.endMs), -Infinity) + after;
-  const busy = await takenUnits(businessId, first, last, excludeBookingId);
+  const isClass = eventType.assignment_mode === 'group';
+  // What a class holds stays with it when the seat that holds it moves away, so such a seat's own hold is read too.
+  const busy = await takenUnits(businessId, first, last, isClass ? null : excludeBookingId);
+  const own = isClass ? await classHolds(eventType, busy) : new Map();
   return slots.filter((slot) => {
     if (collective && (slot.eligibleHosts.length !== team.length || !team.every((host) => slot.eligibleHosts.includes(host)))) return false;
-    const free = (unit) => !busy.get(unit)?.some(({ start, end }) => start < slot.endMs + after && end > slot.startMs - before);
-    if (eventType.assignment_mode === 'group' && seats?.get(slot.startMs)) return true;
+    const inTheWay = ({ start, end, booking }) => start < slot.endMs + after && end > slot.startMs - before
+      && !(own.has(booking) && (own.get(booking) === slot.startMs || (booking === excludeBookingId && !seats?.get(own.get(booking)))));
+    const free = (unit) => !busy.get(unit)?.some(inTheWay);
+    const held = seats?.get(slot.startMs) ? [...busy].filter(([, holds]) => holds.some(({ booking }) => own.get(booking) === slot.startMs)).map(([unit]) => unit) : [];
+    if (held.length) return held.every(free);
     return needs.every((need) => need.units.filter(free).length >= need.count);
   });
 }
