@@ -581,6 +581,40 @@ public enum SchedulingEndpoints {
         Endpoint(method: .get, path: "/api/scheduling/my-bookings")
     }
 
+    /// The customer's own business waitlists. No host or guest identity is supplied.
+    static func myWaitlist(dispatchGuard: @escaping @MainActor @Sendable () throws -> Void) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/scheduling/my-waitlist",
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            dispatchGuard: dispatchGuard
+        )
+    }
+
+    static func waitlistOffer(
+        _ request: WaitlistOfferQuery,
+        stay: Bool,
+        dispatchGuard: @escaping @MainActor @Sendable () throws -> Void
+    ) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: stay ? "/api/scheduling/my-waitlist/opening/stay" : "/api/scheduling/my-waitlist/opening",
+            body: request,
+            authenticated: true,
+            retries: false,
+            dispatchGuard: dispatchGuard
+        )
+    }
+
+    static func leaveMyWaitlist(id: String, dispatchGuard: @escaping @MainActor @Sendable () throws -> Void) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/scheduling/my-waitlist/\(Endpoint.pathSegment(id))/leave",
+            body: [String: String](),
+            dispatchGuard: dispatchGuard
+        )
+    }
+
     // MARK: - Insights
 
     /// `GET /insights/no-shows?days` — no-show analytics. (Backend mounts this
