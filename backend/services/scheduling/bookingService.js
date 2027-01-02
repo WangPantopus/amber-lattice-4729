@@ -991,10 +991,11 @@ async function assertSamePrice(booking, eventType, { shown, unpaid, wayTo }) {
   const sum = require('../businessMoney/shared').money(total);
   const until = unpaid ? await clockAtPlace(eventType, bookingMoney.payUntilMs(booking)) : null;
   const requested = !unpaid && booking.status === 'pending';
-  const err = new BookingError(`The price changed since. ${unpaid
-    ? `This time is held for you at ${sum}, the price you agreed to${until ? `, until ${until}` : ''}. Finish paying to keep it.`
-    : requested ? `You already asked for this time at ${sum}, the price you agreed to.`
-      : `This time is already yours at ${sum}, the price you agreed to.`}`, 409, 'BOOKED_AT_AGREED_PRICE');
+  const said = unpaid
+    ? `The price changed since. This time is held for you at ${sum}, the price you agreed to${until ? `, until ${until}` : ''}. Finish paying to keep it.`
+    : requested ? `The price has changed since. You already asked for this time at ${sum}, the price you agreed to.`
+      : `The price changed since. This time is already yours at ${sum}, the price you agreed to.`;
+  const err = new BookingError(said, 409, 'BOOKED_AT_AGREED_PRICE');
   err.theirs = { state: unpaid ? 'held' : requested ? 'requested' : 'booked', ...await wayTo() };
   throw err;
 }
