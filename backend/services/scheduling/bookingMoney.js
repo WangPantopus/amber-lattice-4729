@@ -347,7 +347,8 @@ async function billTerms(booking) {
 
 /**
  * "Collect the balance": an invoice to the guest for what their booking still costs. One bill stands for a booking at a
- * time: a second tap, or a second person's, answers the first one, as it was sent. Throws { statusCode, code, message }.
+ * time: a second tap, or a second person's, answers the first one, as it was sent. Throws { statusCode, code, message },
+ * and `money` with them when `expected_balance_cents`, the sum the sender was shown, isn't what is left any more.
  * @returns {Promise<{ invoiceId: string, made: boolean }>}
  */
 async function collectBalance({ booking, actorId, body = {} }) {
@@ -367,6 +368,10 @@ async function collectBalance({ booking, actorId, body = {} }) {
   const service = eventType?.name || 'your visit';
   const { id, standing } = await billIdFor(booking);
   if (standing) return resumeBill(booking, standing, terms);
+  // A deposit paid or given back while they were asked "Collect $50.00?": nothing goes out until they saw the new sum.
+  if (body.expected_balance_cents != null && body.expected_balance_cents !== described.balance_cents) {
+    throw Object.assign(fail(409, 'BALANCE_CHANGED', `What's left to pay changed. It is ${described.balance_text} now.`), { money: described });
+  }
   try {
     const { invoice } = await require('../businessMoney/invoices').sendInvoice({
       businessId: booking.owner_id,
