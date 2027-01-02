@@ -24,21 +24,15 @@ struct PublicTaskStart: Hashable {
         self.start = start.flatMap { $0 > Date() ? $0 : nil }
     }
 
-    /// "1.5", as the composer's own field is typed.
-    private var hours: String {
-        guard let minutes, minutes > 0 else { return "" }
-        let hours = (Double(minutes) / 60 * 100).rounded() / 100
-        return hours == hours.rounded() ? "\(Int(hours))" : "\(hours)"
-    }
-
     fileprivate var form: PostGigV1Form {
-        PostGigV1Form(
+        var form = PostGigV1Form(
             category: GigsCategory.from(backendKey: category),
             title: title,
             description: words ?? "",
-            scheduledAt: start ?? Date().addingTimeInterval(86400),
-            estimatedDuration: hours
+            scheduledAt: start ?? Date().addingTimeInterval(86400)
         )
+        if let minutes { form.pricing.length = GigTaskLength.nearest(to: Double(minutes) / 60) }
+        return form
     }
 }
 

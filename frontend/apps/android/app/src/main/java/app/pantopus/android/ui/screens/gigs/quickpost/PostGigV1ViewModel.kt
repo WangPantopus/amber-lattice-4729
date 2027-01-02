@@ -32,6 +32,8 @@ import app.pantopus.android.ui.screens.compose.gig.following
 import app.pantopus.android.ui.screens.compose.gig.toPicks
 import app.pantopus.android.ui.screens.compose.gig.typicalPrice
 import app.pantopus.android.ui.screens.gigs.GigsCategory
+import app.pantopus.android.ui.screens.gigs.again.PublicTaskStart
+import app.pantopus.android.ui.screens.gigs.again.startedWith
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -315,6 +317,13 @@ class PostGigV1ViewModel
                     content.copy(form = content.form.copy(category = category))
                 }
             }
+        }
+
+        /** The work of a request that came to nothing, to review and post: once, when the form opens. */
+        fun startFrom(start: PublicTaskStart) {
+            updateForm { it.startedWith(start) }
+            GigTaskLength.nearest(start.minutes?.let { it / MINUTES_IN_HOUR })?.let(::selectLength)
+            loadIncludes()
         }
 
         fun updateCategory(category: GigsCategory) {
@@ -953,6 +962,7 @@ class PostGigV1ViewModel
             /** Add Home's address search: 3+ characters after a 300 ms pause. */
             private const val MIN_ADDRESS_QUERY_LENGTH = 3
             private const val ADDRESS_SEARCH_DEBOUNCE_MILLIS = 300L
+            private const val MINUTES_IN_HOUR = 60.0
         }
     }
 

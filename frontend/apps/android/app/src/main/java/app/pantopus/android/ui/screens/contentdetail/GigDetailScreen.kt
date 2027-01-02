@@ -65,6 +65,8 @@ import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.deals.bid.BidPurpose
 import app.pantopus.android.ui.screens.deals.compare.Covering
 import app.pantopus.android.ui.screens.deals.compare.LocalCovering
+import app.pantopus.android.ui.screens.gigs.again.BookAgainEntry
+import app.pantopus.android.ui.screens.gigs.again.VisitPage
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.offerWord
@@ -104,6 +106,8 @@ fun GigDetailScreen(
     onCreateBusiness: () -> Unit = {},
     /** What a job includes, Compare bids and the one sheet (`gig_scope`); null while it is off. */
     deals: GigDealRoutes? = null,
+    /** Asking the helper of a finished task for one more visit, in private. */
+    onOpenVisit: (VisitPage) -> Unit = {},
     viewModel: GigDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -478,6 +482,7 @@ fun GigDetailScreen(
                         )
                     }
                     if (viewModel.isCompletedOwner()) {
+                        shownTask?.id?.let { BookAgainEntry(it, onOpenVisit, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
                         app.pantopus.android.ui.components.GigOwnerInviteWorkerCard(
                             workerName = null,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),

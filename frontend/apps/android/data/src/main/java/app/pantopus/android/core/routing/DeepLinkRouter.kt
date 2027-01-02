@@ -328,6 +328,9 @@ object DeepLinkRouter {
         /** Offers for discussion between two people about it. Whatever the switches say, the server decides who may read it. */
         data class GigTalk(val id: String, val talkId: String) : Destination
 
+        /** `/gigs/requests/:id`: one more visit, asked of a helper in private. */
+        data class VisitRequest(val id: String) : Destination
+
         /** What Pantopus does for them: on one task, while it looks for work or for an item, or with a sale's offers (`deal_agent`). */
         data class Deal(val id: String) : Destination
 
@@ -1131,7 +1134,7 @@ object DeepLinkRouter {
             // `/gigs/new` is the public composer; a gig's detail stays for the task lifecycle.
             is Destination.Gig -> if (destination.id == "new") setOf(LaunchFeature.OPEN_GIGS) else emptySet()
             is Destination.GigBids, is Destination.GigBid, is Destination.GigTalk, Destination.FindWork, Destination.PlanWeekend,
-            is Destination.HandleIt,
+            is Destination.HandleIt, is Destination.VisitRequest,
             ->
                 setOf(LaunchFeature.OPEN_GIGS)
             // About a task or about an item: one of the two is enough, and its page says which it is.
@@ -1808,6 +1811,8 @@ object DeepLinkRouter {
                 val isTalk = segments.getOrNull(2) == "talks" && segments.last() == bidId && LaunchFeatures.openGigs
                 when {
                     id.isNullOrBlank() -> Destination.Unknown(raw)
+                    id == "requests" && segments.size == 2 -> Destination.Unknown(raw)
+                    id == "requests" -> segments[2].takeIf(MAIL_UUID::matches)?.let(Destination::VisitRequest) ?: Destination.Unknown(raw)
                     isTalk && !bidId.isNullOrBlank() -> Destination.GigTalk(id, bidId)
                     segments.getOrNull(2) != "bids" || !LaunchFeatures.openGigs -> Destination.Gig(id)
                     segments.size == 3 -> Destination.GigBids(id)

@@ -113,6 +113,8 @@ data class GigDto(
     @Json(name = "payout_setup") val payoutSetup: PayoutSetupDto? = null,
     /** The reader blocked the other side of the task: their way out of it. */
     val blocked: GigBlockedDto? = null,
+    /** One new visit, asked of this helper in private: it never goes to anybody else. */
+    @Json(name = "private_visit") val privateVisit: Boolean? = null,
     @Json(name = "delivery_proof_required") val deliveryProofRequired: Boolean? = null,
     /** What the poster filled in for this kind of task, as this reader may read it, and a line under it. */
     val answers: List<GigAnswerDto>? = null,
