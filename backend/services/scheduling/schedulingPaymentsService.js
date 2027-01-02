@@ -712,7 +712,7 @@ async function cancellationPayment(booking, retry = false) {
     const request = (requests || []).find(r => (declined ? r.description === DECLINED
       : r.id === decision?.request_id && decision?.booking_id === booking.id));
     if (retry && request && ['pending', 'requires_action'].includes(request.status)) {
-      try { await refunds.recoverRequest(request); }
+      try { await refunds.recoverRequest(request, { pressed: true }); }
       catch (err) { logger.warn('[schedulingPaymentsService] cancellation payment remains pending', { bookingId: booking.id, errorCode: err.code }); }
       return cancellationPayment(booking);
     }

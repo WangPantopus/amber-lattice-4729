@@ -297,7 +297,7 @@ class PayoutsEarningsViewModel
                 return EarningRow(
                     id = tx.id,
                     day = WalletMapper.dayLabel(instant, zone, now),
-                    description = tx.description ?: fallbackDescription(tx.type),
+                    description = tx.description ?: tx.incomeLabel ?: fallbackDescription(tx.type),
                     time = WalletMapper.timeLabel(instant, zone),
                     amount = WalletMapper.centsToPlain(tx.amount),
                     direction = direction(tx.type),
