@@ -11,6 +11,8 @@ import { useKeptHeight } from '@/hooks/useKeptHeight';
 import type { InvoiceStart } from '@/components/business/money/InvoiceForm';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { cafeTablesPath } from '@/lib/takenCareOf';
+import NeedsYouList from './NeedsYouList';
+import type { BusinessNeeds } from './useBusinessNeedsYou';
 import { useCanShareMoment } from '@/components/business/insights/useCanShareMoment';
 import { useBusinessInsights } from '@/components/business/insights/useBusinessInsights';
 
@@ -31,15 +33,17 @@ type Sheet = 'counter' | 'which' | 'quote' | 'moment' | null;
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * The top of the business's Home (navigation simplification, spec 3.2 tab 1): what waits, most urgent first, a line each
- * into its own list; then four quick actions that do the thing over Home, each only for someone who may: Take payment
+ * The top of the business's Home (navigation simplification, spec 3.2 tab 1): what needs this member, the nearest deadline
+ * first, a row each that opens it (NeedsYouList); then four quick actions that do the thing over Home, each only for someone who may: Take payment
  * (Customer inbox without Money), Mark sold out, Send invoice or quote (Quotes for someone who only answers them) and
  * Post a Moment. iOS: BusinessCommandCenter.swift; Android: BusinessHome.kt.
  */
-export default function BusinessCommandCenter({ businessId, businessName, waiting, opens, can, isOwner, hub, moneyOn, moneyKnown }: {
+export default function BusinessCommandCenter({ businessId, businessName, waiting, needs, opens, can, isOwner, hub, moneyOn, moneyKnown }: {
   businessId: string;
   businessName: string;
   waiting: BusinessWaiting;
+  /** The one list of what needs this member. While it can't be read, the counted lines stand in its place. */
+  needs: BusinessNeeds;
   /** Whether this person's workspace has that tab. */
   opens: (tab: 'orders' | 'bookings' | 'crew-days' | 'quotes' | 'inbox' | 'catalog' | 'money' | 'invoices') => boolean;
   can: (permission: string) => boolean;
@@ -106,13 +110,23 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
     due.open();
   }, [due]);
 
-  if (lines.length === 0 && tiles.length === 0) return null;
+  const list = needs.list;
+  const counts = !list && needs.missing ? lines : [];
+  const rows = !!list && list.items.length + list.unread.length > 0;
+  if (lines.length === 0 && tiles.length === 0 && !rows && !needs.failed) return null;
   return (
     <div className="mb-6 space-y-3" data-testid="business-command-center">
-      <WaitingPlace key={businessId} businessId={businessId} reading={waiting.reading} failed={waiting.failed}>
-        {lines.length > 0 && (
+      <WaitingPlace key={businessId} businessId={businessId} reading={needs.reading || (needs.missing && waiting.reading)} failed={needs.failed || (needs.missing && waiting.failed)}>
+        {rows && list ? <NeedsYouList list={list} trying={needs.trying} onRetry={needs.again} /> : null}
+        {needs.failed ? (
+          <p role="status" className="mb-2 flex flex-wrap items-center gap-x-3 text-sm text-app-secondary" data-testid="needs-you-failed">
+            We couldn’t check what needs you just now.
+            <button type="button" onClick={needs.again} disabled={needs.trying} className="min-h-[40px] font-semibold text-violet-700 disabled:opacity-60 dark:text-violet-300">{needs.trying ? 'Checking…' : 'Try again'}</button>
+          </p>
+        ) : null}
+        {counts.length > 0 && (
           <nav aria-label="Waiting for you" className="space-y-2">
-            {lines.map((line) => (
+            {counts.map((line) => (
               <button key={line.key} type="button" onClick={line.open} data-testid={line.key === 'orders' ? 'pending-orders' : `waiting-${line.key}`}
                 className={`flex min-h-[48px] w-full items-center gap-2.5 rounded-xl border px-4 py-2.5 text-left transition ${line.urgent
                   ? 'border-red-200 bg-red-50 text-red-900 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-100'
@@ -171,7 +185,8 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
 }
 
 /** Where Home's lines go. Until all are in, it is as tall as it came to last time for this business, so that the buttons under it don't slide away under a finger. */
-function WaitingPlace({ businessId, reading, failed, children }: { businessId: string; reading: boolean; failed: boolean; children: ReactNode }) {
+function WaitingPlace({ businessId, reading, failed, children: given }: { businessId: string; reading: boolean; failed: boolean; children: ReactNode }) {
+  const children = Array.isArray(given) ? (given.some(Boolean) ? given : null) : given;
   const { box, height } = useKeptHeight(`pantopus_business_waiting_height_${businessId}`, { reading, failed });
   return (
     <div ref={box} hidden={!children && !height} style={height ? { minHeight: height } : undefined} className={children ? undefined : 'animate-pulse rounded-xl bg-surface-muted'}>

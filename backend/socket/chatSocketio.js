@@ -711,6 +711,7 @@ module.exports = (io, { isWebOrigin = () => false } = {}) => {
           // Each sender is named as the chat list names them (services/chatPeople).
           messages: backfill.map(({ actor_user_id: _actor, push_delivery_requested: _pushDelivery, read_topic_id: _readTopic, ...message }) => ({
             ...message,
+            metadata: chatItems.withoutWords(message.metadata),
             sender: chatPersonRow(message.sender, people),
             reactions: reactionMap.get(String(message.id)) || [],
             ...(chatItems.hasCard(message) ? { has_item: true } : {}),

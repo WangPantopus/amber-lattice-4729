@@ -6,7 +6,8 @@
  *
  * GET  /api/chat/items/menu?room_id=            what this person can send and ask for in this conversation
  * GET  /api/chat/items/mine?room_id=&kind=&q=   their own things to pick from (`for=invite`: to invite the other person to)
- * POST /api/chat/items/check                    { kind, id, room_id? | user_ids? }: the card, and who couldn't open it
+ * POST /api/chat/items/check                    { kind, id, room_id? | user_ids?, job? }: the card, who couldn't open it, and
+ *                                               `recommend`: what the sender may say with it (services/chatItems/recommend.js)
  * POST /api/chat/items/cards                    { message_ids }: these messages' cards for this reader, read now
  * POST /api/chat/items/act                      { message_id, action, input? }: an answer pressed on a card
  * GET  /api/chat/items/homes                    their homes, to pick one to share
@@ -104,7 +105,7 @@ router.get('/homes', answer(async (req) => ({
 })));
 
 router.post('/check', byPerson(60), answer(async (req) => {
-  const { kind, id, room_id: roomId, user_ids: userIds } = req.body || {};
+  const { kind, id, room_id: roomId, user_ids: userIds, job } = req.body || {};
   let members = (Array.isArray(userIds) ? userIds : []).filter(chatItems.isUuid).slice(0, 20);
   if (roomId) {
     const { room } = await roomFor(req, roomId);
@@ -112,7 +113,7 @@ router.post('/check', byPerson(60), answer(async (req) => {
     if (error) throw error;
     members = (data || []).map((row) => String(row.user_id));
   }
-  return chatItems.check({ ref: { kind, id }, actorUserId: req.user.id, memberIds: members });
+  return chatItems.check({ ref: { kind, id }, actorUserId: req.user.id, memberIds: members, job: job && typeof job === 'object' ? job : null });
 }));
 
 const MESSAGE_COLUMNS = 'id, room_id, user_id, message, type, metadata, deleted, created_at';
