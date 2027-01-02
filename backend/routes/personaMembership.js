@@ -108,6 +108,14 @@ async function respondWithMembership(res, membership) {
 // GET /membership — fan's own membership view
 // ---------------------------------------------------------------------------
 router.get('/', async (req, res) => {
+  // Coming back from the payment page, they may have paid before Stripe's message about it is here.
+  const { data: now, error } = await supabaseAdmin
+    .from('PersonaMembership')
+    .select('status, tier:PersonaTier!tier_id(rank)')
+    .eq('persona_id', req.params.id)
+    .eq('user_id', req.user.id)
+    .maybeSingle();
+  if (!error) await require('../services/personaCheckoutReturn').foundOnReturn({ personaId: req.params.id, fanUserId: req.user.id, membership: now });
   const membership = await loadOwnMembership(req, res, { allowTerminal: true });
   if (!membership) return;
   return respondWithMembership(res, membership);
