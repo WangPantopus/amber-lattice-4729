@@ -142,10 +142,21 @@ async function holdOrCallOff() {
 
     if (!failedGigs || failedGigs.length === 0) return;
 
+    // The same quarter of an hour counts from a card that was refused later than that: near a new time, or for a hold that had to be placed again.
+    const quarter = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+    const { data: recent, error: recentErr } = await supabaseAdmin.from('GigLegacyAuthorization').select('payment_id')
+      .in('payment_id', failedGigs.map((gig) => gig.payment_id)).or(`requested_at.gt.${quarter},and(provider_status.eq.refused,verified_at.gt.${quarter})`);
+    if (recentErr) {
+      // Nobody is called off on a guess: the next run looks again.
+      logger.error('authorizeUpcomingGigs: recent holds query error', { error: recentErr.message });
+      return;
+    }
+    const justAsked = new Set((recent || []).map((one) => one.payment_id));
+
     logger.info('authorizeUpcomingGigs: auto-cancelling gigs with failed auth', { count: failedGigs.length });
 
     for (const gig of failedGigs) {
-      if (justFailed.has(gig.id)) continue;
+      if (justFailed.has(gig.id) || justAsked.has(gig.payment_id)) continue;
       try {
         const result = await recover({ gigId: gig.id, scheduler: true, mode: 'cancel', expectedPaymentId: gig.payment_id });
         if (!result.cancelled) continue;
