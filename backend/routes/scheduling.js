@@ -900,7 +900,38 @@ router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
     moneyShown(bookings, 'business'), describeBookings(bookings, { viewer: 'business' }), status === 'pending' ? waitingToBePaid(bookings) : new Set(),
   ]);
   await assertCanManageOwner(ownerType, ownerId, req.user.id, 'edit');
-  res.json({ bookings: bookings.filter((b) => !waiting.has(b.id)).map((b) => ({ ...b, money: money.get(b.id) || null, ...described.get(b.id) })) });
+  const { stateOf } = require('../services/scheduling/newTimes'); // the last new time they were asked about, and what became of it
+  res.json({ bookings: bookings.filter((b) => !waiting.has(b.id)).map((b) => ({ ...b, money: money.get(b.id) || null, ...described.get(b.id), asked: stateOf(b) })) });
+}));
+
+// A day whose visits can't happen (services/scheduling/newTimes): its visits, and who was asked about another time and what
+// they said; then the nearest free time for each. Both only read. Asking is /bookings/:id/propose-reschedule, one by one.
+// Registered BEFORE /bookings/:id too.
+const dayAsked = (date, tz) => /^\d{4}-\d\d-\d\d$/.test(String(date)) && IANAZone.isValidZone(String(tz)) && Number.isFinite(Date.parse(date));
+const ofBusiness = (req, res, next) => (req.scheduling.ownerType === 'business' ? next() : res.status(404).json({ error: 'NOT_FOUND' }));
+const BAD_DAY = { error: 'BAD_DAY', message: 'Pick a day.' };
+router.get('/bookings/day', requireSchedulingOn, withOwner('edit'), ofBusiness, asyncHandler(async (req, res) => {
+  const { date, tz } = req.query;
+  if (!dayAsked(date, tz)) return res.status(400).json(BAD_DAY);
+  res.set('Cache-Control', 'private, no-store');
+  return res.json({ visits: await require('../services/scheduling/newTimes').day({ ownerId: req.scheduling.ownerId, date, tz }) });
+}));
+const newTimesSchema = Joi.object({
+  owner_type: Joi.string().valid('business').required(),
+  owner_id: Joi.string().uuid().required(),
+  date: Joi.string().required(),
+  tz: Joi.string().max(64).required(),
+  visits: Joi.array().min(1).max(30).unique('id').required().items(Joi.object({
+    id: Joi.string().uuid().required(),
+    start_at: Joi.string().isoDate().required(),
+    host_user_id: Joi.string().uuid().allow(null).required(),
+  })),
+});
+router.post('/bookings/new-times', requireSchedulingOn, withOwner('edit'), validate(newTimesSchema), asyncHandler(async (req, res) => {
+  const { date, tz, visits } = req.body;
+  if (!dayAsked(date, tz)) return res.status(400).json(BAD_DAY);
+  res.set('Cache-Control', 'private, no-store');
+  return res.json({ visits: await require('../services/scheduling/newTimes').suggest({ ownerId: req.scheduling.ownerId, actorUserId: req.user.id, visits, date, tz }) });
 }));
 
 // Stats card for the Scheduling Hub / Summary Card. Registered BEFORE /bookings/:id so 'summary'

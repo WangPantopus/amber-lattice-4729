@@ -2251,6 +2251,10 @@ async function createRecurringBookings({ eventType, page, sessions, invitee = {}
   return { recurrenceGroupId, created, failed };
 }
 
+/** Whether this visit's customer was asked about another time than this one before: an answer that names none could be to that. */
+const askedBefore = ({ new_time_asked: asked, proposed_start_at: proposed }, startIso) => Boolean(asked?.again)
+  || [asked?.to, proposed].some((at) => at && Date.parse(at) !== Date.parse(startIso));
+
 /** Host proposes a new time (invitee must accept). Stores the proposal without moving the booking. */
 async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId, { reviewed = null } = {}) {
   const ctx = await getBookingContext(bookingId);
@@ -2278,18 +2282,34 @@ async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId, { 
     await assertBookingLimits(eventType, start, {}, { excludeBookingId: booking.id });
     // A retry after losing the response must not send a second notification.
     if (start === Date.parse(booking.proposed_start_at) && (hostId || null) === booking.proposed_host_id
-      && actorUserId === booking.proposed_by) return booking;
+      && actorUserId === booking.proposed_by) {
+      // Unless the first one is known not to have gone out.
+      return booking.new_time_asked?.told === false ? tellOfNewTime(booking, ctx) : booking;
+    }
   }
   const { data: updated, error } = await updateWithChoice(booking, {
     proposed_start_at: newStartIso, proposed_host_id: hostId || null, proposed_by: actorUserId || null, updated_at: new Date().toISOString(),
+    ...(business ? { new_time_asked: { at: new Date().toISOString(), from: new Date(booking.start_at).toISOString(), to: new Date(newStartIso).toISOString(), told: null,
+      ...(askedBefore(booking, newStartIso) ? { again: true } : {}) } } : {}),
   }, expectedVersion || (business ? booking.updated_at : undefined)).in('status', ['pending', 'confirmed']).select('*').maybeSingle();
   if (error) throw new BookingError('Could not suggest this time.', 500, 'RESCHEDULE_FAILED');
   if (!updated) throw new BookingError('The booking has changed. Please check it again.', 409, 'BAD_STATE');
+  return tellOfNewTime(updated, ctx);
+}
+
+/** Tells the customer of the suggested time, and keeps on a business's booking whether that went out. */
+async function tellOfNewTime(booking, { eventType, page }) {
   // Where it can be answered on the booking's own page, a guest without an account gets the way there, and what no answer means.
-  const nothing = await require('./newTime').nothingLine(updated, ctx.page);
-  await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'reschedule_proposed',
-    ...(nothing ? { nothing, manageToken: await emailManageToken(updated) } : {}) });
-  return updated;
+  const nothing = await require('./newTime').nothingLine(booking, page);
+  const told = await notify.notifyBookingEvent({ booking, eventType, page, kind: 'reschedule_proposed',
+    ...(nothing ? { nothing, manageToken: await emailManageToken(booking) } : {}) });
+  if (booking.owner_type !== 'business' || !booking.new_time_asked) return booking;
+  const asked = { ...booking.new_time_asked, told: Boolean(told) };
+  // Only on this very suggestion: an answer may have come already.
+  const { error } = await supabaseAdmin.from('Booking').update({ new_time_asked: asked })
+    .eq('id', booking.id).eq('updated_at', booking.updated_at);
+  if (error) logger.warn('[bookingService] whether a suggested time was told is not kept', { bookingId: booking.id, error: error.message });
+  return { ...booking, new_time_asked: asked };
 }
 
 /** Invitee accepts a pending proposal — applies it as a reschedule and clears the proposal. */
