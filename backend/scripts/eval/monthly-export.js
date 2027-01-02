@@ -74,6 +74,7 @@ async function statementOf({ month, zone, figures, keyOf }) {
   const tender = require('../../services/businessCommerce/orderTender');
   const places = require('../../services/businessPlans/comparison');
   const { PICKUP_MODES } = require('../../services/businessCommerce/carSide');
+  const { hasVisitTerms } = require('../../services/businessMoney/refunds');
   const { soldBy } = require('../../services/walletOrigins');
 
   const range = business.monthRange(month, zone);
@@ -99,15 +100,19 @@ async function statementOf({ month, zone, figures, keyOf }) {
   const sold = (p) => soldBy({ ...p, meta_type: p.metadata?.type, gig_fee: p.metadata?.gig_fee });
   const basisOf = (p) => (p.fee_basis === 'own' ? 'own' : 'pantopus');
   const settled = (p) => !['refund_pending', 'disputed'].includes(p.payment_status) && (!p.dispute_id || DECIDED.includes(p.dispute_status));
+  // A stored fee is of what was left when it was last worked out. Of a later part refund it gives back its part, a part cent included,
+  // as the wallet takes back the rest (settle_payment_refund_wallet).
+  const keptOf = (p, cents) => {
+    const then = p.amount_total - Number(p.metadata?.repriced_refunded_amount || 0);
+    return then > 0 ? Math.floor((cents * (p.amount_total - (p.refunded_amount || 0))) / then) : cents;
+  };
   /** What was paid for the thing itself, what is left of that, and the fee that is left, in cents. */
   const moneyOf = (raw) => {
     const p = business.asCaptured(raw);
     const line = business.lineOf(p);
     const extra = (p.tip_cents || 0) + Number(p.metadata?.tax_cents || 0);
-    // The stored fee is of what was left when it was last worked out. Of a later part refund it gives back its part, a part cent included,
-    // as the wallet takes back the rest (settle_payment_refund_wallet). Only a task's late fee is already worked out above.
-    const then = p.amount_total - Number(p.metadata?.repriced_refunded_amount || 0);
-    const fee = p === raw && !line.full && then > 0 ? Math.floor((line.fee * (p.amount_total - line.refunded)) / then) : line.fee;
+    // Only a task's late fee is already worked out above.
+    const fee = p === raw && !line.full ? keptOf(p, line.fee) : line.fee;
     return { paid: Math.max(0, p.amount_total - extra), left: line.full ? 0 : Math.max(0, p.amount_total - line.refunded - line.tip - line.tax), fee, sent: line.fulfillment || 0 };
   };
 
@@ -399,9 +404,10 @@ async function statementOf({ month, zone, figures, keyOf }) {
   if (season < 0) missing.push(`Crew Day credits out of plans: ${dollars(-season)} more came back than was used, from an earlier month. Left out.`);
   name(started.filter((cycle) => !cycles.includes(cycle)), 'plan payments went back in full: left out.');
   name(again, 'locations have more than one plan payment that is no upgrade. The report stops on them until a person has settled which one counts.');
-  const ownCard = sum(taken, (p) => business.lineOf(business.asCaptured(p)).card);
+  // A Crew Day visit with its own tax terms keeps the whole card fee, whatever goes back.
+  const ownCard = sum(taken, (p) => (hasVisitTerms(p.metadata) ? business.lineOf(p).card : keptOf(p, business.lineOf(p).card)));
   if (ownCard) missing.push(`Card fees the businesses paid themselves, ${dollars(ownCard)}: take them off Stripe's fees before those are entered as 'processing'.`);
-  if (earlier.size) missing.push(`Money went back in this month on sales of earlier ones. Write these again: ${[...earlier].sort().join(', ')}.`);
+  missing.push(`${earlier.size ? `Money went back in this month on sales of earlier ones. Write these again: ${[...earlier].sort().join(', ')}. ` : ''}A dispute the bank decided isn't seen here: write its month again too.`);
   name(await count('MailStampPurchase', (query) => query.eq('revoked', false)), 'books of stamps were sold in the app stores: what the stores paid out is not in the database.');
   name(await count('AppealPacketPurchase', (query) => query.eq('revoked', false)), 'appeal packets were sold: the report has no place for them.');
 
