@@ -241,10 +241,12 @@ const SETTLED = ['paid', 'refunded'];
 /** Every payment of a visit with its own receipt: the first agreement's, then each extra's. */
 async function receiptsOf(booking) {
   const own = await receiptOf(booking);
-  if (!own) return [];
-  const list = [{ label: 'Agreed visit', amount_cents: rules.basePart(booking).price_cents, ...own }];
-  // eslint-disable-next-line no-await-in-loop -- a few
-  for (const hold of rules.extraHolds(booking)) list.push({ label: hold.label, amount_cents: hold.amount_cents, ...await receiptOf({ ...booking, invoice_id: hold.invoice_id }) });
+  const list = own ? [{ label: 'Agreed visit', amount_cents: rules.basePart(booking).price_cents, ...own }] : [];
+  for (const hold of rules.extraHolds(booking)) {
+    const one = await receiptOf({ ...booking, invoice_id: hold.invoice_id }); // eslint-disable-line no-await-in-loop -- a few
+    // A visit that only its extra work paid has no bill of its own (./money.js, paidByExtras).
+    if (one) list.push({ label: hold.label, amount_cents: hold.amount_cents, ...one });
+  }
   return list;
 }
 
@@ -255,7 +257,9 @@ function holdLines(booking, paidWith) {
   const state = (placed) => (SETTLED.includes(booking.status) ? 'Charged' : again.asksBank(booking) ? again.CARD_ASKED : placed ? 'On hold, not charged' : again.asking(booking) ? 'Being checked' : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged');
   // Its time is over, or nobody can read when it is, and only the bank knows whether anything of it stands.
   const unsure = (end) => words.ranOut(end) && [...rules.ON_ROUTE, 'done'].includes(booking.status) && !again.asksBank(booking);
-  return [{ label: 'Agreed visit', amount_cents: rules.basePart(booking).price_cents, state_text: booking.hold_state === 'placed' && unsure(booking.hold_expires_at) ? 'Not certain' : state(again.held(booking)), card_text: card },
+  const own = rules.basePart(booking).price_cents;
+  // Extra work that stays paid can be all of a lower price, or more: no line with $0.00 or less.
+  return [...(extras.length && own <= 0 ? [] : [{ label: 'Agreed visit', amount_cents: own, state_text: booking.hold_state === 'placed' && unsure(booking.hold_expires_at) ? 'Not certain' : state(again.held(booking)), card_text: card }]),
     ...extras.map((hold) => ({ label: hold.label, amount_cents: hold.amount_cents, state_text: hold.paid ? 'Charged' : unsure(hold.expires_at) ? 'Not certain' : state(!words.ranOut(hold.expires_at)),
       card_text: hold.paid || (booking.status !== 'done' && !rules.ON_ROUTE.includes(booking.status)) ? null : words.extraCardText(booking, hold) }))];
 }

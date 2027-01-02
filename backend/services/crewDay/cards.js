@@ -150,10 +150,12 @@ async function partsText(booking) {
   const extras = rules.extraHolds(booking);
   if (!extras.length) return null;
   const parts = await paidParts(booking).catch(() => []);
-  const visit = `${rules.formatReceipt(rules.basePart(booking).price_cents)} for the visit`;
-  if (parts.length === 1) return `${visit} and ${rules.formatReceipt(extras.reduce((sum, hold) => sum + hold.amount_cents, 0))} for the extra work${parts[0].label ? ` with ${parts[0].label}` : ''}.`;
+  // Extra work that stays paid can be all of a lower price: nothing was charged for the visit beside it then.
+  const own = rules.basePart(booking).price_cents;
+  const visit = own > 0 ? `${rules.formatReceipt(own)} for the visit and ` : '';
+  if (parts.length === 1) return `${visit}${rules.formatReceipt(extras.reduce((sum, hold) => sum + hold.amount_cents, 0))} for the extra work${parts[0].label ? ` with ${parts[0].label}` : ''}.`;
   const all = parts.map((one) => `${rules.formatReceipt(one.cents)} for ${one.what.replace('the agreed visit', 'the visit').replace(/^extra work/, 'the extra work')}${one.label ? ` with ${one.label}` : ''}`);
-  return all.length ? `${all.slice(0, -1).join(', ')}, and ${all[all.length - 1]}.` : null;
+  return all.length > 1 ? `${all.slice(0, -1).join(', ')}, and ${all[all.length - 1]}.` : null;
 }
 /** "We charged $217.60 to Visa ending 4242 and $30.00 to Visa ending 1881.", for whoever reads it after the charge: a card that can't be read never stands in its way. */
 async function chargedText(booking) {
