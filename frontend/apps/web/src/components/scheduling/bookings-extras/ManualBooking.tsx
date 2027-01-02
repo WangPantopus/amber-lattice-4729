@@ -226,7 +226,7 @@ export default function ManualBooking({
         setError(d.message);
       } else {
         // A price or an add-on changed meanwhile: chosen again, with what there is now.
-        if (added.length && (d.code === "ADD_ONS_CHANGED" || d.code === "BOOKING_TERMS_CHANGED")) {
+        if (added.length && d.kind === "error" && (d.code === "ADD_ONS_CHANGED" || d.code === "BOOKING_TERMS_CHANGED")) {
           clearAdded();
           setSlot(null);
           setStep(2);

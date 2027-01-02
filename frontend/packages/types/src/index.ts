@@ -563,6 +563,8 @@ export type {
   PublicSlotsResponse,
   PublicOneOff,
   PublicBookingHost,
+  ServiceAddOn,
+  BookingPriceLine,
   PublicBookingInput,
   PublicBookingSummary,
   ManageBookingRow,
