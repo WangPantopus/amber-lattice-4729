@@ -123,7 +123,8 @@ const waitsForBank = (b) => betweenCards(b) || changingCard(b) || (cardRefused(b
  */
 function bankUntil(b, day) {
   const route = DateTime.fromISO(b.service_date, { zone: day.timezone }).minus({ days: 1 }).set({ hour: 18, minute: 0 });
-  const since = b.proposal?.letting_go?.since || (unknownCard(b) && b.hold_claimed_at) || b.proposal?.swap_at;
+  // Between two cards from when they were changed: the clock may ask the new one several times, and each lost answer writes a mark of its own.
+  const since = (betweenCards(b) && b.proposal?.swap_at) || b.proposal?.letting_go?.since || (unknownCard(b) && b.hold_claimed_at) || b.proposal?.swap_at;
   return (since ? DateTime.max(route, DateTime.fromISO(since).plus({ hours: 1 })) : route).toUTC().toISO();
 }
 /** Cards may be asked: the day goes ahead, or its minimum is counted in them. */

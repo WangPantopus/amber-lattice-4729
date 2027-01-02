@@ -17,6 +17,8 @@ const DAY = [
   'status', 'state', 'capacity', 'committed', 'needs_reply', 'min_homes', 'commitment', 'confirmed', 'decide_by', 'decide_by_text', 'decided_by_cards', 'booking_closes_at', 'booking_closes_text', 'included', 'excluded',
   'outside_only', 'prep_note', 'reply_hours', 'tax_included', 'not_taxed', 'tax_rate_bp', 'tax_text', 'price_from', 'price_options', 'add_ons', 'rain_date', 'hold_text', 'crew', 'team', 'assigned_user_ids', 'public_standing',
   'discoverable', 'invitations_opened', 'paid_routes', 'pilot', 'can', 'rain', 'credits',
+  // Who collects the sales tax: only for who sees money, null for everybody else.
+  'tax_note',
 ];
 const MONEY = ['price_cents', 'pays_now_cents', 'fee'];
 const only = (keys, from) => Object.fromEntries(keys.filter((key) => from[key] !== undefined).map((key) => [key, from[key]]));
