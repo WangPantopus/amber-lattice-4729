@@ -279,7 +279,7 @@ final class CrewDayVisitModel {
     /// The household's answer to what the crew offers: `accept`, `decline` or `help`.
     /// `shown` is the sentence that stood beside a yes, where it asks the card anew.
     func answer(_ offer: CrewDayProblemDTO.Offer?, _ answer: String, shown: CrewDayPayDTO? = nil) async {
-        let costsNothing = answer != "accept" || self.costsNothing(offer, shown)
+        let costsNothing = answer != "accept" || costsNothing(offer, shown)
         await runOnCase(
             "case_\(answer)",
             CrewDayEndpoints.answerOffer(visit: id, offer: offer, answer: answer, shown: shown),

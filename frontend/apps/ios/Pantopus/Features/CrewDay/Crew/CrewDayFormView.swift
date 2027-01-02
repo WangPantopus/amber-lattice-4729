@@ -74,7 +74,9 @@ struct CrewDayFormView: View {
             }
         }
         .task { await model.load() }
-        .readsAgain(every: .seconds(60)) { await model.askAccess() }
+        .readsAgain(every: .seconds(60)) {
+            if let anew = await model.openedAgain() { model = anew } else { await model.askAccess() }
+        }
         .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.denyTeamAccess() }
         // Back leads to the step before, never out of the form with everything in it.
         .swipeBackDisabled(model.step != .work)

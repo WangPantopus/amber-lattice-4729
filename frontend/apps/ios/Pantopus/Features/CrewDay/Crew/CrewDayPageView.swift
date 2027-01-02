@@ -34,8 +34,8 @@ struct CrewDayPageView: View {
             if let day = model.day {
                 ListBesideDetail(
                     opened: $model.opened,
-                    hasRows: day.groups.contains { !$0.homes.isEmpty },
-                    isNew: !day.groups.contains { !$0.homes.isEmpty },
+                    hasRows: hasHomes(day),
+                    isNew: !hasHomes(day),
                     onItemChanged: reload,
                     list: { beside in
                         ScrollViewReader { proxy in
@@ -107,6 +107,11 @@ struct CrewDayPageView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.day")
         .opensCrewDayAsk()
+    }
+
+    /// Whoever isn't on the route any more has nothing to pick, and reads no counts of its homes.
+    private func hasHomes(_ day: CrewDayDetailDTO) -> Bool {
+        day.hasRouteAccess && day.groups.contains { !$0.homes.isEmpty }
     }
 
     /// The reader works the route and doesn't run the day.
