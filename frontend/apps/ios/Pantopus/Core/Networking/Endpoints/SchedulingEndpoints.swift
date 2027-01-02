@@ -224,6 +224,16 @@ public enum SchedulingEndpoints {
         )
     }
 
+    private struct WaitlistInvitation: Encodable {
+        let opening: WaitlistOpeningResponse.Opening
+        let reviewedHostName: String?
+
+        enum CodingKeys: String, CodingKey {
+            case opening
+            case reviewedHostName = "reviewed_host_name"
+        }
+    }
+
     /// `POST /waitlist/:id/promote` — `{ ok: true }`.
     public static func promoteWaitlist(
         owner: SchedulingOwner,
@@ -235,7 +245,7 @@ public enum SchedulingEndpoints {
             method: .post,
             path: "\(owner.pathPrefix)/waitlist/\(entryId)/promote",
             query: query(owner),
-            body: reviewed,
+            body: reviewed.map { WaitlistInvitation(opening: $0.opening, reviewedHostName: $0.requestedHostName) },
             retries: false,
             dispatchGuard: dispatchGuard
         )

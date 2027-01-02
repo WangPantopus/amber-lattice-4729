@@ -240,6 +240,12 @@ final class WaitlistNotice: Identifiable {
 
         init?(_ response: WaitlistOpeningResponse, eventTypeId: String, occurrence: RosterSession? = nil) {
             let opening = response.opening
+            if opening.requestedHostId != nil || response.requestedHostName != nil {
+                guard opening.assignmentMode == "round_robin",
+                      let choice = opening.requestedHostId, UUID(uuidString: choice) != nil,
+                      let name = response.requestedHostName, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                else { return nil }
+            }
             guard opening.eventTypeId == eventTypeId, opening.currency == "USD", opening.priceCents >= 0,
                   !opening.serviceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   let zone = TimeZone(identifier: opening.timezone),

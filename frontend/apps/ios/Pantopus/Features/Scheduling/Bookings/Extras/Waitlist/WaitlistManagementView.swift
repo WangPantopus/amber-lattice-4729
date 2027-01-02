@@ -239,6 +239,9 @@ struct WaitlistNoticeSheet: View {
                 let slot = review.response.opening
                 Text("For \(notice.recipient)").scaledFont(15, weight: .semibold)
                 Text(slot.serviceName).scaledFont(20, weight: .bold)
+                if let provider = review.response.requestedHostName {
+                    Text("Only with \(provider)").scaledFont(16, weight: .semibold)
+                }
                 Text(review.when).scaledFont(16, weight: .semibold)
                 Text("\(slot.timezone) · \(review.duration)")
                     .scaledFont(14)
