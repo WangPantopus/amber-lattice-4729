@@ -66,6 +66,7 @@ async function load(gig, { whole = false, client = '' } = {}) {
       created_at,
       updated_at,
       expires_at,
+      pending_payment_expires_at,
       counter_amount,
       counter_message,
       countered_at,
@@ -170,6 +171,9 @@ async function load(gig, { whole = false, client = '' } = {}) {
       bid.bidder_avg_response_minutes = null; // Not tracked yet
     }
   }
+
+  // Until when its poster can finish a payment. A reservation has a time of its own, and says it itself.
+  for (const bid of normalizedBids) if (bid.pending_payment_expires_at) bid.pending_payment_expires_at = await require('./deals/reserve').payUntil(bid.id);
 
   const offers = await gigPriceRules.forPicking(normalizedBids, { counts: paidCounts });
   if (whole) return offers;

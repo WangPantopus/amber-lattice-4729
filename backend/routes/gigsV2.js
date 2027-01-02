@@ -172,6 +172,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
     // assignment stands and the owner is asked for the payment, as for a task without a saved card.
     let refused = false;
     let declined = null;
+    let unanswered = false;
     let paymentHeld = updated.payment_status === PAYMENT_STATES.AUTHORIZED;
     if (reservation.onCard || (reservation.reused && gigPrice > 0 && !paymentHeld)) {
       try {
@@ -181,6 +182,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
         if (hold.recoveryState === 'action_required' && hold.paymentStatus === PAYMENT_STATES.AUTHORIZATION_FAILED) declined = hold.authorizationAttemptId;
         if (hold.paymentStatus) updated.payment_status = hold.paymentStatus;
       } catch (holdErr) {
+        unanswered = true;
         logger.warn('Instant accept: the hold on the saved card is not confirmed', { gigId, code: holdErr.code, error: holdErr.message });
       }
     }
@@ -215,8 +217,8 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
           ...(declined ? { idempotencyKey: declinedKey(declined) } : {}),
         }, { ringsAll: true });
       }
-      // They are about to set off. (After a card that was refused, recover() has told them.)
-      if (declined) await tellHelperNotHeld({ payment: { id: updated.payment_id, payer_id: gig.user_id, payee_id: helperId }, gig });
+      // They are about to set off. (After a card that was refused, recover() has told them.) Once they know, they also hear when it is held.
+      if (declined || unanswered) await tellHelperNotHeld({ payment: { id: updated.payment_id, payer_id: gig.user_id, payee_id: helperId }, gig });
     } catch (notifErr) {
       logger.error('Failed to send instant-accept notification', { gigId, error: notifErr.message });
     }
@@ -376,7 +378,7 @@ router.post('/:gigId/update-location', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, status, accepted_at, started_at, updated_at, urgent_details, exact_location, helper_last_location, helper_location_updated_at, helper_eta_minutes, address_from')
+      .select('id, user_id, accepted_by, status, accepted_at, started_at, updated_at, urgent_details, exact_location, helper_last_location, helper_location_updated_at, helper_eta_minutes, address_from, engagement_mode')
       .eq('id', gigId)
       .maybeSingle();
     if (gigErr) return res.status(503).json({ error: 'Unable to verify the current task' });
@@ -394,6 +396,7 @@ router.post('/:gigId/update-location', verifyToken, async (req, res) => {
     }
 
     const target = parsePostGISPoint(gig.exact_location);
+    await taskAddress.fill([gig], helperId);
     // The minutes from wherever they say they are would give the place away before the address is theirs to read.
     const etaMinutes = !taskAddress.isHeldBack(gig, helperId) && target && Number.isFinite(target.latitude) && Number.isFinite(target.longitude)
       && Math.abs(target.latitude) <= 90 && Math.abs(target.longitude) <= 180

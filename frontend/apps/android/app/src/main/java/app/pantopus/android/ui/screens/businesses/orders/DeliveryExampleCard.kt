@@ -44,25 +44,53 @@ internal fun DeliveryExampleCard(
     ui: DeliverySettingsUi,
     viewModel: DeliverySettingsViewModel,
 ) {
-    val example = ui.example
+    ExampleCard(
+        card =
+            ExampleCardUi(
+                example = ui.example,
+                tag = "deliverySettings.example",
+                hasAmounts = ui.exampleAsk != null,
+                canEditMoney = ui.canEditMoney,
+                taxed = (ui.owner?.taxRateBps ?: 0) > 0,
+                charge = "Delivery",
+            ),
+        onAgain = viewModel::tryExampleAgain,
+        onOffer = viewModel::withOffer,
+    )
+}
+
+/** What the example card of a way to get an order shows. [charge]: what the customer's line for it is called. */
+internal data class ExampleCardUi(
+    val example: DeliveryExampleUi,
+    val tag: String,
+    val hasAmounts: Boolean,
+    val canEditMoney: Boolean,
+    val taxed: Boolean,
+    val charge: String,
+)
+
+@Composable
+internal fun ExampleCard(
+    card: ExampleCardUi,
+    onAgain: () -> Unit,
+    onOffer: (Boolean) -> Unit,
+) {
+    val example = card.example
     val told = example.told
-    CommerceCard(modifier = Modifier.testTag("deliverySettings.example")) {
+    CommerceCard(modifier = Modifier.testTag(card.tag)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SettingTitle("Try it on an order", Modifier.weight(1f))
             SettingSmall("Example")
         }
         when {
-            ui.exampleAsk == null ->
-                SettingSmall(
-                    if (ui.canEditMoney) "Finish the amounts to see an example order." else "There’s no example until the prices are set.",
-                )
+            !card.hasAmounts -> SettingSmall(if (card.canEditMoney) FINISH_AMOUNTS else NO_PRICES)
             example.problem != null -> {
                 SettingSmall(example.problem)
                 CommerceButton(
                     title = "Try again",
-                    onClick = viewModel::tryExampleAgain,
+                    onClick = onAgain,
                     style = CommerceButtonStyle.Outline,
-                    modifier = Modifier.testTag("deliverySettings.example.again"),
+                    modifier = Modifier.testTag("${card.tag}.again"),
                 )
             }
             told == null -> Shimmer(width = 300.dp, height = 280.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth())
@@ -71,16 +99,16 @@ internal fun DeliveryExampleCard(
                     title = "With a ${told.offerText} Local Offer",
                     on = example.withOffer,
                     enabled = true,
-                    tag = "deliverySettings.example.offer",
-                    onChange = viewModel::withOffer,
+                    tag = "${card.tag}.offer",
+                    onChange = onOffer,
                 )
                 Column(
                     modifier = Modifier.alpha(if (example.settling) SETTLING else 1f),
                     verticalArrangement = Arrangement.spacedBy(Spacing.s3),
                 ) {
-                    Verdict(told)
+                    Verdict(told, card.tag)
                     told.rows?.let { rows ->
-                        Paid(rows, taxed = (ui.owner?.taxRateBps ?: 0) > 0)
+                        Paid(rows, card.charge, card.taxed)
                         told.keeps?.let { Kept(it) }
                     }
                 }
@@ -91,7 +119,10 @@ internal fun DeliveryExampleCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Verdict(told: DeliveryExampleDto) {
+private fun Verdict(
+    told: DeliveryExampleDto,
+    tag: String,
+) {
     val palette = commercePalette
     val good = CommerceTone.Good.colors()
     Column(
@@ -102,7 +133,7 @@ private fun Verdict(told: DeliveryExampleDto) {
                 .background(if (told.free) good.ground else palette.sunken)
                 .padding(horizontal = 14.dp, vertical = Spacing.s3)
                 .semantics(mergeDescendants = true) {}
-                .testTag("deliverySettings.example.verdict"),
+                .testTag("$tag.verdict"),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -116,13 +147,14 @@ private fun Verdict(told: DeliveryExampleDto) {
 @Composable
 private fun Paid(
     rows: DeliveryExampleRowsDto,
+    charge: String,
     taxed: Boolean,
 ) {
     val palette = commercePalette
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Line("Items after specials", rows.itemsText)
         rows.offerText?.let { Line("Local Offer", it, ink = palette.up) }
-        Line("Delivery", rows.deliveryText)
+        Line(charge, rows.deliveryText ?: rows.shippingText.orEmpty())
         Line(if (taxed) "Customer pays, before tax" else "Customer pays", rows.customerPaysText, strong = 15.sp)
     }
 }
@@ -135,7 +167,7 @@ private fun Kept(keeps: DeliveryExampleKeepsDto) {
         Line(keeps.pantopusLabel, keeps.pantopusText)
         Line("Card processing", keeps.cardText)
         Line("You keep", keeps.youKeepText, strong = 18.sp)
-        SettingSmall(keeps.deliveryNote)
+        (keeps.deliveryNote ?: keeps.shippingNote)?.let { SettingSmall(it) }
         keeps.broughtNote?.let { SettingSmall(it) }
     }
 }
@@ -167,3 +199,5 @@ private fun Line(
 }
 
 private const val SETTLING = 0.6f
+private const val FINISH_AMOUNTS = "Finish the amounts to see an example order."
+private const val NO_PRICES = "There’s no example until the prices are set."

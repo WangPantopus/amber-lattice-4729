@@ -1160,7 +1160,7 @@ private fun Sections(
 ) {
     // Lead with the catalog on ordering profiles. It includes services as well.
     content.storefront?.let { storefront ->
-        SectionHeader(title = "Order for pickup")
+        SectionHeader(title = if (storefront.commerce.ways.isNullOrEmpty()) "Order for pickup" else "Order")
         StorefrontMenu(
             storefront,
             storefrontActions,

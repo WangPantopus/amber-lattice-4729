@@ -174,7 +174,7 @@ struct BusinessDoorPhotoSheet: View {
     }
 }
 
-/// On the ticket: how the delivery stands, and once it is delivered the photo of the door, where there is one.
+/// On the ticket: how the delivery or the shipping stands, and once it is delivered the photo of the door, where there is one.
 @MainActor
 struct BusinessOrderDeliveryHead: View {
     let order: BusinessOrderDTO
@@ -182,6 +182,7 @@ struct BusinessOrderDeliveryHead: View {
     let loadSeal: @MainActor () async throws -> OrderSealPhotoDTO
 
     var body: some View {
+        if let shipping = order.shipping { BusinessOrderShippingAbout(order: order, shipping: shipping) }
         if let delivery = order.delivery {
             BusinessOrderDeliveryAbout(order: order, delivery: delivery)
             if let seal = delivery.seal {

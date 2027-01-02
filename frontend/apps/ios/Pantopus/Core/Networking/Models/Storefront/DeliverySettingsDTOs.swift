@@ -18,10 +18,20 @@ public struct DeliveryHoursDTO: Codable, Sendable, Hashable {
 /// `delivery` of the settings. What was never saved carries a number to start with and stands in `unset`; what isn't right
 /// as saved is nil and stands in `wrong`.
 public struct DeliverySettingsDTO: Decodable, Sendable, Hashable {
-    /// Of the items people can order, how many the shop brings.
+    /// Of the items people can order, how many the shop brings, or (in its shipping settings) ships.
     public struct Items: Decodable, Sendable, Hashable {
         public let brought: Int
         public let orderable: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case brought, shipped, orderable
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            brought = try c.lenient(Int.self, forKey: .brought) ?? c.decode(Int.self, forKey: .shipped)
+            orderable = try c.decode(Int.self, forKey: .orderable)
+        }
     }
 
     public let enabled: Bool
@@ -180,6 +190,7 @@ public struct DeliveryExampleDTO: Decodable, Sendable, Hashable {
     public struct Rows: Decodable, Sendable, Hashable {
         public let itemsText: String
         public let offerText: String?
+        /// The fee of the way that was asked about: delivery, or shipping.
         public let deliveryText: String
         public let customerPaysText: String
 
@@ -187,7 +198,16 @@ public struct DeliveryExampleDTO: Decodable, Sendable, Hashable {
             case itemsText = "items_text"
             case offerText = "offer_text"
             case deliveryText = "delivery_text"
+            case shippingText = "shipping_text"
             case customerPaysText = "customer_pays_text"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            itemsText = try c.decode(String.self, forKey: .itemsText)
+            offerText = c.lenient(String.self, forKey: .offerText)
+            deliveryText = try c.lenient(String.self, forKey: .deliveryText) ?? c.decode(String.self, forKey: .shippingText)
+            customerPaysText = try c.decode(String.self, forKey: .customerPaysText)
         }
     }
 
@@ -206,7 +226,18 @@ public struct DeliveryExampleDTO: Decodable, Sendable, Hashable {
             case cardText = "card_text"
             case youKeepText = "you_keep_text"
             case deliveryNote = "delivery_note"
+            case shippingNote = "shipping_note"
             case broughtNote = "brought_note"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            pantopusLabel = try c.decode(String.self, forKey: .pantopusLabel)
+            pantopusText = try c.decode(String.self, forKey: .pantopusText)
+            cardText = try c.decode(String.self, forKey: .cardText)
+            youKeepText = try c.decode(String.self, forKey: .youKeepText)
+            deliveryNote = try c.lenient(String.self, forKey: .deliveryNote) ?? c.decode(String.self, forKey: .shippingNote)
+            broughtNote = c.lenient(String.self, forKey: .broughtNote)
         }
     }
 

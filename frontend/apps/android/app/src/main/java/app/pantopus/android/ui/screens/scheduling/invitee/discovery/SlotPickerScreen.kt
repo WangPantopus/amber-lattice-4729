@@ -201,7 +201,9 @@ private fun SlotPickerLoaded(
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             SummaryHeader(state = state, onTimezoneClick = onTimezoneClick)
-            if (state.hosts.isNotEmpty() || state.selectedHostId != null) HostChoice(state = state, onSelectHost = onSelectHost)
+            if (state.hosts.isNotEmpty() || (state.selectedHostId != null && !state.slotsLoading)) {
+                HostChoice(state = state, onSelectHost = onSelectHost)
+            }
             MonthCalendarCard(
                 monthLabel = state.monthLabel,
                 daysInMonth = state.daysInMonth,
