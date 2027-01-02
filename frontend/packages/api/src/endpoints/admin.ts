@@ -1195,3 +1195,44 @@ export async function decideTaskFee(id: string, what: 'waive' | 'stand', note: s
 export async function lookAtHandoverProblem(offerId: string, step: { what: string; note?: string; to_both?: boolean; starts_at?: string; ends_at?: string; request_id?: string }): Promise<{ problem: HandoverProblemRow }> {
   return post(`/api/admin/payment-ops/item-problems/${encodeURIComponent(offerId)}`, step);
 }
+
+/** What we keep of an order's address, without the address (services/businessCommerce/addressRequests.js). */
+export interface KeptAddressOrder {
+  id: string;
+  number: string;
+  shop: string;
+  placed_at: string;
+  status: string;
+  /** A parcel, not brought by the shop. */
+  sent: boolean;
+  kept: boolean;
+  removed_at: string | null;
+  /** When it goes by itself. Null while something keeps it. */
+  goes_at: string | null;
+  why_kept: string[];
+  /** Other admins who asked to open it in the last day and wait for a second admin's yes. */
+  asks: { id: string; who: string; why: string; reference: string; at: string }[];
+  /** This admin asked, and nobody has said yes yet. */
+  waits: boolean;
+  /** For the reason and number it was looked up with. */
+  can: { show: boolean; ask: boolean; remove: boolean; keep: boolean; let_go: boolean; let_go_legal: boolean };
+}
+export interface KeptAddress { recipient: string; street: string; unit?: string; city: string; state: string; zip: string; phone?: string; way_in?: string }
+/** Why somebody looks, chosen, with the number of the email or case. Both stay on record. */
+export interface AddressRequestAbout { why: 'asked_what_we_keep' | 'asked_to_remove' | 'delivery_dispute' | 'legal'; reference: string }
+/** Paid for, and nobody touched it for 90 days: somebody has to bring it or give the money back. */
+export interface WaitingAddressOrder { id: string; number: string; shop: string; since: string }
+export async function getKeptAddresses(): Promise<{ kept: number; held: number; late: number; long: number; removed: number; notes: number; notes_late: number; can_keep: boolean; waiting_count: number; waiting: WaitingAddressOrder[] }> {
+  return get('/api/admin/addresses');
+}
+export interface SealedKind { kind: string; name: string; key: { name: string; now: 'set' | 'none' | 'not_a_key'; older: 'set' | 'none' | 'not_a_key' }; current: number; older: number; unopened: number; old_key_may_go: boolean }
+export async function getAddressKeys(): Promise<{ kinds: SealedKind[] }> {
+  return get('/api/admin/addresses/keys');
+}
+/** By an order's number or an email. Each order found is written down as looked up. */
+export async function findKeptAddresses(find: string, about: AddressRequestAbout): Promise<{ orders: KeptAddressOrder[]; notes: number; more: boolean }> {
+  return post('/api/admin/addresses/find', { find, ...about });
+}
+export async function actOnKeptAddress(id: string, action: 'show' | 'ask' | 'allow' | 'remove' | 'keep' | 'let_go' | 'let_go_legal', about: AddressRequestAbout, ask?: string): Promise<{ order: KeptAddressOrder; address?: KeptAddress }> {
+  return post(`/api/admin/addresses/${encodeURIComponent(id)}`, { action, ...about, ...(ask ? { ask } : {}) });
+}
