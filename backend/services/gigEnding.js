@@ -12,7 +12,7 @@
 const { createHash } = require('node:crypto');
 const db = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { holdEnds, dollars, DAY_MS } = require('./gigHold');
+const { holdEnds, dollars, DAY_MS, NOT_HELD } = require('./gigHold');
 const { timeWords, isDaytime, priceOf, silenceWords, isWaiting, isOnItsLastDay, confirmNote } = require('./gigConfirm');
 
 const ANSWER_MS = DAY_MS;
@@ -62,7 +62,10 @@ const said = (ending, quiet) => {
 };
 const supportSays = (ending) => (ending?.decision_note ? ` They say: “${ending.decision_note}”` : '');
 const answerBy = (ending) => new Date(Date.parse(ending.asked_at) + ANSWER_MS).toISOString();
+/** Money that is held for it. A hold can have ended meanwhile, and then nothing goes back. */
+const isHeld = (gig) => Boolean(priceOf(gig)) && !NOT_HELD.includes(gig.payment_status);
 const moneyIfAgreed = (gig, side, other) => (!priceOf(gig) ? 'If you agree, the task ends and nobody owes anything.'
+  : !isHeld(gig) ? `If you agree, the task ends. Nothing is charged, ${side === 'owner' ? '' : 'you aren’t paid for it, '}and nobody pays a fee.`
   : side === 'owner' ? 'If you agree, the hold on your card is released and nobody pays a fee.'
     : `If you agree, the ${priceOf(gig)} held for it goes back to ${other}. You aren’t paid for this task, and nobody pays a fee.`);
 
@@ -80,12 +83,12 @@ function viewFor(gig, { side, other, quiet = false }) {
   if (!isOpen(gig)) {
     return { state: ending?.state === 'goes_on' ? 'goes_on' : 'none', can: ['ask'], reasons: REASONS[side].map(([key, label]) => ({ key, label })),
       line: ending?.state === 'goes_on' ? `Support looked at it: the task goes on.${supportSays(ending)}` : null,
-      rule: `Suggest ending this task to ${other}. If ${other} agrees, ${priceOf(gig) ? 'the held money goes back and nobody pays a fee' : 'it’s over and nobody owes anything'}. If not, or without an answer within a day, support decides.` };
+      rule: `Suggest ending this task to ${other}. If ${other} agrees, ${isHeld(gig) ? 'the held money goes back and nobody pays a fee' : 'it’s over and nobody owes anything'}. If not, or without an answer within a day, support decides.` };
   }
   if (ending.state === 'with_support' && NOBODY_ASKED.has(ending.why)) return { state: ending.state, mine: false, line: bookingLine(gig, { side, other }), answer_by: null, can: [] };
   const mine = ending.side === side;
   const words = said(ending, quiet);
-  const line = ending.state === 'agreed' ? `This task is being ended${priceOf(gig) ? ', and the held money goes back' : ''}.`
+  const line = ending.state === 'agreed' ? `This task is being ended${isHeld(gig) ? ', and the held money goes back' : ''}.`
     : ending.state === 'with_support' ? `${WHY[ending.why] || WHY.declined}, so support looks at it and decides. Nothing is ${priceOf(gig) ? 'charged' : 'confirmed'} meanwhile.${mine || !words ? '' : ` ${other} said: ${words}`}`
       : mine ? `You suggested ending this task. ${other} has until ${timeWords(answerBy(ending))} to answer. Without an answer support decides.`
         : `${other} suggests ending this task.${words ? ` ${words}` : ''} ${moneyIfAgreed(gig, side, other)} Answer by ${timeWords(answerBy(ending))}; without an answer support decides.`;
@@ -272,6 +275,10 @@ async function passLastDays(now) {
   return passed;
 }
 
+/** Whether `decide` has something to decide about this task right now. */
+const waitsForSupport = (gig) => ['in_progress', 'completed'].includes(gig.status) && !gig.owner_confirmed_at && gig.ending?.state !== 'agreed'
+  && Boolean(gig.completion_problem_at || gig.ending?.state === 'with_support' || isOnItsLastDay(gig));
+
 /** The tasks that wait for support: a suggestion the two don't agree on, a problem with finished work, or finished work on the last day of its hold. For admins alone. */
 async function list({ id = null } = {}) {
   let query = db.from('Gig').select('*').in('status', ['in_progress', 'completed']).is('owner_confirmed_at', null)
@@ -279,7 +286,7 @@ async function list({ id = null } = {}) {
   if (id) query = query.eq('id', id);
   const { data: gigs, error } = await query;
   if (error) throw new Error(`The tasks could not be read: ${error.message}`);
-  const waiting = gigs.filter((gig) => gig.ending?.state !== 'agreed' && (gig.completion_problem_at || gig.ending?.state === 'with_support' || isOnItsLastDay(gig)));
+  const waiting = gigs.filter(waitsForSupport);
   const ids = waiting.map((gig) => gig.payment_id).filter(Boolean);
   const { data: payments, error: paymentError } = ids.length ? await db.from('Payment').select('id, payment_status, authorization_expires_at').in('id', ids) : { data: [] };
   if (paymentError) throw new Error(`The payments could not be read: ${paymentError.message}`);
@@ -322,7 +329,7 @@ async function sweep(now = Date.now()) {
   const { data: agreed, error: agreedError } = await db.from('Gig').select('*').eq('ending->>state', 'agreed').in('status', ['in_progress', 'completed'])
     .lte('ending->>agreed_at', new Date(now - 60 * 1000).toISOString()).limit(50);
   if (agreedError) throw new Error(`Ends could not be read: ${agreedError.message}`);
-  for (const gig of agreed || []) await finish(gig).catch((err) => logger.error('A task could not be ended', { gigId: gig.id, code: err.code, error: err.message }));
+  for (const gig of agreed || []) await finish(gig).then((after) => (after.status === 'cancelled' ? require('./gigStopService').tellAgreed(gig.id, gig.ending.agreed_by, gig.ending.request_id) : null)).catch((err) => logger.error('A task could not be ended', { gigId: gig.id, code: err.code, error: err.message }));
   // Decided as confirmed, and the charge went through after the answer: the poster hears then.
   const { data: confirmedLately, error: confirmedError } = await db.from('Gig').select('*').eq('ending->>decision', 'confirm').gte('owner_confirmed_at', new Date(now - 2 * DAY_MS).toISOString()).limit(200);
   if (confirmedError) throw new Error(`Decisions could not be read: ${confirmedError.message}`);
@@ -346,4 +353,4 @@ async function sweep(now = Date.now()) {
   return { passed: passed?.length || 0, finished: agreed?.length || 0, reminded, lastDays };
 }
 
-module.exports = { REASONS, isOpen, hasStarted, viewFor, ask, answer, finish, decide, list, sweep };
+module.exports = { REASONS, isOpen, hasStarted, waitsForSupport, viewFor, ask, answer, finish, decide, list, sweep };

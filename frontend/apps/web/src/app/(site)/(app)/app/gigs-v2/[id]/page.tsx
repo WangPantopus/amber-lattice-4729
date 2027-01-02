@@ -38,17 +38,19 @@ import DetailRow from '@/components/gig-detail/DetailRow';
 import { useGigScope } from '@/lib/takenCareOf';
 import JobRows from '@/components/deals/JobRows';
 import TaskAnswers from '@/components/gig-detail/TaskAnswers';
+import AutomaticBooking from '@/components/deals/hold/AutomaticBooking';
 import PosterCard from '@/components/deals/PosterCard';
 import ScopedBid from '@/components/deals/ScopedBid';
 import { bidGigOf } from '@/components/deals/bid';
 import { bidPath, bidsPath } from '@/components/deals/paths';
 import ToYourBid from '@/components/deals/ToYourBid';
-import { lengthText, whenText } from '@/components/deals/times';
+import { addressComes, lengthText, whenText } from '@/components/deals/times';
 
 // V2 components (extracted from inline)
 import OffersPanelV2Comp from '@/components/gig-detail-v2/OffersPanelV2';
 import InstantAcceptButtonComp from '@/components/gig-detail-v2/InstantAcceptButton';
 import NewTime from '@/components/gig-detail/NewTime';
+import { NobodyTook, untilText, useReadAt } from '@/components/gig-detail/NeedNowEnd';
 import ETATrackerComp from '@/components/gig-detail-v2/ETATracker';
 import ActiveTaskPanel from '@/components/gig-detail-v2/ActiveTaskPanel';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -484,6 +486,9 @@ function GigDetailV2Content() {
   const newPriceHere = setPrice || gig?.price_style === 'need_now';
   // What the job includes, a bid's answers and Compare bids (`gig_scope`). A task from before has no list and works as it did.
   const scope = useGigScope().on;
+  /** Whom Pantopus asks this poster's bank for by itself, right now. */
+  const [askedBid, setAskedBid] = useState<api.deals.ComparedBid | null | undefined>(undefined);
+  const asked = scope && isMyGig && gigStatus === 'open' && gig?.price_style !== 'need_now' ? askedBid : null;
   const scoped = scope && Array.isArray(gig?.requirements) && gig?.price_style !== 'need_now';
   const paymentStatus = (() => {
     const v = gigPayment?.payment_status ?? gigPayment?.status ?? gig?.payment_status;
@@ -629,6 +634,7 @@ function GigDetailV2Content() {
   }, [gigId, socket, loadGig, loadPayment, loadOffers, isSessionCurrent, session.active]);
 
   // Handlers
+  useReadAt(gig?.price_style === 'need_now' && gig.status === 'open' ? gig.deadline : null, loadGig);
   const handleStatusChange = () => { loadGig(); loadPayment(); loadOffers(); };
   const handleOpenChat = async () => {
     if (!gigId || !isSessionCurrent()) return;
@@ -708,6 +714,9 @@ function GigDetailV2Content() {
             initialSaved={Boolean(gig?.viewer_has_saved)}
           />
 
+          {/* Booked by Pantopus itself: at the top at every size, so that whoever opens the notice about it reads it. */}
+          {(isMyGig || iAmWorker) && gig.automatic_booking && gigStatus !== 'cancelled' ? <AutomaticBooking gigId={gigId!} booking={gig.automatic_booking} isPoster={isMyGig} actorId={currentUserId} onChanged={handleStatusChange} /> : null}
+          {isMyGig && gig.nobody_took ? <NobodyTook gigId={gigId!} view={gig.nobody_took} /> : null}
           {(isMyGig || iAmWorker) && gig.new_time?.state === 'asked' && <NewTime gigId={gigId!} view={gig.new_time} onChanged={handleStatusChange} />}
 
           {/* ── Gig info card ── */}
@@ -749,11 +758,13 @@ function GigDetailV2Content() {
             {scope && gig.time_window_start && (gig.time_window_end || gig.estimated_duration) ? (
               <p className="text-sm text-app-text-secondary">{[whenText(new Date(gig.time_window_start), gig.time_window_end ? new Date(gig.time_window_end) : null, gig.time_zone), lengthText(Number(gig.estimated_duration))].filter(Boolean).join(' · ')}</p>
             ) : null}
+            {gig.price_style === 'need_now' && gigStatus === 'open' && gig.deadline ? <p className="text-sm text-app-text-secondary">Open until {untilText(gig.deadline)}</p> : null}
             {(gig.exact_city || gig.exact_state || gig.approx_address) && (
               <p className="text-sm text-gray-500">
                 📍 {[gig.exact_city, gig.exact_state].filter(Boolean).join(', ') || gig.approx_address}
               </p>
             )}
+            {!isMyGig && gig.automatic_booking?.address_from ? <p className="text-sm text-app-text-secondary">{addressComes(gig.automatic_booking.address_from, gig.time_zone)}</p> : null}
             {gig.locationUnlocked && (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-green-50 text-green-700">
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -802,7 +813,7 @@ function GigDetailV2Content() {
 
           {/* A set price: the helper's one-tap yes, in the same place. */}
           {launchFeatures.openGigs && setPrice && !scoped && !isMyGig && (
-            <SetPriceOffer gigId={gigId!} gigStatus={gigStatus} price={Number(gig.price || 0)} currentUserId={currentUserId}
+            <SetPriceOffer gigId={gigId!} gigStatus={gigStatus} price={Number(gig.price || 0)} currentUserId={currentUserId} readKey={gig.read_key}
               onChanged={handleStatusChange} onOpenChat={handleOpenChat} refreshKey={gigReads} />
           )}
 
@@ -869,16 +880,16 @@ function GigDetailV2Content() {
           {/* Offers / Bids panel */}
           {newPriceHere && (
             <NewPrice gigId={gigId!} price={Number(gig.price || 0)} assigned={gigStatus === 'assigned'} isPoster={isMyGig}
-              isWorker={iAmWorker} currentUserId={currentUserId} onChanged={handleStatusChange} refreshKey={gigReads} />
+              isWorker={iAmWorker} keepsPrice={Boolean(gig.private_visit)} currentUserId={currentUserId} onChanged={handleStatusChange} refreshKey={gigReads} />
           )}
 
-          {scope && isMyGig && gig.price_style !== 'need_now' && <PosterCard gigId={gigId!} setPrice={setPrice} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />}
+          {scope && isMyGig && gig.price_style !== 'need_now' && <PosterCard onAsked={setAskedBid} gigId={gigId!} setPrice={setPrice} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />}
 
           {scoped && !isMyGig && (
             <ScopedBid gig={bidGigOf(gig)} currentUserId={currentUserId} onChanged={handleStatusChange} onOpenChat={handleOpenChat} refreshKey={gigReads} />
           )}
 
-          {launchFeatures.openGigs && setPrice && isMyGig && <OfferPicks gigId={gigId!} gigStatus={gigStatus} refreshKey={gigReads} compare={scope} />}
+          {launchFeatures.openGigs && setPrice && isMyGig && <OfferPicks asked={asked} gigId={gigId!} gigStatus={gigStatus} refreshKey={gigReads} compare={scope} />}
 
           {launchFeatures.openGigs && !setPrice && (engagementMode === 'curated_offers' || engagementMode === 'quotes') && isMyGig && (
             <div className="bg-white border border-gray-200 rounded-2xl p-5">
@@ -906,6 +917,7 @@ function GigDetailV2Content() {
               quotes={engagementMode === 'quotes'}
               isOwner={false}
               currentUserId={currentUserId}
+              readKey={gig.read_key}
               onBidChange={handleStatusChange}
               onOpenChat={handleOpenChat}
             />

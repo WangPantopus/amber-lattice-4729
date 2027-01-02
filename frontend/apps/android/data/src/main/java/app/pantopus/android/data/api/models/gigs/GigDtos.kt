@@ -4,6 +4,7 @@ package app.pantopus.android.data.api.models.gigs
 
 import app.pantopus.android.core.identity.MadeUpUsername
 import app.pantopus.android.data.api.models.connect.PayoutSetupDto
+import app.pantopus.android.data.api.models.deals.AutomaticBookingDto
 import app.pantopus.android.data.api.models.deals.BidScopeDto
 import app.pantopus.android.data.api.models.deals.DealBadgeDto
 import app.pantopus.android.data.api.models.deals.GigRequirementDto
@@ -56,6 +57,8 @@ data class GigCreator(
     @Json(name = "gigs_completed") val gigsCompleted: Int? = null,
     /** The identity serializer's kind: `business` when a business posted the task. */
     val type: String? = null,
+    /** Offer history verified against payments. Absent on servers that only report raw completion totals. */
+    @Json(name = "paid_task_count") val paidTaskCount: Int? = null,
 ) {
     fun resolvedDisplayName(): String =
         displayName?.takeIf { it.isNotEmpty() }
@@ -104,6 +107,8 @@ data class GigDto(
     @Json(name = "completion_problem_at") val completionProblemAt: String? = null,
     /** Ending a started task by agreement: where it stands for this reader. */
     val ending: GigEndingDto? = null,
+    /** Something went wrong, and support looks at it: this reader's own cases. */
+    @Json(name = "support_cases") val supportCases: GigCasesDto? = null,
     /** Before the start: a new time that was suggested, or the way to suggest one. */
     @Json(name = "new_time") val newTime: GigNewTimeDto? = null,
     /** The picked helper alone, on a paid task: they can't be paid out yet. */
@@ -178,11 +183,20 @@ data class GigDto(
     val requirements: List<GigRequirementDto>? = null,
     /** Goes up when what a bid answers changes; a bid names the one it was written for. */
     @Json(name = "scope_version") val scopeVersion: Int? = null,
+    /** Last write to the task. An editor returns to the latest version if this has changed. */
+    @Json(name = "updated_at") val updatedAt: String? = null,
+    /** The private detail response names the helper separately from the accepted_by account ID. */
+    @Json(name = "acceptedBy") val acceptedHelper: GigCreator? = null,
+    @Json(name = "worker_completed_at") val workerCompletedAt: String? = null,
     /** The poster's window. */
     @Json(name = "time_window_start") val timeWindowStart: String? = null,
     @Json(name = "time_window_end") val timeWindowEnd: String? = null,
     /** The clock at the task (`gig_scope`): a helper's "10 to 11 AM" is meant there. */
     @Json(name = "time_zone") val timeZone: String? = null,
+    /** Pantopus booked its helper by itself; for its two people alone. */
+    @Json(name = "automatic_booking") val automaticBooking: AutomaticBookingDto? = null,
+    /** Which version of the task this is, for whoever may answer it: goes back unchanged with their offer (`deal_auto_hire`). */
+    @Json(name = "read_key") val readKey: String? = null,
 ) {
     fun posterIdentity(): GigCreator? = creator ?: legacyCreator
 
@@ -273,6 +287,8 @@ data class GigBidDto(
     @Json(name = "bid_amount") val bidAmount: Double? = null,
     val amount: Double? = null,
     val status: String? = null,
+    /** Pantopus is booking this one for its poster, and asks their bank. [status] says something else to every version of the app. */
+    @Json(name = "being_booked") val beingBooked: Boolean? = null,
     /** On a task that says what it includes: where the bid stands, in the server's one word for it. */
     val badge: DealBadgeDto? = null,
     val message: String? = null,
@@ -399,6 +415,8 @@ data class PlaceBidBody(
     @Json(name = "starts_at") val startsAt: String? = null,
     @Json(name = "ends_at") val endsAt: String? = null,
     val scope: BidScopeDto? = null,
+    /** The task as it was shown when they began to answer; left out where it wasn't shown. */
+    @Json(name = "read_key") val readKey: String? = null,
 )
 
 /** `POST /api/gigs/:gigId/bids` envelope. */
@@ -520,6 +538,12 @@ data class CreateGigBody(
     val requirements: List<RequirementPickDto>? = null,
     /** Required on create; an edit omits it to keep the stored point. */
     val location: CreateGigLocation?,
+    /** PATCH only. Echo the original server value, including its offset and fractional seconds. */
+    @Json(name = "expected_updated_at") val expectedUpdatedAt: String? = null,
+    @Json(name = "quiet_edit") val quietEdit: Boolean? = null,
+    /** An edit moves both ends of the poster’s existing window with its start. */
+    @Json(name = "time_window_start") val timeWindowStart: String? = null,
+    @Json(name = "time_window_end") val timeWindowEnd: String? = null,
 )
 
 /**

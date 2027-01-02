@@ -3,22 +3,71 @@
 package app.pantopus.android.ui.screens.orders
 
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.api.models.orders.DeliveryState
 import app.pantopus.android.data.api.models.orders.OrderItemDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
+import app.pantopus.android.data.api.models.orders.ShippingState
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 
-/** How far along the four steps an order is: sent, accepted, ready, picked up; null once it ended another way. */
+/** How far along its four steps ([stepNames]) an order is; null once it ended another way. */
 internal val BuyerOrderDto.step: Int?
     get() =
         when (if (isUnconfirmed) null else status) {
             OrderStatus.PENDING_PAYMENT, OrderStatus.PLACED -> 0
             OrderStatus.ACCEPTED, OrderStatus.PREPARING -> 1
-            OrderStatus.READY -> 2
+            // One the shop brings or ships, packed or back at the shop: it isn't on its way, whatever happened before.
+            OrderStatus.READY -> if (!isSent || isOnItsWay) 2 else 1
             OrderStatus.COMPLETED -> 3
             else -> null
         }
+
+internal val BuyerOrderDto.stepNames: List<String>
+    get() =
+        listOf("Sent", "Accepted") +
+            when {
+                shipping != null -> listOf("Shipped", "Delivered")
+                delivery != null -> listOf("On its way", "Delivered")
+                else -> listOf("Ready", "Picked up")
+            }
+
+/** One that was lost is still with the carrier, as far as anybody knows. */
+private val BuyerOrderDto.isOnItsWay: Boolean
+    get() = delivery?.state == DeliveryState.OUT || shipping?.state == ShippingState.OUT || shipping?.state == ShippingState.LOST
+
+/** Brought or shipped, and the shop is cancelling it. */
+internal val BuyerOrderDto.isBeingCalledOff: Boolean get() = delivery?.isCalledOff == true || shipping?.isCalledOff == true
+
+/** Back at the shop, or lost on the way: something to look at. */
+private val BuyerOrderDto.cameBack: Boolean
+    get() = delivery?.state == DeliveryState.BACK || shipping?.state == ShippingState.BACK || shipping?.state == ShippingState.LOST
+
+/** The buyer's one sentence about what went wrong, where something did. */
+internal val BuyerOrderDto.sentLine: String? get() = delivery?.line ?: shipping?.line
+
+/** Not for a delivery that is being cancelled, or was collected at the shop after all: it goes no way that the steps draw. */
+internal val BuyerOrderDto.showsSteps: Boolean get() = step != null && !isBeingCalledOff && delivery?.isCollected != true
+
+/** Where a delivery or a parcel stands, once it was accepted: the server's own words, as on the shop's side. */
+private val BuyerOrderDto.deliveryLine: String?
+    get() {
+        if (!isSent) return null
+        return when (status) {
+            OrderStatus.ACCEPTED, OrderStatus.PREPARING, OrderStatus.READY, OrderStatus.COMPLETED ->
+                statusText?.takeIf { it.isNotBlank() }
+                    ?: when {
+                        status == OrderStatus.COMPLETED -> if (delivery?.isCollected == true) "Collected" else "Delivered"
+                        delivery?.state == DeliveryState.OUT -> "On its way"
+                        delivery?.state == DeliveryState.BACK -> "Not delivered yet"
+                        shipping?.state == ShippingState.OUT -> "Shipped"
+                        shipping?.state == ShippingState.BACK -> "Came back to the shop"
+                        shipping?.state == ShippingState.LOST -> "Lost on the way"
+                        else -> "Accepted"
+                    }
+            else -> null
+        }
+    }
 
 /** The order's state in one short line, with the time it should be ready. */
 internal val BuyerOrderDto.statusLine: String
@@ -26,6 +75,7 @@ internal val BuyerOrderDto.statusLine: String
         // An order for later is ready for its own pickup time, which stands beside this line.
         val ready = clockWords(readyByAt).takeIf { scheduledForAt == null }
         if (isUnconfirmed) return "Closed"
+        deliveryLine?.let { return it }
         return when (status) {
             OrderStatus.PENDING_PAYMENT -> "Payment not finished"
             OrderStatus.PLACED -> "Sent · waiting for an answer"
@@ -45,8 +95,15 @@ internal val BuyerOrderDto.statusTone: CommerceTone
         when (if (isUnconfirmed) null else status) {
             null -> CommerceTone.Plain
             OrderStatus.PLACED, OrderStatus.PENDING_PAYMENT -> CommerceTone.Wait
-            OrderStatus.ACCEPTED, OrderStatus.PREPARING -> CommerceTone.Business
-            OrderStatus.READY, OrderStatus.COMPLETED -> CommerceTone.Good
+            OrderStatus.ACCEPTED, OrderStatus.PREPARING -> if (isBeingCalledOff) CommerceTone.Wait else CommerceTone.Business
+            // One the shop brings or ships isn't waiting for them once it is packed.
+            OrderStatus.READY ->
+                when {
+                    !isSent -> CommerceTone.Good
+                    isBeingCalledOff || cameBack -> CommerceTone.Wait
+                    else -> CommerceTone.Business
+                }
+            OrderStatus.COMPLETED -> CommerceTone.Good
             else -> CommerceTone.Bad
         }
 

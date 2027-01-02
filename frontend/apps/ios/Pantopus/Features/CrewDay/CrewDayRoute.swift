@@ -21,6 +21,8 @@ public enum CrewDayRoute: Hashable, Sendable {
     case request(id: String)
     /// The crews' offers to it, side by side.
     case offers(requestId: String)
+    /// Reserving before a crew has said yes, opened on one offer or on none; and where that stands.
+    case reservation(requestId: String, offerId: String? = nil)
 
     /// A crew's list, outside Business Mode.
     case crewList(businessId: String)
@@ -40,8 +42,11 @@ public enum CrewDayRoute: Hashable, Sendable {
     /// A street chose this crew: is it really free?
     case calendarCheck(businessId: String, offerId: String)
     /// The crew's teams, vehicles and barriers, and each team's week.
+    case season(businessId: String)
+    case seasonMonth(businessId: String, monthId: String)
     case teams(businessId: String)
     case schedule(businessId: String)
+    case calendars(businessId: String)
 }
 
 /// What a day's page is opened for: the sheet comes up with it, where it still applies.
@@ -168,6 +173,7 @@ struct CrewDayScreen: View {
             CrewDayInvitationView(code: code, via: via, onBack: onBack, open: open)
         case let .visit(id, reviews):
             CrewDayVisitView(visitId: id, reviews: reviews, onBack: onBack, open: open)
+                .id(CrewDayVisitIdentity(id))
         case .mine:
             CrewDaysMineView(onBack: onBack, open: open)
         case let .ask(businessId, crewName):
@@ -176,6 +182,8 @@ struct CrewDayScreen: View {
             CrewDayRequestView(requestId: id, onBack: onBack, open: open)
         case let .offers(requestId):
             CrewDayOffersView(requestId: requestId, onBack: onBack, open: open)
+        case let .reservation(requestId, offerId):
+            CrewDayReservationView(requestId: requestId, offerId: offerId, onBack: onBack, open: open)
         case let .crewList(businessId):
             VStack(spacing: Spacing.s0) {
                 ContentDetailTopBar(title: "Crew Days", onBack: onBack, action: nil, scalesType: true)
@@ -206,8 +214,19 @@ struct CrewDayScreen: View {
         case let .calendarCheck(businessId, offerId):
             CrewDayCalendarCheckView(businessId: businessId, offerId: offerId, onBack: onBack, open: open)
                 .environment(\.mainButtonKind, .business)
+        case let .season(businessId):
+            CrewDaySeasonView(businessId: businessId, onBack: onBack, open: open)
+                .id(businessId)
+                .environment(\.mainButtonKind, .business)
+        case let .seasonMonth(businessId, monthId):
+            CrewDayMonthView(businessId: businessId, monthId: monthId, onBack: onBack)
+                .id(route)
+                .environment(\.mainButtonKind, .business)
         case let .teams(businessId):
             CrewDayTeamsView(businessId: businessId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .calendars(businessId):
+            CrewDayCalendarsView(businessId: businessId, onBack: onBack)
                 .environment(\.mainButtonKind, .business)
         case let .schedule(businessId):
             CrewDayScheduleView(businessId: businessId, onBack: onBack, open: open)

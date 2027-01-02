@@ -25,14 +25,14 @@ async function eligibleBusiness(task, actorId, entry, licensed) {
 }
 
 // A room, a draft, or a matching text is not evidence that this Task was
-// sent. Read only receipts for businesses the poster could still contact.
-async function sentTimes(gigId, actorId, version, businesses) {
+// sent. Read only the receipts of these businesses.
+async function sentTimes(gigId, actorId, version, businessIds) {
   const times = new Map();
-  if (businesses.length === 0) return times;
+  if (businessIds.length === 0) return times;
   const { data: receipts, error } = await db.from('BusinessAuditLog')
     .select('business_user_id, target_id, metadata, created_at')
     .eq('actor_user_id', actorId).eq('action', 'quote.request_sent').eq('target_type', 'ChatMessage')
-    .in('business_user_id', businesses.map(entry => entry.businessId))
+    .in('business_user_id', businessIds)
     .eq('metadata->>gig_id', gigId).eq('metadata->>scope_version', String(version));
   if (error) throw error;
   const linked = receipts.filter(row => isUuid(row.target_id) && row.metadata.gig_id === gigId
@@ -53,8 +53,8 @@ async function sentTimes(gigId, actorId, version, businesses) {
 
 // The shortlist for a personal inquiry uses the Task's shown point. It isn't
 // an appointment search and cannot promise a provider is free.
-async function shortlist(gigId, actorId, scopeVersion, question) {
-  const task = await inquiryTask(gigId, actorId, scopeVersion, question);
+async function shortlist(gigId, actorId, scopeVersion, question, access) {
+  const task = await inquiryTask(gigId, actorId, scopeVersion, question, access);
   if (!task) return null;
   const kind = trades.classify([task.category, task.title, task.description].join(' '));
   if (kind.dispatchKind !== 'service' || kind.category === 'home_other'
@@ -63,35 +63,65 @@ async function shortlist(gigId, actorId, scopeVersion, question) {
   if (question && trades.regulatedTradesNamed(question).some(key =>
     key !== kind.category && !task.licences?.includes(key))) return null;
   const licensed = Boolean(task.licences?.length || trades.licenseRequiredFor(kind.category, task.work));
-  const { candidates } = await poolC({
-    userId: actorId, home: { lat: task.point.latitude, lon: task.point.longitude },
-    category: kind.category, licenseRequired: licensed, words: [task.work],
-    // An edited message still counts for licence checks, but cannot widen the original cleaning search.
-    cleaningPrompt: [task.title, task.description].join(' '),
-  });
-  const entries = await Promise.all(candidates.map(entry => eligibleBusiness(task, actorId, entry, licensed)));
-  return { task, service: kind.categoryLabel, businesses: entries.filter(Boolean) };
+  // Which of its locations each was found by, for the record alone.
+  const locations = new Map();
+  // The nearest few, or exactly these by the same rules.
+  const suggest = async (only = null) => {
+    const { candidates, locations: found } = await poolC({
+      userId: actorId, home: { lat: task.point.latitude, lon: task.point.longitude },
+      category: kind.category, licenseRequired: licensed, words: [task.work], only,
+      // An edited message still counts for licence checks, but cannot widen the original cleaning search.
+      cleaningPrompt: [task.title, task.description].join(' '),
+    });
+    for (const [id, location] of found || []) locations.set(id, location);
+    return (await Promise.all(candidates.map(entry => eligibleBusiness(task, actorId, entry, licensed)))).filter(Boolean);
+  };
+  return { task, service: kind.categoryLabel, businesses: await suggest(), suggest, locations };
 }
 
+// The businesses this person has a chat with. Everybody they asked is one of them: the question is a message there. Whom
+// they asked about this Task, the receipts alone say.
+async function chatsWith(actorId) {
+  const { data, error } = await db.from('ChatRoom')
+    .select('mine:ChatParticipant!inner(user_id), other:ChatParticipant!inner(user_id, user:user_id!inner(account_type))')
+    .eq('type', 'direct').eq('mine.user_id', actorId).eq('other.user.account_type', 'business')
+    .order('created_at', { ascending: false }).limit(1000);
+  if (error) throw error;
+  return [...new Set(data.flatMap(room => room.other.map(person => person.user_id)))];
+}
+
+// Once someone has offered, nobody new is suggested. A business already asked stays, with or without a quote from it,
+// also when others have come before it in the list. None asked: an empty list with `asking` false, which the route answers as
+// nothing to show, with the reason.
 async function businessChoices(gigId, actorId) {
-  const state = await shortlist(gigId, actorId);
+  const state = await shortlist(gigId, actorId, undefined, undefined, { toRead: true });
   if (!state) return null;
-  const { task, businesses, service } = state;
-  const sent = await sentTimes(gigId, actorId, task.scopeVersion, businesses);
+  const { task, service, suggest } = state;
+  const listed = new Set(state.businesses.map(entry => entry.businessId));
+  const ids = [...new Set([...listed, ...await chatsWith(actorId)])];
+  const sent = new Map();
+  for (let at = 0; at < ids.length; at += 100) {
+    for (const [id, time] of await sentTimes(gigId, actorId, task.scopeVersion, ids.slice(at, at + 100))) sent.set(id, time);
+  }
+  const left = [...sent.keys()].filter(id => !listed.has(id));
+  const businesses = [...state.businesses, ...(left.length ? await suggest(left) : [])]
+    .filter(entry => task.asking || sent.has(entry.businessId));
   if (!(await task.current())) return null;
   return {
-    scopeVersion: task.scopeVersion, updatedAt: task.updatedAt, service,
+    scopeVersion: task.scopeVersion, updatedAt: task.updatedAt, service, asking: task.asking,
     businesses: businesses.map(entry => ({ ...entry, sentAt: sent.get(entry.businessId) || null })),
   };
 }
 
 // Repeat the same list at send time, never the wider named rebooking search.
 // The chat service owns proof that a particular message was actually sent.
+// Answers null, or the business's own location that is near the Task: for its record, never for the person who asks.
 async function mayAskBusiness({ gigId, scopeVersion, businessUserId }, actorId, question) {
   if (!Number.isSafeInteger(scopeVersion) || !isUuid(businessUserId)
-    || typeof question !== 'string' || !question.trim()) return false;
+    || typeof question !== 'string' || !question.trim()) return null;
   const state = await shortlist(gigId, actorId, scopeVersion, question);
-  return state?.businesses.some(entry => entry.businessId === businessUserId) === true && await state.task.current();
+  const allowed = state?.businesses.some(entry => entry.businessId === businessUserId) === true && await state.task.current();
+  return allowed ? { locationId: state.locations?.get(businessUserId) || null } : null;
 }
 
 module.exports = { businessChoices, mayAskBusiness };

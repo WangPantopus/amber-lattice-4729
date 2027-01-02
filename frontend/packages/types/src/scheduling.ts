@@ -10,6 +10,9 @@
 // barrel export.
 // ============================================================
 
+import type { BusinessHours } from './business';
+import type { BusinessLocation } from './index';
+
 // ─── Owner context ──────────────────────────────────────────
 // On /api/scheduling/* the caller declares whose schedule they mean.
 //   personal → omit owner fields (signed-in user)
@@ -219,6 +222,93 @@ export interface EventTypeDetail {
   eventType: EventType;
   assignees: EventTypeAssignee[];
   questions: IntakeQuestion[];
+  /** A business's: what it needs of the rooms and equipment. Absent from older servers, and when it couldn't be read. */
+  needs?: ServiceNeeds;
+}
+
+/** One of a business's rooms, chairs or pieces of equipment. Only its own team reads these. */
+export interface BusinessResource {
+  id: string;
+  name: string;
+  kind: string;
+  kind_label: string | null;
+  /** How many of it there are. */
+  count: number;
+  location_id: string;
+  place: string | null;
+  needed_by: { event_type_id: string; name: string }[];
+  /** Visits to come that hold one. */
+  coming_visits: number;
+}
+
+export interface BusinessResourceList {
+  resources: BusinessResource[];
+  kinds: { key: string; label: string }[];
+  places: { id: string; name: string }[];
+  can_change: boolean;
+  max_count: number;
+}
+
+/** The walk-in line at one place, for the team members who manage bookings. The texts are shown as they come. */
+export interface WalkInLine {
+  place: { id: string; name: string };
+  places: { id: string; name: string }[];
+  day_text: string;
+  now_text: string;
+  open: boolean;
+  waiting: number;
+  /** "3 waiting, about 25 min" */
+  headline: string;
+  /** `minutes` is null when no time is left today. */
+  wait: { minutes: number | null; set_by_shop: boolean; text: string };
+  with: {
+    booking_id: string;
+    host: string | null;
+    name: string;
+    service: string | null;
+    since_text: string;
+    until_text: string;
+  }[];
+  people: WalkInPerson[];
+  services: { id: string; name: string; minutes: number }[];
+}
+
+export interface WalkInPerson {
+  id: string;
+  /** Where they stand; sent back with "Skip". */
+  line_at: string;
+  number: number;
+  name: string;
+  service: string;
+  event_type_id: string;
+  joined_text: string;
+  /** "here"; a word this app doesn't know shows nothing. */
+  state: string;
+}
+
+export interface BusinessResourceInput {
+  name?: string;
+  kind?: string;
+  location_id?: string;
+  count?: number;
+}
+
+/** What one service needs, each thing with how many of it, and what it can need where it is done. */
+export interface ServiceNeeds {
+  needs: { id: string; count: number }[];
+  resources: { id: string; name: string; kind: string; count: number; location_id: string; place: string | null }[];
+  available: boolean;
+  why_not: string | null;
+  /** It is done at another place now, so customers see no times until this is chosen again. */
+  moved: boolean;
+}
+
+/** A visit that stands in the way of a change: the business opens it from there. */
+export interface VisitInTheWay {
+  id: string;
+  start_at: string;
+  service: string | null;
+  when: string;
 }
 
 /** Body for POST /event-types (create). PUT uses Partial<EventTypeInput>. */
@@ -379,7 +469,16 @@ export interface BookingAnswer {
   value: string | string[] | boolean | null;
 }
 
+/** The last new time a business suggested for a visit, and what became of it. Until a yes, the old time stands. */
+export interface AskedNewTime {
+  state: "asked" | "not_told" | "agreed" | "moved" | "kept" | "taken" | "unanswered" | "canceled";
+  from: string;
+  to: string;
+}
+
 export interface Booking extends Invitee {
+  /** On a business's list, for whoever runs its bookings. */
+  asked?: AskedNewTime | null;
   /** Another time the business suggested, to take or not (contract 14, section 9). Every word is the server's. */
   new_time?: { title: string; line: string; facts: string[]; nothing_line: string | null; start_at: string;
     /** `booking_new_time_yes` ("Take Monday") and `booking_new_time_no` ("Keep Thursday"). */
@@ -498,7 +597,15 @@ export interface OwnerBookingDetail {
   cancellation_payment?: BookingManageView["cancellation_payment"];
   where_text?: string | null;
   /** What a payment link would ask for; null when `actions.pay_link` is false. */
-  pay_link?: { booking_id?: string; amount_cents: number; label: string } | null;
+  pay_link?: {
+    booking_id?: string;
+    amount_cents: number;
+    label: string;
+    /** A walk-in, whom no link can be sent to: the code is shown at the shop. */
+    at_shop?: boolean;
+  } | null;
+  /** The rooms and equipment a business's booking holds, for its team ("Room 2"). Absent from older servers. */
+  reserved_text?: string | null;
   /** For someone who can change bookings: who it is with now (null: nobody on the team). Absent for anyone else. */
   assigned_member?: BookingTeamPerson | null;
   /** For someone who can change bookings: who it can be given to, in order (the reassign picker). Absent for anyone else. */
@@ -687,6 +794,36 @@ export interface PublicSlotsResponse {
   /** Empty unless two or more people share the service. Absent from older servers. */
   hosts?: PublicBookingHost[];
   slots: BookingSlot[];
+  /** While it is paused: what else the business offers for this service. The same stands beside the 404 of one switched off. */
+  other_ways?: OtherServiceWays;
+}
+
+/**
+ * One thing a customer can do with a service, where its business chose more than booking: `book`, `request_time`, `walk_in`, `estimate`,
+ * `call` or `provider_page`. Drawn in the order and the words they come in; a key the page doesn't know is left out.
+ */
+export interface ServiceWay {
+  key: string;
+  label: string;
+  detail: string | null;
+  needs_sign_in: boolean;
+  /** `book`, `request_time`: the booking page. `provider_page`: the business's own website. */
+  url?: string | null;
+  phone?: string | null;
+  /** `walk_in`: which of the page's own locations. */
+  location_ids?: string[];
+}
+
+/** What a link that can't be booked now still offers. The places are only those of `walk_in`, in the business page's own shape. */
+export interface OtherServiceWays {
+  service: string;
+  /** `id` and `item_id` are absent from a server that doesn't send them: an estimate then starts on the business's page. */
+  business: { id?: string; name: string; username: string };
+  item_id?: string;
+  ways: ServiceWay[];
+  locations: BusinessLocation[];
+  hours: BusinessHours[];
+  special_hours: { id?: string; location_id?: string; date: string; label?: string | null; open_time?: string | null; close_time?: string | null; is_closed?: boolean }[];
 }
 
 /** GET /public/book/o/:token response. */
@@ -775,6 +912,8 @@ export interface CreatePublicBookingResult {
   page?: { confirmation_message: string | null; timezone: string | null };
   manageToken: string;
   clientSecret: string | null;
+  /** Only the first signed-in checkout response identifies the coupon hold for this payment. */
+  coupon_reservation_version?: string;
   /** Someone paying without an account: confirms the payment and reopens the receipt. Never put it in an address. */
   guest_receipt_token?: string;
   /** Who was chosen. */

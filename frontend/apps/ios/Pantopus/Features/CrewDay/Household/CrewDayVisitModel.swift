@@ -40,6 +40,7 @@ final class CrewDayVisitModel {
 
     let id: String
     let identity: CrewDayVisitIdentity
+    var bankIsOld = false
     private(set) var phase = CrewDayPhase<CrewDayVisitDTO>.loading
     /// The step on its way.
     private(set) var busy: String?
@@ -47,13 +48,21 @@ final class CrewDayVisitModel {
     /// The card said no to the extra alone: another one can be tried until the time to answer is up.
     private(set) var extraNeedsCard = false
     var toast: ToastMessage?
-    var sheet: Sheet?
+    var sheet: Sheet? {
+        didSet {
+            if oldValue != sheet, oldValue == .reserve || oldValue == .card { card.forget() }
+        }
+    }
+
     /// Counts the steps that changed where the visit stands: the page goes back to its top, which says so.
     var stepped = 0
     let card = CrewDayCardFlow()
+    let moving = CrewDayMoving()
     /// A tap that takes money without a clear answer (`unsure`), and the server's own sentence for it or what the last look brought.
     var pending: CrewDayUnsure?
     var pendingWords: String?
+    /// The bank's approval whose number the server closed and allows once more: the next press may take money, and says so.
+    var asksOnceMore: UUID?
     /// The tap that is on its way.
     @ObservationIgnored var noted: CrewDayUnsure? {
         didSet { CrewDayUnsure.went(oldValue, noted) }
@@ -63,6 +72,8 @@ final class CrewDayVisitModel {
     @ObservationIgnored var came: CrewDayTryDTO?
     /// Counts the taps and what they brought: a visit asked for before one of them is older than it.
     @ObservationIgnored var turn = 0
+    /// The same words as `visit.firstPayment`, from the refusal of a card that came after the visit was paid.
+    var firstPaid: String?
     /// What the card sheet asks for: the terms as they were when it opened, and others only after the server refused these.
     var cardTerms = CrewDayCardTerms()
     /// The reservation opens by itself once, right after a price was asked for.
@@ -111,9 +122,28 @@ final class CrewDayVisitModel {
             return false
         } catch {
             guard !denied(error), asked == turn, identity.isCurrent else { return false }
+            bankIsOld = true
             phase = .after(error, showing: phase)
             return false
         }
+    }
+
+    /// Discard the old card and terms. A paid or held visit is no proof about this particular setup.
+    func readCardStatus() async {
+        clearVisit()
+        toast = nil
+        phase = .loading
+        guard await read(opening: true) else { return }
+        let requested = turn
+        let mark = pending
+        await settleQuietly()
+        guard requested == turn, identity.isCurrent, visit?.id == id else { return }
+        if unsure == nil { problem = wordsOnceRead(mark) }
+        stepped += 1
+    }
+
+    func refreshBank() async {
+        _ = await read()
     }
 
     func show(_ visit: CrewDayVisitDTO, opening: Bool = false) {
@@ -121,7 +151,10 @@ final class CrewDayVisitModel {
         guard identity.isCurrent, visit.id == id else { return clearVisit() }
         // Whatever kept it from being paid is over.
         if visit.status == "paid", self.visit?.status != "paid" { (problem, caseProblem) = (nil, nil) }
+        // What was said about moving is over once the visit is on another day.
+        if let before = self.visit?.visit.date, before != visit.visit.date { moving.problem = nil }
         phase = .loaded(visit)
+        bankIsOld = false
         termsAreOld = false
         // Somebody else in the home answered meanwhile: a sheet with nothing left to ask closes, and the page says the rest.
         if sheet?.isAnswered(in: visit) == true { sheet = nil }
@@ -161,7 +194,7 @@ final class CrewDayVisitModel {
     func open(_ next: Sheet) {
         guard visit != nil, identity.isCurrent else { return }
         if next == .card {
-            guard isFree, unsure == nil else { return }
+            guard isFree, mayUseAnotherCard else { return }
             cardTerms = CrewDayCardTerms(visit)
         }
         (problem, caseProblem) = (nil, nil)
@@ -285,7 +318,7 @@ final class CrewDayVisitModel {
 
     /// Approves a payment that waits: this sum, on this card, as the page said it.
     func pay(_ shown: CrewDayPayDTO) async {
-        guard isFree, unsure == nil else { return }
+        guard isFree, unsure == nil, visit?.payBeside("pay") == shown else { return }
         busy = "pay"
         (problem, caseProblem) = (nil, nil)
         card.problem = nil
@@ -321,7 +354,8 @@ final class CrewDayVisitModel {
         guard let extra = visit?.extra, isFree, unsure == nil else { return }
         let visitId = id
         (problem, caseProblem) = (nil, nil)
-        let booking = await card.run(visitId: visitId, bank: bank("approve_extra")) { setupId in
+        let wanted = { @MainActor in self.visit?.id == visitId && self.visit?.extra == extra && self.sheet == nil }
+        let booking = await card.run(visitId: visitId, isWanted: wanted, bank: bank("approve_extra")) { setupId in
             let tap = CrewDayEndpoints.answerExtra(visit: visitId, extra: extra, approve: true, setupIntentId: setupId)
             return try await self.told(APIClient.shared.request(self.noted("approve_extra", tap)))
         }
@@ -349,6 +383,18 @@ final class CrewDayVisitModel {
         await settleQuietly()
         return true
     }
+}
+
+extension CrewDayVisitModel {
+    /// One step of another file's: nothing else begins meanwhile.
+    func whileBusy(_ key: String, _ step: () async -> Void) async {
+        guard mayRun(key), unsure == nil else { return }
+        turn += 1
+        busy = key
+        (problem, caseProblem, failedAsk) = (nil, nil, nil)
+        defer { busy = nil }
+        await step()
+    }
 
     func took(_ visit: CrewDayVisitDTO, done: String?) {
         guard self.visit != nil, identity.isCurrent else { return }
@@ -357,33 +403,6 @@ final class CrewDayVisitModel {
         sheet = nil
         if let done { toast = ToastMessage(text: done, kind: .success) }
         NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
-    }
-
-    /// Accepts the quote on the page, for the total it shows, with a card saved for it.
-    func reserve(_ quote: CrewDayVisitDTO.Quote, mayArrange: Bool?) async {
-        let visitId = id
-        let booking = await card.run(visitId: visitId) { setupId in
-            try await APIClient.shared.request(CrewDayEndpoints.reserve(visit: visitId, CrewDayReserveBody(
-                quoteNo: quote.no,
-                totalCents: quote.totalCents,
-                consent: true,
-                setupIntentId: setupId,
-                mayArrange: mayArrange
-            )))
-        }
-        if let error = card.lastError, denied(error) { return }
-        if let booking {
-            stepped += 1
-            took(booking, done: nil)
-        } else if card.problem != nil {
-            await readAgain()
-            // Nothing is left to reserve (the last spot went, nothing fits today, or the crew answered): the page says why.
-            if visit?.canReserve != true {
-                sheet = nil
-                problem = card.problem
-            }
-        }
-        if booking != nil { problem = card.problem }
     }
 
     /// Answers what went wrong, or nil.
@@ -414,6 +433,8 @@ extension CrewDayVisitModel {
             "check_price": .details, "edit_details": .details, "reserve": .reserve, "fix_card": .card, "access": .access,
             "pick_date": .dates, "add_to_report": .report, "leave": .leave, "cancel_dates": .dropDates
         ]
+        if key == "reserve", termsAreOld || visit?.canReserve != true { return nil }
+        if key == "looks_good", visit?.waitsForBank == true || bankIsOld && visit?.bank != nil { return nil }
         if key == "fix_card", visit?.mayChangeCard != true { return nil }
         if unsure != nil, CrewDayUnsure.buttons.contains(key) { return nil }
         if let sheet = sheets[key] { return { self.open(sheet) } }
@@ -442,6 +463,7 @@ extension CrewDayVisitModel {
     private func mayRun(_ key: String) -> Bool {
         guard isFree, let visit, identity.isCurrent else { return false }
         if key != "looks_good" { return true }
+        guard !visit.waitsForBank, !bankIsOld || visit.bank == nil else { return false }
         return visit.actions.contains { $0.key == key }
     }
 
@@ -459,10 +481,11 @@ extension CrewDayVisitModel {
         sheet = nil
         opensReview = false
         mayAskDate = nil
+        bankIsOld = true
         termsAreOld = true
         cardTerms = CrewDayCardTerms()
         card.forget()
-        problem = nil
-        caseProblem = nil
+        moving.forget()
+        (problem, caseProblem, firstPaid) = (nil, nil, nil)
     }
 }

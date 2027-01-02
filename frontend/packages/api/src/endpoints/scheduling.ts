@@ -25,6 +25,10 @@ import type {
   OneOffLinkInput,
   EventType,
   EventTypeDetail,
+  BusinessResourceInput,
+  BusinessResourceList,
+  WalkInLine,
+  ServiceNeeds,
   EventTypeInput,
   EventTypeAssignee,
   IntakeQuestion,
@@ -34,6 +38,7 @@ import type {
   AvailabilityOverride,
   AvailabilityBlock,
   NotificationPreferences,
+  AskedNewTime,
   Booking,
   BookingDetail,
   BookingManageView,
@@ -225,6 +230,59 @@ export function updateAssignees(
     `${ownerBase(owner)}/event-types/${encodeURIComponent(id)}/assignees`,
     { ...ownerParams(owner), assignees },
   );
+}
+
+// ─── A business's rooms, chairs and equipment ───────────────
+// Its team reads them; whoever edits its services changes them. A 409 names the visits in the way (`visits`).
+
+export function listBusinessResources(owner: SchedulingOwnerRef) {
+  return get<BusinessResourceList>(`${ownerBase(owner)}/business-resources`, ownerParams(owner));
+}
+
+/** Adds one, or changes `id`; a field left out keeps its value. Answers the whole list. */
+export function saveBusinessResource(id: string | null, data: BusinessResourceInput, owner: SchedulingOwnerRef) {
+  const body = { ...ownerParams(owner), ...data };
+  return id
+    ? put<BusinessResourceList & { id: string }>(`${ownerBase(owner)}/business-resources/${encodeURIComponent(id)}`, body)
+    : post<BusinessResourceList & { id: string }>(`${ownerBase(owner)}/business-resources`, body);
+}
+
+export function removeBusinessResource(id: string, owner: SchedulingOwnerRef) {
+  return del<BusinessResourceList>(`${ownerBase(owner)}/business-resources/${encodeURIComponent(id)}`, ownerParams(owner));
+}
+
+/** What a service needs, all of it; an empty list, nothing. */
+export function setServiceNeeds(eventTypeId: string, needs: ServiceNeeds["needs"], owner: SchedulingOwnerRef) {
+  return put<{ needs: ServiceNeeds }>(`${ownerBase(owner)}/event-types/${encodeURIComponent(eventTypeId)}/needs`, { needs });
+}
+
+// ─── The walk-in line of a shop ─────────────────────────────
+// For whoever manages its bookings. Every change answers the whole line. 404 LINE_OFF: this server has none.
+
+export function getWalkInLine(owner: SchedulingOwnerRef, locationId?: string) {
+  return get<WalkInLine>(`${ownerBase(owner)}/walk-in-line`, { ...ownerParams(owner), ...(locationId ? { location_id: locationId } : {}) });
+}
+
+export function addToWalkInLine(data: { name: string; event_type_id: string; location_id?: string }, owner: SchedulingOwnerRef) {
+  return post<WalkInLine>(`${ownerBase(owner)}/walk-in-line`, { ...ownerParams(owner), ...data });
+}
+
+/** Books them from the next full minute, with whoever is free. */
+export function callFromWalkInLine(id: string, owner: SchedulingOwnerRef) {
+  return post<WalkInLine>(`${ownerBase(owner)}/walk-in-line/${encodeURIComponent(id)}/call`, ownerParams(owner));
+}
+
+export function skipInWalkInLine(id: string, seen: string, owner: SchedulingOwnerRef) {
+  return post<WalkInLine>(`${ownerBase(owner)}/walk-in-line/${encodeURIComponent(id)}/skip`, { ...ownerParams(owner), seen });
+}
+
+export function removeFromWalkInLine(id: string, owner: SchedulingOwnerRef) {
+  return post<WalkInLine>(`${ownerBase(owner)}/walk-in-line/${encodeURIComponent(id)}/remove`, ownerParams(owner));
+}
+
+/** Today's settings of one place; `wait_min` null: worked out again. */
+export function setWalkInLine(data: { location_id?: string; open?: boolean; wait_min?: number | null }, owner: SchedulingOwnerRef) {
+  return put<WalkInLine>(`${ownerBase(owner)}/walk-in-line/settings`, { ...ownerParams(owner), ...data });
 }
 
 /** Replaces the entire question set. */
@@ -500,12 +558,16 @@ export function getBooking(id: string, owner?: SchedulingOwnerRef) {
   );
 }
 
+/**
+ * hours_missing: no day has a time because nothing says when this business's booking could be: add its opening hours, the
+ * place they count at, or the working hours of whoever does it ('staff'). Absent from older servers.
+ */
 export function getBookingAvailableSlots(
   id: string,
   params: { from: string; to: string; tz?: string },
   owner?: SchedulingOwnerRef,
 ) {
-  return get<{ slots: BookingSlot[] }>(
+  return get<{ slots: BookingSlot[]; hours_missing?: "hours" | "location" | "staff" }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/available-slots`,
     { ...ownerParams(owner), ...params },
   );
@@ -587,6 +649,46 @@ export function cancelBooking(
 /** The time and the person the booking showed when its change was decided: another one by now answers 409 BOOKING_CHANGED. */
 export type ReviewedBooking = { start_at: string; host_user_id?: string | null };
 
+/** One visit of a day, for whoever runs the business's bookings. `can_ask`: its customer can be asked about another time. */
+export interface DayVisit {
+  id: string;
+  /** When it is, or was, that day. */
+  day_start_at: string;
+  name: string | null;
+  phone: string | null;
+  service_name: string | null;
+  price_text: string | null;
+  status: Booking["status"];
+  start_at: string;
+  end_at: string;
+  host_user_id: string | null;
+  asked: AskedNewTime | null;
+  can_ask: boolean;
+}
+/** That day's visits, and those whose customers were asked to leave it. */
+export function getBookingDay(businessId: string, date: string, tz: string) {
+  const owner: SchedulingOwnerRef = { ownerType: "business", ownerId: businessId };
+  return get<{ visits: DayVisit[] }>(`${ownerBase(owner)}/bookings/day`, { ...ownerParams(owner), date, tz });
+}
+
+/** A new time for one of several visits, or why it has none. `can_ask`: another one can still be picked for it. */
+export interface SuggestedTime {
+  id: string;
+  start_at: string;
+  new_start_at: string | null;
+  new_end_at: string | null;
+  reason: string | null;
+  can_ask: boolean;
+}
+/** The nearest free times after that day. Nothing moves and nobody is asked: that is proposeReschedule, one visit at a time. */
+export function suggestNewTimes(
+  businessId: string,
+  data: { date: string; tz: string; visits: { id: string; start_at: string; host_user_id: string | null }[] },
+) {
+  const owner: SchedulingOwnerRef = { ownerType: "business", ownerId: businessId };
+  return post<{ visits: SuggestedTime[] }>(`${ownerBase(owner)}/bookings/new-times`, { ...data, ...ownerParams(owner) });
+}
+
 export function rescheduleBooking(
   id: string,
   data: { start_at: string; host_user_id?: string; reason?: string; reviewed?: ReviewedBooking },
@@ -615,15 +717,19 @@ export function completeBooking(id: string, owner?: SchedulingOwnerRef) {
   );
 }
 
-/** Bills the customer for what is left, as an ordinary invoice. Reuse the id for a retry. */
+/**
+ * Bills the customer for what is left, as an ordinary invoice. Reuse the id for a retry. `expectedCents` is the sum the
+ * sender was shown: another one by now answers 409 BALANCE_CHANGED with the new `money`, and nothing is sent.
+ */
 export function collectBookingBalance(
   id: string,
   clientRequestId: string,
   owner?: SchedulingOwnerRef,
+  expectedCents?: number,
 ) {
   return post<{ invoice_id: string; money: BookingMoney | null }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/collect-balance`,
-    { ...ownerParams(owner), client_request_id: clientRequestId },
+    { ...ownerParams(owner), client_request_id: clientRequestId, expected_balance_cents: expectedCents },
   );
 }
 

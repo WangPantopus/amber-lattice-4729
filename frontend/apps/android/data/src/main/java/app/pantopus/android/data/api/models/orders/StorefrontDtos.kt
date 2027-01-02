@@ -30,6 +30,19 @@ data class StorefrontCommerceDto(
     @Json(name = "accepts_at_once") val acceptsAtOnce: Boolean? = null,
     /** The items, or what of them can be ordered, couldn't be read this time: not a shop with nothing to sell. */
     @Json(name = "catalog_unread") val catalogUnread: Boolean? = null,
+    /** The shop brings orders out to the car, and where to park; null while it doesn't. */
+    @Json(name = "car_side_instructions") val carSideInstructions: String? = null,
+    /** What counts at each location, only where one has words of its own; the shop's above are its main location's. */
+    @Json(name = "location_words") val locationWords: List<LocationWordsDto>? = null,
+    /** A line for each way beside pickup, in the server's words, while something on the page goes that way. */
+    val ways: List<ShopWayDto>? = null,
+)
+
+/** `delivery` or `shipping`, and what it costs there. */
+@JsonClass(generateAdapter = true)
+data class ShopWayDto(
+    val kind: String = "",
+    val text: String = "",
 )
 
 /** One pickup window a customer can order for (`GET /api/businesses/:businessId/pickup-slots`). */
@@ -110,6 +123,8 @@ data class OrderPreviewRequest(
     @Json(name = "gift_card_code") val giftCardCode: String? = null,
     /** The price Pantopus suggested this bag with, until something in it changes. */
     @Json(name = "seen_total_cents") val seenTotalCents: Int? = null,
+    /** Only for a bag that is brought, once they chose where to. */
+    val address: DeliveryAddressRequest? = null,
 ) {
     override fun toString(): String = "OrderPreviewRequest(hidden)"
 }
@@ -199,7 +214,8 @@ data class OrderPreviewDto(
     @Json(name = "subtotal_text") val subtotalText: String? = null,
     @Json(name = "discount_cents") val discountCents: Int = 0,
     @Json(name = "discount_text") val discountText: String? = null,
-    @Json(name = "tax_cents") val taxCents: Int = 0,
+    /** Null while it isn't known ([BagFulfillmentDto.taxKnown]): it is left out of the total then, and is never zero. */
+    @Json(name = "tax_cents") val taxCents: Int? = null,
     @Json(name = "tax_text") val taxText: String? = null,
     @Json(name = "tip_cents") val tipCents: Int = 0,
     @Json(name = "tip_text") val tipText: String? = null,
@@ -223,6 +239,10 @@ data class OrderPreviewDto(
     @Json(name = "before_you_pay") val beforeYouPay: OrderBeforeYouPayDto? = null,
     /** Only while a batch is in the bag: when all of it can be picked up. */
     @Json(name = "pickup_window") val pickupWindow: PickupWindowDto? = null,
+    /** Only for a bag that is to be brought. */
+    val fulfillment: BagFulfillmentDto? = null,
+    /** Only at a shop that brings orders: picking this bag up, and having it brought. */
+    @Json(name = "fulfillment_options") val ways: List<FulfillmentOptionDto>? = null,
 )
 
 /** The server's words beside the bag's button. */
@@ -261,6 +281,7 @@ data class CreateOrderRequest(
     @Json(name = "gift_card_code") val giftCardCode: String? = null,
     /** With a gift card: what the buyer's card was last shown to pay, so one that pays less now is refused. */
     @Json(name = "expected_amount_due_cents") val expectedAmountDueCents: Int? = null,
+    val address: DeliveryAddressRequest? = null,
 ) {
     override fun toString(): String = "CreateOrderRequest(hidden)"
 }

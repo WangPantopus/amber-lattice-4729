@@ -57,6 +57,11 @@ import app.pantopus.android.data.api.models.gigs.WorkerAckResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.GigsApi
+import com.squareup.moshi.Moshi
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import retrofit2.HttpException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -237,13 +242,22 @@ class GigsRepository
         ): NetworkResult<GigBidMutationResponse> =
             safeApiCall { api.counterBid(gigId, bidId, CounterBidBody(amount = amount, message = message, include = include)) }
 
+        /** The poster has read the card of a booking that Pantopus made. Once for each booking; twice changes nothing. */
+        suspend fun bookingSeen(gigId: String): NetworkResult<Unit> =
+            safeApiCall {
+                // It answers without a body.
+                val answer = api.bookingSeen(gigId)
+                if (!answer.isSuccessful) throw HttpException(answer)
+            }
+
         /** `POST .../counter/accept` — bidder takes the poster's counter amount. */
         suspend fun acceptCounterOffer(
             gigId: String,
             bidId: String,
             /** What the counter also asks for, as it was shown. */
             include: List<String>? = null,
-        ): NetworkResult<GigBidMutationResponse> = safeApiCall { api.acceptCounterOffer(gigId, bidId, AcceptCounterBody(include)) }
+            readKey: String? = null,
+        ): NetworkResult<GigBidMutationResponse> = safeApiCall { api.acceptCounterOffer(gigId, bidId, AcceptCounterBody(include, readKey)) }
 
         /** `POST .../counter/decline` — bidder declines; original bid stands. */
         suspend fun declineCounterOffer(
@@ -401,5 +415,29 @@ class GigsRepository
         suspend fun update(
             id: String,
             body: CreateGigBody,
-        ): NetworkResult<CreateGigResponse> = safeApiCall { api.updateGig(id, body) }
+        ): NetworkResult<CreateGigResponse> =
+            safeApiCall {
+                if (body.expectedUpdatedAt == null) api.updateGig(id, body) else api.updateReviewedGig(id, body)
+            }
+
+        suspend fun updateQuiet(
+            id: String,
+            before: CreateGigBody,
+            body: CreateGigBody,
+        ): NetworkResult<CreateGigResponse> = safeApiCall { api.updateQuietGig(id, body.changesSince(before)) }
     }
+
+/** Keep the generated wire names and omit unset properties, including those inside lists and locations. */
+private fun CreateGigBody.changesSince(before: CreateGigBody): RequestBody {
+    require(quietEdit == true && !expectedUpdatedAt.isNullOrBlank())
+    val moshi = Moshi.Builder().build()
+    val adapter = moshi.adapter(CreateGigBody::class.java)
+    val original = adapter.toJsonValue(before) as Map<*, *>
+
+    @Suppress("UNCHECKED_CAST")
+    val current = adapter.toJsonValue(this) as Map<String, Any?>
+    val fields = current.filter { (key, value) -> value != null && value != original[key] }.toMutableMap()
+    if (before.deadline != null && deadline == null) fields["deadline"] = null
+    if (before.estimatedDuration != null && estimatedDuration == null) fields["estimated_duration"] = null
+    return moshi.adapter(Any::class.java).serializeNulls().toJson(fields).toRequestBody("application/json".toMediaType())
+}

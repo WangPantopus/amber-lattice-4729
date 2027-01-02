@@ -138,7 +138,7 @@ const disputed = (row) => row.completion_proof?.problem?.kind === 'dispute';
  * was out (or reported back), before anything was confirmed, and not over a bank's dispute.
  */
 const depositSettleable = (row) => row.status === 'needs_attention' && row.route_mode === 'item_rent' && row.deposit_cents > 0 && !row.confirmed_at
-  && !disputed(row) && ['in_motion', 'reported_done'].includes(stoodAt(row));
+  && !disputed(row) && !row.completion_proof?.giving_back && ['in_motion', 'reported_done'].includes(stoodAt(row));
 /**
  * A rental's deposit rides inside the amount an offer row and the dispatch keep (the database wants a deposit within
  * the price): the row's amount is the rent plus the deposit, and the rent alone is this.

@@ -30,6 +30,9 @@ const MIN_AHEAD_MS = 10 * 60 * 1000;
 const MAX_AHEAD_DAYS = 30;
 const PER_DAY = 3;
 const LATE_MS = 3 * 24 * 60 * 60 * 1000;
+// One run claims a row and is done with it in seconds. One still `working` after this long was left by a server that stopped.
+const LEFT_MS = 10 * 60 * 1000;
+const LEFT_AT_RESUME_MS = 2 * 60 * 1000;
 const ABOUT_MAX = 140;
 const BATCH = 200;
 const FIELDS = 'id, user_id, conversation_id, home_id, status, summary, subject, due_at, outcome, created_at';
@@ -102,6 +105,7 @@ async function waitingCount(userId) {
 }
 
 const SUBJECT_NOUN = { post: 'Question', plan: 'Plan', task: 'Task' };
+const ABOUT_NOUN = { post: 'post', plan: 'plan', task: 'task' };
 const NOTE = 'One short sentence shown under the card, or null. Nothing is set until they tap, so never write as if it were already set.';
 const cardResult = (draft, note, closing) => {
   const text = clip(note, 300);
@@ -125,6 +129,8 @@ async function draftFollowUp(args, ctx) {
     title: 'Check back?',
     lines: [line('When', label(due.dueAt, ctx.timeZone)), line('About', about), seen ? line(SUBJECT_NOUN[seen.subject.type], seen.title) : null],
     actions: [],
+    // Past its time there is nothing left to set: the apps show it as expired, "Ask again."
+    expiresAt: due.dueAt,
   });
   draft.actions.push(action('set', 'Set', { method: 'POST', path: '/api/ai/follow-ups', body: { card_id: draft.id } }, { label: 'Set' }));
   // What setting it stores; the route reads it from its own stored copy of this card.
@@ -245,6 +251,8 @@ async function setFromCard(userId, cardId, attempt = 0) {
   }
   const stored = step.payload?.follow_up || {};
   if (!stored.due_at || !clip(stored.about, ABOUT_MAX)) throw unknown;
+  // Also from a card that was made before cards said when they end.
+  if (!(Date.parse(stored.due_at) > Date.now())) throw new FollowUpError(409, 'FOLLOW_UP_PAST', 'That time has passed. Ask again with a new one.');
   if ((await waitingCount(userId)) >= WAITING_LIMIT) {
     throw new FollowUpError(409, 'FOLLOW_UP_LIMIT', `Pantopus can keep ${WAITING_LIMIT} check-backs. Cancel one first.`);
   }
@@ -283,7 +291,8 @@ async function cancel(userId, id) {
     .eq('id', isUuid(id) ? id : '00000000-0000-0000-0000-000000000000').eq('user_id', userId).eq('origin', 'follow_up').eq('status', 'waiting')
     .select(FIELDS);
   if (error) throw new Error(`Follow-up cancel failed: ${error.message}`);
-  const row = (data && data[0]) || await ownFollowUp(userId, id);
+  // Taken care of ends a reminder to order again the same way, also from installed apps.
+  const row = (data && data[0]) || await ownFollowUp(userId, id) || (isUuid(id) && await require('./orderReminders').endById(userId, id));
   if (!row) throw new FollowUpError(404, 'FOLLOW_UP_NOT_FOUND', 'That check-back is not one of yours.');
   return { follow_up: { ...view(row), status: row.status } };
 }
@@ -300,17 +309,23 @@ async function sentToday(userId, zone) {
   return count || 0;
 }
 
-/** The nudge's words and card, written from what the subject shows now. */
+/**
+ * The nudge's words and card, written from what the subject shows now. `unchecked`: it was about a post, plan or task that
+ * isn't there for them any more, so nothing was checked. Throws when something can't be read: never half an answer.
+ */
 async function compose(row, user, zone) {
   const fallback = { body: `You asked me to check back: ${row.summary}.`, card: null, subject: { type: 'person', id: user.id } };
-  const seen = await readSubject(row.subject, user).catch(() => null);
-  if (!seen) return fallback;
+  const seen = await readSubject(row.subject, user);
+  if (!seen) {
+    return row.subject ? { ...fallback, unchecked: 'gone', body: `I couldn't check this. The ${ABOUT_NOUN[row.subject.type] || 'thing'} isn't there any more, or you can't open it now.` } : fallback;
+  }
   const expiresAt = new Date(Date.parse(row.due_at) + LATE_MS);
   const cardFor = async (tool, args) => (await engine().nudgeCard(tool, args, { userId: user.id, expiresAt })).card || null;
   if (seen.post) {
     const blocked = await blockService.blockedUserIds(user.id);
-    const { data: replies } = await supabaseAdmin.from('PostComment').select('user_id')
+    const { data: replies, error } = await supabaseAdmin.from('PostComment').select('user_id')
       .eq('post_id', seen.post.id).eq('is_deleted', false).eq('moderation_state', 'live').gte('created_at', row.created_at).limit(500);
+    if (error) throw new Error(`Replies read failed: ${error.message}`);
     const n = (replies || []).filter((reply) => String(reply.user_id) !== String(user.id) && !blocked.has(String(reply.user_id))).length;
     const since = weekday(row.created_at, zone);
     const own = String(seen.post.user_id) === String(user.id) && seen.post.post_type === 'ask_local';
@@ -341,6 +356,44 @@ async function compose(row, user, zone) {
   };
 }
 
+/** What a check-back says when its own reading failed: that it isn't a result, and what they can do. It isn't tried again. */
+const notChecked = (row, user) => ({
+  unchecked: 'unread', card: null, subject: { type: 'person', id: user.id },
+  body: row.subject ? `The check didn't work, so I don't know how it stands now. I won't try again. Please open the ${ABOUT_NOUN[row.subject.type] || 'thing'} and look yourself.`
+    : "The check didn't work, so I don't know how it stands now. I won't try again. Please look yourself.",
+});
+
+/** A claimed row goes back to waiting, for a later run. */
+async function putBack(row, changes = {}) {
+  const { error } = await supabaseAdmin.from('AgentRequest').update({ status: 'waiting', updated_at: new Date().toISOString(), ...changes })
+    .eq('id', row.id).eq('status', 'working');
+  if (error) throw new Error(`Follow-up put back failed: ${error.message}`);
+}
+
+/**
+ * Rows a stopped server left `working` wait again. One update that names both the status and the time: of two servers only one
+ * finds each row. What was already sent for one isn't sent again (`toldBefore`).
+ */
+async function takeUpLeft(now) {
+  const { data, error } = await supabaseAdmin.from('AgentRequest').update({ status: 'waiting', updated_at: new Date(now).toISOString() })
+    .eq('origin', 'follow_up').eq('status', 'working').lt('updated_at', new Date(now - LEFT_MS).toISOString()).select('id');
+  if (error) throw new Error(`Left follow-ups read failed: ${error.message}`);
+  if (data?.length) logger.warn('follow_ups.taken_up_again', { count: data.length });
+}
+
+const NOT_CHECKED = "Couldn't check";
+
+/**
+ * The notice this check-back already sent, or null: a server can stop between sending and closing. The nudge's own key also
+ * names its subject, which is another one when the second look finds the post gone or can't read it, so this asks for any.
+ */
+async function toldBefore(row) {
+  const { data, error } = await supabaseAdmin.from('Notification').select('id, title').eq('user_id', row.user_id)
+    .like('idempotency_key', `nudge:follow_up:${row.user_id}:%:${row.id}`).limit(1);
+  if (error) throw new Error(`Sent check-back read failed: ${error.message}`);
+  return data?.[0] || null;
+}
+
 async function close(row, status, outcome) {
   const at = new Date().toISOString();
   await supabaseAdmin.from('AgentRequest').update({ status, outcome, closed_at: at, updated_at: at }).eq('id', row.id).eq('status', 'working');
@@ -348,8 +401,11 @@ async function close(row, status, outcome) {
 
 /** Every 5 minutes (jobs/index.js): run the follow-ups that are due. */
 async function runFollowUps({ now = Date.now() } = {}) {
+  // Reminders to order again (orderReminders.js) use no model, and neither they nor the check-backs wait for the other.
+  await require('./orderReminders').run({ now }).catch((err) => logger.error('order_reminder.run_failed', { error: err.message }));
   // While the assistant is off nothing is claimed; follow-ups keep waiting.
   if (isAssistantOff()) return { claimed: 0, sent: 0 };
+  await takeUpLeft(now);
   const { data: due, error } = await pauses.dueRows('user_id', (select) => supabaseAdmin.from('AgentRequest').select(select(FIELDS))
     .eq('origin', 'follow_up').eq('status', 'waiting').lte('due_at', new Date(now).toISOString())
     .order('due_at', { ascending: true }).limit(BATCH));
@@ -371,30 +427,44 @@ async function runFollowUps({ now = Date.now() } = {}) {
     if (!(mine && mine.length)) continue;
     claimed += 1;
     try {
+      const told = await toldBefore(row);
+      if (told) {
+        const unchecked = told.title.startsWith(NOT_CHECKED);
+        await close(row, unchecked ? 'couldnt' : 'done', { notification_id: told.id, ...(unchecked ? { error: 'unread' } : {}) });
+        continue;
+      }
       const user = { id: row.user_id, role: null };
       const zone = await userTimeZone(row.user_id);
       if ((await sentToday(row.user_id, zone)) >= PER_DAY) {
         // The rest move to 9:00 AM their next day.
         const next = DateTime.now().setZone(zoneOr(zone)).plus({ days: 1 }).set({ hour: 9, minute: 0, second: 0, millisecond: 0 });
-        await supabaseAdmin.from('AgentRequest').update({ status: 'waiting', due_at: next.toUTC().toISO(), updated_at: new Date().toISOString() })
-          .eq('id', row.id).eq('status', 'working');
+        await putBack(row, { due_at: next.toUTC().toISO() });
         continue;
       }
-      const message = await compose(row, user, zone);
+      const message = await compose(row, user, zone).catch((err) => {
+        logger.warn('follow_up.unread', { id: row.id, error: err.message });
+        return notChecked(row, user);
+      });
+      // Paused while this was being looked up, or not known: it waits, unsent.
+      if (await pauses.isPaused(row.user_id).catch(() => true)) {
+        await putBack(row);
+        continue;
+      }
       const result = await engine().sendNudge({
         userId: row.user_id,
         kind: 'follow_up',
         requested: true,
         subject: message.subject,
         checkpoint: row.id,
-        title: `Checking back: ${row.summary}`,
+        title: `${message.unchecked ? NOT_CHECKED : 'Checking back'}: ${row.summary}`,
         body: message.body,
         card: message.card,
         expiresAt: new Date(Date.parse(row.due_at) + LATE_MS),
       });
       if (result.sent) sent += 1;
-      await close(row, result.sent || result.reason === 'duplicate' ? 'done' : 'couldnt',
-        result.sent ? { notification_id: result.notificationId } : { error: result.reason });
+      // "Couldn't be checked" on Taken care of too, though they were told.
+      await close(row, !message.unchecked && (result.sent || result.reason === 'duplicate') ? 'done' : 'couldnt',
+        { ...(result.sent ? { notification_id: result.notificationId } : { error: result.reason }), ...(message.unchecked ? { error: message.unchecked } : {}) });
     } catch (err) {
       logger.warn('follow_up.failed', { id: row.id, error: err.message });
       await close(row, 'couldnt', { error: 'error' }).catch(() => {});
@@ -404,11 +474,15 @@ async function runFollowUps({ now = Date.now() } = {}) {
   return { claimed, sent };
 }
 
-/** Resuming after a pause: a check-back that came due meanwhile is closed unsent ("Not checked. You had paused."). */
+/**
+ * Resuming after a pause: a check-back that came due meanwhile is closed unsent ("Not checked. You had paused."), also one that
+ * a stopped server left `working`, which would be taken up again later.
+ */
 async function closeMissed(userId, now = new Date()) {
   const at = now.toISOString();
   const { error } = await supabaseAdmin.from('AgentRequest').update({ status: 'couldnt', outcome: { error: 'paused' }, closed_at: at, updated_at: at })
-    .eq('user_id', userId).eq('origin', 'follow_up').eq('status', 'waiting').lte('due_at', at);
+    .eq('user_id', userId).eq('origin', 'follow_up').lte('due_at', at)
+    .or(`status.eq.waiting,and(status.eq.working,updated_at.lt.${new Date(now.getTime() - LEFT_AT_RESUME_MS).toISOString()})`);
   if (error) throw new Error(`Missed check-backs close failed: ${error.message}`);
 }
 

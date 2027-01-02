@@ -36,6 +36,9 @@ public struct WalletBalanceResponse: Decodable, Sendable, Hashable {
         /// Still owed for a payment refunded or disputed after it reached the
         /// wallet; the next earnings pay it, and withdrawals wait until then.
         public var owedCents: Int?
+        /// Mail rewards that stay in the wallet until there is a tax ID on the
+        /// payout account. Not in `balance`; everything else can be withdrawn.
+        public var waitingForTaxIdCents: Int?
 
         private enum CodingKeys: String, CodingKey {
             case id
@@ -45,6 +48,7 @@ public struct WalletBalanceResponse: Decodable, Sendable, Hashable {
             case lifetimeWithdrawals = "lifetime_withdrawals"
             case lifetimeReceived = "lifetime_received"
             case owedCents = "owed_cents"
+            case waitingForTaxIdCents = "waiting_for_tax_id_cents"
         }
     }
 }
@@ -77,7 +81,7 @@ public struct WalletWithdrawalRecoveryDTO: Decodable, Sendable, Hashable {
 
 /// A single `WalletTransaction` row. Only the fields the Recent-activity feed
 /// renders are modelled; the decoder ignores the rest (`wallet_id`,
-/// `payment_id`, `gig_id`, `metadata`, …).
+/// `gig_id`, `metadata`, …).
 public struct WalletTransactionDTO: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     /// One of `deposit | withdrawal | gig_income | gig_payment | tip_income |
@@ -100,6 +104,9 @@ public struct WalletTransactionDTO: Decodable, Sendable, Hashable, Identifiable 
     public var stripeTransferId: String?
     public let counterpartyId: String?
     public let createdAt: String?
+    public var paymentId: String?
+    /// What was sold (`task | tip | invoice | catalog_order | …`, `unknown`); nil where nothing was, and from a server older than it.
+    public var origin: String?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -112,6 +119,32 @@ public struct WalletTransactionDTO: Decodable, Sendable, Hashable, Identifiable 
         case stripeTransferId = "stripe_transfer_id"
         case counterpartyId = "counterparty_id"
         case createdAt = "created_at"
+        case paymentId = "payment_id"
+        case origin
+    }
+
+    /// What an income is called, in the web wallet's words (`walletTxLabel`, packages/ui-utils/src/wallet-constants.ts).
+    /// Nil for anything else, and for an income from a server that doesn't say what was sold.
+    public var incomeLabel: String? {
+        if type == "earn_ad_income" { return "Local mail reward" }
+        guard type == "gig_income", let origin, !origin.isEmpty else { return nil }
+        return switch origin {
+        case "task": "Task Income"
+        case "tip": "Tip Received"
+        case "invoice", "pay_link", "invoice_tip": "Invoice Income"
+        case "booking", "booking_deposit", "booking_tip": "Booking Income"
+        case "package": "Package Income"
+        case "plan_spot", "plan_bill", "plan_tip": "Plan Income"
+        case "catalog_order", "catalog_item": "Shop Order Income"
+        case "gift_card": "Gift Card Income"
+        case "marketplace_order": "Marketplace Sale"
+        case "dispatch": "Request Income"
+        case "cancellation_fee": "Cancellation Fee"
+        case "donation": "Donation"
+        case "gift": "Gift"
+        // With no payment left to tell by, it keeps the name it always had.
+        default: paymentId == nil ? "Task Income" : "Income"
+        }
     }
 }
 

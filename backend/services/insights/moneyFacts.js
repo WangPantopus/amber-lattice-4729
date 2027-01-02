@@ -17,7 +17,8 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { readAllRows, readByIds } = require('../businessMoney/shared');
-const { capturedFeeCents, feeWorkerShare } = require('../../stripe/gigPaymentProof');
+const { capturedFeeCents } = require('../../stripe/gigPaymentProof');
+const { payeeKeeps } = require('../walletSettlementService');
 const returnedRefunds = require('../returnedRefunds');
 
 const TAKEN = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'succeeded', 'refund_pending', 'refunded_partial',
@@ -25,7 +26,7 @@ const TAKEN = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'trans
 /** Taken, and not in the person's wallet yet. */
 const CLEARING = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'disputed']);
 const PAYMENT_COLUMNS = 'id, payer_id, payee_id, gig_id, amount_total, amount_to_payee, refunded_amount, payment_status, payment_type, sold_type, '
-  + 'captured_at, payment_succeeded_at, created_at, cooling_off_ends_at, payout_after, dispute_status, metadata';
+  + 'tip_cents, fee_pct, amount_processing_fee, transfer_completed_at, captured_at, payment_succeeded_at, created_at, cooling_off_ends_at, payout_after, dispute_status, metadata';
 const REWARD_EARNED = ['pending', 'verified', 'under_review', 'available', 'paid'];
 const TIPS = new Set(['tip', 'plan_tip', 'invoice_tip', 'booking_tip']);
 const OPEN_DISPUTE = (p) => p.payment_status === 'disputed';
@@ -68,18 +69,8 @@ function kindOf(p) {
   return 'other';
 }
 
-/** The person's share of a payment made to them, after the fee and after refunds. */
-function shareOf(p) {
-  const total = Number(p.amount_total) || 0;
-  const theirs = Number(p.amount_to_payee) || 0;
-  const refunded = Number(p.refunded_amount) || 0;
-  if (['refunded_full', 'refunded'].includes(p.payment_status)) return 0;
-  const fee = capturedFeeCents(p);
-  // A share worked out again after a refund already leaves the refund out (businessMoney/refunds).
-  const repriced = refunded > 0 && String(p.metadata?.repriced_refunded_amount ?? '') === String(refunded);
-  const base = fee !== null && total > 0 ? feeWorkerShare(p, fee) : theirs;
-  return Math.max(0, base - (refunded > 0 && total > 0 && !repriced ? Math.floor((refunded * theirs) / total) : 0));
-}
+/** The person's share of a payment made to them, after the fee and after refunds: what their wallet keeps. */
+const shareOf = (p) => Math.max(0, payeeKeeps(p));
 
 const add = (map, key, amount) => { if (amount > 0) map[key] = (map[key] || 0) + amount; };
 
@@ -142,7 +133,7 @@ async function spentOf(userId, span) {
   const [payments, atCounter, inPerson, stamps] = await Promise.all([
     paymentsOf('payer_id', userId, span),
     // Paid at the counter: no card payment here, and the day is when it was handed over.
-    readAllRows((a, b) => within(supabaseAdmin.from('BusinessOrder').select('id, total_cents', { count: 'exact' })
+    readAllRows((a, b) => within(supabaseAdmin.from('BusinessOrder').select('id, payment_mode, total_cents, counter_paid_at, completed_at', { count: 'exact' })
       .eq('customer_user_id', userId).eq('payment_mode', 'pay_at_pickup').eq('status', 'completed'), 'completed_at', span).order('id').range(a, b)),
     settledInPerson('buyer_id', userId, span),
     readAllRows((a, b) => within(supabaseAdmin.from('MailStampPurchase').select('id, credits', { count: 'exact' })
@@ -157,7 +148,10 @@ async function spentOf(userId, span) {
     refundedCents += back;
     add(kinds, kindOf(p), amount - back);
   }
-  const counterCents = sum(atCounter, (o) => Number(o.total_cents) || 0);
+  // One paid by card at the counter or by its link is among the payments already.
+  const named = require('../businessMoney/orderPayment');
+  const own = await named.paymentsOf(atCounter);
+  const counterCents = sum(atCounter.filter((o) => !named.moneyOf(own.get(o.id), o.counter_paid_at || o.completed_at)), (o) => Number(o.total_cents) || 0);
   add(kinds, 'order', counterCents);
   add(kinds, 'listing', inPerson);
   add(kinds, 'stamps', sum(stamps, (s) => BOOKS.find((b) => b.credits === s.credits)?.price_cents || 0));

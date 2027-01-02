@@ -270,7 +270,18 @@ internal fun OrderRow(
         }
         itemsLine(order.items).takeIf { it.isNotEmpty() }?.let { Text(it, color = palette.textStrong, fontSize = 13.5.sp) }
         order.scheduledPickupText?.let {
-            Text("Pickup $it", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+            val way =
+                when {
+                    order.shipping != null -> "Shipping"
+                    order.delivery != null -> "Delivery"
+                    else -> "Pickup"
+                }
+            Text(
+                "$way $it",
+                color = palette.text,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
         CommercePill(order.statusLine, order.statusTone)
         onAgain?.let {

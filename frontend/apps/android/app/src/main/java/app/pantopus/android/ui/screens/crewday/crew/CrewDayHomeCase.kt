@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,6 +26,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayHistory
 import app.pantopus.android.ui.screens.crewday.CrewDayMoneyField
+import app.pantopus.android.ui.screens.crewday.CrewDayPhotoOut
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoPicker
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
@@ -34,6 +36,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySettleOffer
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.LOWER_PRICE
+import app.pantopus.android.ui.screens.crewday.LocalCrewDayPhotoOut
 import app.pantopus.android.ui.screens.crewday.crewCents
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.smallBold
@@ -63,6 +66,7 @@ private fun CrewDayHomeDto.caseTitle(): String =
 @Composable
 internal fun HomeCase(
     home: CrewDayHomeDto,
+    returning: CrewDayPhotoOut?,
     onStep: (String) -> Unit,
 ) {
     val report = home.problem ?: return
@@ -78,7 +82,9 @@ internal fun HomeCase(
         }
     }
     report.offer?.let { LastOffer(it, report.originalTotalCents) }
-    report.comingBack?.let { CrewDayComingBack(it) }
+    report.comingBack?.let { visit ->
+        CompositionLocalProvider(LocalCrewDayPhotoOut provides returning) { CrewDayComingBack(visit) }
+    }
     if (can.finishDone) CrewDayButton("Report the return visit done", { onStep(DONE) }, Modifier.testTag("crewDay.case.done"))
     if (can.propose) {
         CrewDayCard(

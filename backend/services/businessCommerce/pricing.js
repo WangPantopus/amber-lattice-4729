@@ -24,6 +24,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('../businessMoney/shared');
 const batches = require('./batch');
 const stockCheck = require('./stockCheck');
+const stockSplit = require('./stockSplit');
 
 const MAX_LINES = 40;
 const MAX_QUANTITY = 99;
@@ -36,7 +37,7 @@ const DISCOVERED = new Set(['business_map', 'search', 'global_search', 'business
 // 'assistant': Pantopus's own suggestion (services/ideas/orders.js). It counts as the business's own customer, the lower fee,
 // until the founder decides (docs/product/autopilot-v2/14-ordering-contract.md, question 1); so it isn't in DISCOVERED.
 const WAYS_IN = new Set([...DISCOVERED, 'business_page', 'reorder', 'assistant']);
-const ITEM_COLUMNS = 'id, business_user_id, category_id, name, kind, status, price_cents, is_orderable, fulfillment_modes, modifiers, '
+const ITEM_COLUMNS = 'id, business_user_id, category_id, name, kind, status, price_cents, is_orderable, fulfillment_modes, big_item_cents, modifiers, '
   + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids, external_provider, last_synced_at, updated_at, details';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -71,6 +72,9 @@ function bagFrom(items) {
   });
 }
 
+const soldOutOption = (item, optionId, name, optionIds) => invalid('items', `${String(name || 'That option')} is sold out. Choose the options for ${item.name} again.`,
+  { details: { choose_again: { catalog_item_id: item.id, modifier_option_ids: optionIds }, option_sold_out: String(name || ''), sold_out_option_id: optionId } });
+
 /**
  * The options chosen for one item: each id is an option's id (or "group:option" where two groups share an id), every
  * required group has one, no group has more than its max, none is sold out (`soldOutToo`: it may be, for somebody who waits for it).
@@ -95,8 +99,7 @@ function chosenOptions(item, optionIds, { soldOutToo = false } = {}) {
     const list = picked.get(String(group.id));
     if (full(group) || list.some((o) => String(o.id) === optionId)) throw bad();
     if (option.sold_out === true && !soldOutToo) {
-      throw invalid('items', `${String(option.name || 'That option')} is sold out. Choose the options for ${item.name} again.`,
-        { details: { ...line.details, option_sold_out: String(option.name || ''), sold_out_option_id: optionId } });
+      throw soldOutOption(item, optionId, option.name, optionIds);
     }
     list.push(option);
   }
@@ -114,6 +117,18 @@ function chosenOptions(item, optionIds, { soldOutToo = false } = {}) {
   }
   if (cents < 0) throw bad();
   return { selected, cents };
+}
+
+/**
+ * The database refused these because somebody was faster (`items`, as place_business_order names them). Where all that is wrong is one size, and none of it
+ * is left, this refuses as chosenOptions does for a size that was gone before. Anything else is the caller's to say.
+ */
+function refuseGoneSize(items, bag, lines) {
+  const [gone] = items;
+  if (items.length !== 1 || !gone.option_id || gone.options?.length !== 1 || gone.available > 0) return;
+  const at = lines.findIndex((line) => line.catalog_item_id === gone.catalog_item_id && line.selected_modifiers.some((one) => one.option_id === gone.option_id));
+  if (at < 0) return;
+  throw soldOutOption({ id: gone.catalog_item_id, name: lines[at].name }, gone.option_id, gone.option_name, bag[at]?.modifier_option_ids || []);
 }
 
 /** A tip the buyer may add to a card order: 0 up to max($20, the sale). */
@@ -145,9 +160,7 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
   const refused = (reason, error) => ({ applied: false, reason, error, deliveryId });
   if (!viewer?.id) return refused('sign_in_required', 'Sign in to use a coupon.');
   if (paymentMode !== 'prepaid') return refused('prepaid_only', 'Coupons come off card orders. To use it at pickup, show it at the counter.');
-  // A coupon is kept for an order for an hour at most, and an order for a later time may wait for its answer overnight. Until it
-  // can be kept that long, it isn't taken: never a total that the charge could not keep to. Nothing is held or used up.
-  if (body.scheduled_for_at) return refused('not_for_later', "Your coupon can't be used for a later pickup time yet, so it isn't in this total. It stays saved.");
+  // It stays with its order until the shop has answered, however long that may take (20261229401190): also a parcel's two days, or a pickup next week.
   const coupons = require('../coupons/offerRedemptions');
   try {
     let id = redemptionId;
@@ -163,6 +176,10 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
     return { applied: true, redemption: applied.redemption, discountCents: applied.discountCents, label: applied.label,
       campaignId: applied.campaignId, deliveryId: applied.deliveryId || deliveryId };
   } catch (err) {
+    // What brings it is still to be paid, and some coupons can't be used in the store: those words are for a pickup.
+    if (err?.code === 'COUPON_COVERS_SALE' && ['local_delivery', 'shipping'].includes(body.fulfillment_mode)) {
+      return refused(COUPON_REASONS[err.code] || 'not_applicable', "This coupon covers everything in your bag, so it can't be used for delivery or shipping. It stays saved.");
+    }
     if (err?.statusCode && err.statusCode < 500) return refused(COUPON_REASONS[err.code] || 'not_applicable', err.message);
     return refused('unavailable', "We couldn't check your coupon. Please try again.");
   }
@@ -179,8 +196,10 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
  *   `network`: where the request came from, for counting wrong gift-card codes of someone signed out.
  *   `locationId`: where the order is picked up, when the business has a location.
  *   `cardOrders`: false while the business takes no card orders, so no gift card either (settings.takesCardOrders).
+ *   `bring`: for a bag the shop brings (orderDelivery.pricer), asked once the sale and the tip are known; null for pickup. Its fee and its
+ *   sales tax take the place of the shop's rate, and what it answered is `bring` in the answer.
  */
-async function price({ businessUserId, settings, body, viewer, paymentMode, paymentIntentId = null, network = null, locationId = null, cardOrders = true }) {
+async function price({ businessUserId, settings, body, viewer, paymentMode, paymentIntentId = null, network = null, locationId = null, cardOrders = true, bring = null }) {
   const bag = bagFrom(body.items);
   // One moment for all that is asked of a batch: over, it is never taken for an item without one.
   const nowMs = Date.now();
@@ -203,7 +222,7 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
     if (!item || item.status !== 'active' || item.is_orderable !== true || !Number.isSafeInteger(item.price_cents) || item.price_cents < 0) {
       throw invalid('items', item ? `${item.name} can't be ordered here right now.` : 'Something in your bag is no longer available.');
     }
-    if (Array.isArray(item.fulfillment_modes) && item.fulfillment_modes.length && !item.fulfillment_modes.includes('pickup')) {
+    if (!bring && Array.isArray(item.fulfillment_modes) && item.fulfillment_modes.length && !item.fulfillment_modes.includes('pickup')) {
       throw invalid('items', `${item.name} can't be ordered for pickup.`);
     }
     // An item the business sells at only some of its locations is picked up at one of those.
@@ -211,7 +230,8 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
     if (locationId && places.length && !places.includes(locationId)) {
       throw invalid('items', `${item.name} isn't sold at this pickup location.`);
     }
-    const { selected, cents } = chosenOptions(item, line.modifier_option_ids);
+    // A size of which none is left here is sold out, as one that the shop marked.
+    const { selected, cents } = chosenOptions({ ...item, modifiers: stockSplit.optionsNow(item, locationId) }, line.modifier_option_ids);
     const tracked = item.track_inventory === true && Number.isSafeInteger(item.stock_quantity);
     const closed = batches.overWords(item, nowMs);
     if (batches.stateOf(item, nowMs) === 'open' && locationId && batches.batchOf(item).place_id !== locationId) throw invalid('items', `${item.name} isn't sold at this pickup location.`);
@@ -225,11 +245,24 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
       catalog_item_id: item.id, name: item.name, kind: item.kind, unit_price_cents: item.price_cents, modifiers_cents: cents,
       selected_modifiers: selected, quantity: line.quantity, item_note: line.item_note,
       line_total_cents: (item.price_cents + cents) * line.quantity, in_stock: inStock,
+      // Brought only where the shop said so for this very thing; a batch is picked up in its own window.
+      delivers: (item.fulfillment_modes || []).includes('local_delivery') && !batches.batchOf(item),
+      // Shipped only where the shop said so, never what is made to order, and a big item with its own charge.
+      ships: (item.fulfillment_modes || []).includes('shipping') && !batches.batchOf(item), big_item_cents: item.big_item_cents ?? null,
+      picks: !item.fulfillment_modes?.length || item.fulfillment_modes.includes('pickup'),
     });
+  }
+  // Counted by size: said of the size that is short, not of the whole item.
+  for (const short of stockSplit.shortLines(lines, itemOf, locationId)) {
+    const at = outOfStock.findIndex((one) => one.catalog_item_id === short.catalog_item_id);
+    if (at < 0) outOfStock.push(short);
+    else if (itemOf.get(short.catalog_item_id).in_stock !== false) outOfStock[at] = short;
   }
   const subtotal = lines.reduce((sum, line) => sum + line.line_total_cents, 0);
   if (subtotal <= 0) throw invalid('items', "This bag has nothing to pay for, so it can't be ordered here.");
 
+  const window = batches.sharedWindow([...new Set(bag.map((line) => itemOf.get(line.catalog_item_id)))], nowMs, settings.slot_interval_minutes);
+  const prepMinutes = prep || settings.default_prep_minutes;
   const coupon = await couponFor({
     body, businessUserId, viewer, paymentMode, subtotalCents: subtotal, paymentIntentId,
     lineItems: lines.map((line) => ({ amount_cents: line.unit_price_cents + line.modifiers_cents, quantity: line.quantity })),
@@ -238,12 +271,13 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
   const reward = await loyalty().forCheckout({ businessUserId, body, viewer, paymentMode, subtotalCents: subtotal });
   const discount = coupon?.applied ? coupon.discountCents : reward?.applied ? reward.discountCents : 0;
   const sale = subtotal - discount;
-  const tax = Math.round((sale * settings.tax_rate_bps) / 10000);
   // A tip is the card's; at pickup it is given at the counter.
   const tip = paymentMode === 'prepaid' ? checkedTip(body.tip_cents, sale) : 0;
-  const total = sale + tax + tip;
+  const brought = bring ? await bring({ lines, subtotalCents: subtotal, discountCents: discount, saleCents: sale, tipCents: tip }) : null;
+  const tax = brought ? brought.taxCents : Math.round((sale * settings.tax_rate_bps) / 10000);
+  const total = sale + tax + tip + (brought ? brought.feeCents + brought.chargesCents : 0);
   // A gift card pays after everything else is worked out, and changes none of it.
-  const giftCard = await tender().tenderFor({ businessUserId, body, viewer, paymentMode, totalCents: total, network, keepCard: Boolean(coupon?.applied), cardOrders });
+  const giftCard = await tender().tenderFor({ businessUserId, body, viewer, paymentMode, totalCents: total, cardTaxCents: tender().cardTaxOf(brought?.taxTerms, tax), network, keepCard: Boolean(coupon?.applied), cardOrders });
   const due = total - (giftCard?.applied ? giftCard.appliedCents : 0);
   // Nothing due (a gift card, or a reward, covers it all) asks nothing of a card; anything else must be chargeable.
   if (paymentMode === 'prepaid' && due !== 0 && due < MIN_CARD_CENTS) throw invalid('items', `A card order needs to be at least ${shared.money(MIN_CARD_CENTS)}.`);
@@ -251,11 +285,11 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
   const wayIn = body.way_in === 'elsewhere' && require('./saleOrigin').shownElsewhere(body.origin_mark, { businessId: businessUserId, userId: viewer?.id || null, locationId })
     ? 'search' : wayInOf(body.way_in);
   return {
-    lines, outOfStock, coupon, wayIn, window: batches.sharedWindow([...new Set(bag.map((line) => itemOf.get(line.catalog_item_id)))], nowMs, settings.slot_interval_minutes),
-    loyalty: reward, giftCard, dueCents: due,
+    lines, outOfStock, coupon, wayIn, window,
+    loyalty: reward, giftCard, dueCents: due, ...(brought ? { bring: brought } : {}),
     discovered: DISCOVERED.has(wayIn),
     subtotalCents: subtotal, discountCents: discount, saleCents: sale, taxCents: tax, tipCents: tip, totalCents: total,
-    prepMinutes: prep || settings.default_prep_minutes,
+    prepMinutes,
     stockCheck: stockCheck.forBag(ids.map((id) => itemOf.get(id)), nowMs),
   };
 }
@@ -267,4 +301,4 @@ function feeBasis({ businessUserId, viewer, priced }) {
   return shared.feeBasisFor({ businessUserId, customerUserId: viewer?.id || null, discovered });
 }
 
-module.exports = { price, feeBasis, bagFrom, chosenOptions, checkedTip, wayInOf, DISCOVERED, MIN_CARD_CENTS, MAX_LINES };
+module.exports = { price, couponFor, feeBasis, refuseGoneSize, bagFrom, chosenOptions, checkedTip, wayInOf, DISCOVERED, MIN_CARD_CENTS, MAX_LINES };

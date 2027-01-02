@@ -103,6 +103,15 @@ extension LetPantopusModel {
         }
     }
 
+    /// What comes after "Handle everything", where the server has it: whether I may also book, on a page of its own.
+    var asksToBook: Bool {
+        negotiation.level == .handle && thenLine != nil
+    }
+
+    var thenLine: String? {
+        levels.first { $0.id == .handle }?.then
+    }
+
     /// The ways to be helped, and what such work usually costs.
     private func choices(in seen: Seen) {
         typical = seen.typical?.line

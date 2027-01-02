@@ -14,13 +14,16 @@ extension StorefrontCheckoutModel {
         guard let preview else { return nil }
         let card = preview.amountDueCents ?? preview.totalCents
         let gift = preview.giftCard?.applied == true ? preview.giftCard?.appliedText : nil
-        let pickup = bag?.pickup
+        let pickup = isBringing ? nil : bag?.pickup
+        // Which home it is, only by its number: this is kept with the bag.
+        let sent = isShipping ? "shipping" : "delivery"
+        let brought = isBringing ? "\(sent) \(delivery.version) \(deliveryTime?.startAt ?? "")" : nil
         let parts: [String] = [
             "\(card)",
             "\(preview.totalCents)",
             gift ?? "",
             pickupPlaceId ?? "",
-            pickup?.startAt ?? "",
+            brought ?? pickup?.startAt ?? "",
             pickup?.endAt ?? ""
         ]
         return parts.joined(separator: "|")
@@ -29,7 +32,7 @@ extension StorefrontCheckoutModel {
     /// The coupon they counted on doesn't come off: the total without it needs a yes first, for just what is on screen.
     var asksForNewTotal: Bool {
         guard mode == .prepaid, !isPricing, let bag, let preview, bag.countsOnCoupon,
-              preview.coupon?.applied != true else { return false }
+              preview.coupon?.applied != true, preview.fulfillment?.taxKnown != false else { return false }
         return bag.agreedTo != asked
     }
 
@@ -99,6 +102,7 @@ extension StorefrontCheckoutModel {
         isScheduling = false
         timeLost = nil
         choseNow = false
+        delivery.startOver()
         // The form is drawn again, and opens as it did the first time.
         placed = nil
     }
@@ -206,9 +210,14 @@ extension StorefrontCheckoutModel {
     /// `wasOpen`: an order from before this try may have gone through.
     private func notPlaced(_ failure: StorefrontFailure, sentAs requestId: String, wasOpen: Bool) async {
         // Without a plain no it may have gone through, a fault at the server included: it stays on file (`unknownOrder`).
-        guard failure.isPlainNo, let refusal = failure.refusal else { return }
+        guard failure.isPlainNo, let refusal = failure.refusal else {
+            // The server says itself what it couldn't do, and what else there is.
+            if failure.refusal?.code != nil { notice = failure.refusal?.message }
+            return
+        }
         if failure.code == .requestReused { return await reused(refusal.details?.orderId, sentAs: requestId) }
         await wasRefused(requestId, firstTry: !wasOpen)
+        if isRefusedDelivery(refusal) { return }
         let read = StorefrontProblem.reading(
             code: refusal.code,
             message: refusal.message,
@@ -217,6 +226,10 @@ extension StorefrontCheckoutModel {
             pickupTaken: preview?.modes.payAtPickup == true && mode == .prepaid,
             scheduleTaken: takesSchedule && bag?.pickup == nil
         )
+        await putRight(failure, read)
+    }
+
+    private func putRight(_ failure: StorefrontFailure, _ read: StorefrontProblem) async {
         switch failure.code {
         case .priceChanged:
             await price(saying: read.text)
@@ -246,6 +259,7 @@ extension StorefrontCheckoutModel {
             notice = failure.message(or: "Couldn't place your order. Please try again.")
         default:
             problem = read
+            takeCar()
             askForProof()
         }
     }

@@ -37,8 +37,8 @@ enum BusinessOrdersBoardLayout {
     /// The statuses of each column, in the order an order moves through them.
     static func groups(_ statuses: [BusinessOrdersTab], columns: Int) -> [[BusinessOrdersTab]] {
         var groups = statuses.map { [$0] }
-        for later in [BusinessOrdersTab.scheduled, .ready] where groups.count > columns {
-            guard let index = groups.firstIndex(of: [later]), index > 0 else { continue }
+        for later in [BusinessOrdersTab.onTheWay, .scheduled, .ready] where groups.count > columns {
+            guard let index = groups.firstIndex(where: { $0.first == later }), index > 0 else { continue }
             let moved = groups.remove(at: index)
             groups[index - 1] += moved
         }
@@ -246,7 +246,7 @@ struct BusinessOrdersLoading: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Scheduled too, as the server answers today; without it there is a column less.
-    private static let statuses: [BusinessOrdersTab] = BusinessOrdersTab.allCases.filter { !$0.isApart }
+    private static let statuses: [BusinessOrdersTab] = BusinessOrdersTab.allCases.filter { !$0.isApart && $0 != .onTheWay }
 
     var body: some View {
         let allowsBoard = WideLayout.isBigScreen && !typeSize.isAccessibilitySize
@@ -300,6 +300,12 @@ extension BusinessOrdersTab {
             EmptyBlock(icon: .timer, title: "Nothing in progress", message: "Orders you accept move here until they're ready.")
         case .ready:
             EmptyBlock(icon: .checkCircle, title: "Nothing to hand over", message: "Orders you mark ready wait here for their customer.")
+        case .onTheWay:
+            EmptyBlock(
+                icon: .truck,
+                title: "Nothing is on its way",
+                message: "Orders you deliver or ship show here from when they leave until they arrive."
+            )
         case .completed:
             EmptyBlock(icon: .history, title: "No finished orders yet", message: "Picked up, declined and cancelled orders are kept here.")
         case .refundAsks:
@@ -316,6 +322,7 @@ extension BusinessOrdersView {
         case .scheduled: "Scheduled"
         case .inProgress: "In progress"
         case .ready: "Ready"
+        case .onTheWay: "On its way"
         case .completed: "Completed"
         case .refundAsks: "Refunds asked for"
         }

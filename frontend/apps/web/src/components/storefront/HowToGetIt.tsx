@@ -1,24 +1,30 @@
 'use client';
 
-import { Clock, Store } from 'lucide-react';
+import { Clock, Package, Store, Truck } from 'lucide-react';
 import type { PublicCatalogItem } from '@pantopus/api';
 import type { ShopItem } from '@pantopus/api/endpoints/storefrontOrders';
 import { streetLine } from '@/components/business/shared/streetLine';
 import { soldAt } from './bag';
-import { batchOf } from './batch';
+import { batchOf, whyNot } from './batch';
 import { usePickupSlots } from './PickupTime';
 import { commerceAt, noticeText, otherZone, pausedNow, pausedText } from './storeWords';
 import type { StorefrontValue } from './Storefront';
+import { useStillAhead } from './useStillAhead';
 
 /**
  * "How you can get it", in an item's sheet: where and when it can be picked up, how far ahead it has to be ordered, and until
- * when an order can be called off. All of it as the shop set it; what the shop doesn't say isn't here.
+ * when an order can be called off; and what it costs brought or shipped, while the shop does that. All of it as the shop set it; what the shop doesn't say isn't here.
  */
 export default function HowToGetIt({ item, store, pickupFromSearch }: { item: PublicCatalogItem; pickupFromSearch?: boolean; store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place'> }) {
   // Where the bag is, unless this isn't sold there.
   const place = store.place && soldAt(item, store.place.id) ? store.place : store.places.find((one) => soldAt(item, one.id)) ?? null;
   const commerce = commerceAt(store.commerce, place);
   const paused = pausedNow(commerce);
+  // Only there while the shop really brings it: nothing of it while it takes no orders, or while this can't be had.
+  const delivery = paused || whyNot(item) ? undefined : (item as ShopItem).delivery;
+  const shipping = paused || whyNot(item) ? undefined : (item as ShopItem).shipping;
+  // A first time goes the moment it can't be ordered for any more, also while this is open.
+  const inTime = useStillAhead(delivery?.next.order_by);
   // A batch is picked up in its own window, which stands above this.
   const batch = batchOf(item);
   const later = commerce.scheduled_pickup_enabled === true && !paused && !batch;
@@ -40,11 +46,19 @@ export default function HowToGetIt({ item, store, pickupFromSearch }: { item: Pu
   // A shop that accepts right away still looks first where the count is old or undated (backend stockCheck.js).
   const cancel = commerce.accepts_at_once && !(item as ShopItem).looks_first ? `${store.businessName} accepts card orders right away, so you can’t cancel after you pay.`
     : `Cancel free until ${store.businessName} accepts.`;
-  const ahead = later && commerce.min_schedule_lead_minutes ? `To choose a time, order at least ${noticeText(commerce.min_schedule_lead_minutes)} before it` : null;
+  // A delivery has a notice of its own.
+  const ahead = later && commerce.min_schedule_lead_minutes ? `To choose a ${delivery ? 'pickup ' : ''}time, order at least ${noticeText(commerce.min_schedule_lead_minutes)} before it` : null;
+
+  const comes = delivery && inTime ? delivery.next : null;
+  const comesZone = comes && otherZone(comes.timezone, comes.scheduled_for_at);
+  const brought = delivery && [
+    comes && `${comes.text}${comesZone ? ` (${comesZone})` : ''}`,
+    delivery.free_from_text && `Free from ${delivery.free_from_text}`, delivery.min_order_text && `${delivery.min_order_text} smallest order`,
+  ].filter(Boolean).join(' · ');
 
   const row = (Icon: typeof Clock, title: string, lines: string[]) => (
     <li className="flex gap-3 py-3">
-      <Icon className="mt-0.5 h-5 w-5 shrink-0 text-violet-700" aria-hidden />
+      <Icon className="mt-0.5 h-5 w-5 shrink-0 text-violet-700 dark:text-violet-300" aria-hidden />
       <div className="min-w-0">
         <p className="text-sm font-semibold text-app-text">{title}</p>
         {lines.filter(Boolean).map((line) => <p key={line} className="text-xs leading-5 text-app-text-secondary">{line}</p>)}
@@ -56,6 +70,8 @@ export default function HowToGetIt({ item, store, pickupFromSearch }: { item: Pu
       <h4 id={`get-${item.id}`} className="mb-2 text-sm font-semibold text-app-text">How you can get it</h4>
       <ul className="divide-y divide-app-border-subtle rounded-xl border border-app-border px-3">
         {row(Store, 'Pickup, free', [when, street])}
+        {delivery && row(Truck, `Delivery, ${delivery.is_free ? 'free' : delivery.fee_text}`, [brought || ''])}
+        {shipping && row(Package, `Shipping, ${shipping.is_free ? 'free' : shipping.fee_text}`, [shipping.text])}
         {row(Clock, ahead ?? 'Changed your mind?', [cancel])}
       </ul>
     </section>

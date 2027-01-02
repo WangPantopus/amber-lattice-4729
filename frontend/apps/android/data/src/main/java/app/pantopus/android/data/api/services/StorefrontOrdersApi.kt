@@ -2,15 +2,20 @@ package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.businessdiscovery.ItemElsewhereResponse
 import app.pantopus.android.data.api.models.orders.AcceptOrderRequest
+import app.pantopus.android.data.api.models.orders.BroughtItemsRequest
+import app.pantopus.android.data.api.models.orders.BroughtItemsResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrdersResponse
 import app.pantopus.android.data.api.models.orders.BuyerOrderResponse
+import app.pantopus.android.data.api.models.orders.CarSideWordRequest
 import app.pantopus.android.data.api.models.orders.CommerceSettingsResponse
 import app.pantopus.android.data.api.models.orders.CounterPaymentRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderResponse
 import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
 import app.pantopus.android.data.api.models.orders.DeclineRefundAskRequest
+import app.pantopus.android.data.api.models.orders.DeliveryExampleResponse
+import app.pantopus.android.data.api.models.orders.DeliverySettingsResponse
 import app.pantopus.android.data.api.models.orders.HandOverRequest
 import app.pantopus.android.data.api.models.orders.ItemBatchRequest
 import app.pantopus.android.data.api.models.orders.ItemBatchResponse
@@ -22,11 +27,17 @@ import app.pantopus.android.data.api.models.orders.MyOrdersResponse
 import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
+import app.pantopus.android.data.api.models.orders.OrderReminderAnswerDto
+import app.pantopus.android.data.api.models.orders.OrderReminderListDto
+import app.pantopus.android.data.api.models.orders.OrderReminderRequest
+import app.pantopus.android.data.api.models.orders.OrderReminderSkipRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
 import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.models.orders.SavedCouponsResponse
+import app.pantopus.android.data.api.models.orders.ShippedItemsResponse
+import app.pantopus.android.data.api.models.orders.ShippingSettingsResponse
 import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -83,6 +94,19 @@ interface StorefrontOrdersApi {
         @Path("orderId") orderId: String,
     ): BuyerOrderResponse
 
+    /** At the car, once the order is ready, with what the shop should look for. */
+    @POST("api/orders/{orderId}/here")
+    suspend fun sayHere(
+        @Path("orderId") orderId: String,
+        @Body body: CarSideWordRequest,
+    ): BuyerOrderResponse
+
+    /** Tapped too early. */
+    @POST("api/orders/{orderId}/not-here")
+    suspend fun takeBackHere(
+        @Path("orderId") orderId: String,
+    ): BuyerOrderResponse
+
     @GET("api/orders/mine")
     suspend fun mine(
         @Query("status") status: String,
@@ -114,6 +138,45 @@ interface StorefrontOrdersApi {
         @Query("business_id") businessId: String,
         @Query("usable") usable: Int = 1,
     ): SavedCouponsResponse
+
+    // ---- "Remind me to order this again" (docs/product/order-again-reminder/api.md) ----
+
+    @GET("api/orders/{orderId}/reorder-reminder")
+    suspend fun reorderReminder(
+        @Path("orderId") orderId: String,
+    ): OrderReminderAnswerDto
+
+    /** Sets it, or changes it. The same choice sent again changes nothing. */
+    @POST("api/orders/{orderId}/reorder-reminder")
+    suspend fun setReorderReminder(
+        @Path("orderId") orderId: String,
+        @Body body: OrderReminderRequest,
+    ): OrderReminderAnswerDto
+
+    @POST("api/orders/{orderId}/reorder-reminder/skip")
+    suspend fun skipReorderReminder(
+        @Path("orderId") orderId: String,
+        @Body body: OrderReminderSkipRequest,
+    ): OrderReminderAnswerDto
+
+    @POST("api/orders/{orderId}/reorder-reminder/pause")
+    suspend fun pauseReorderReminder(
+        @Path("orderId") orderId: String,
+    ): OrderReminderAnswerDto
+
+    @POST("api/orders/{orderId}/reorder-reminder/resume")
+    suspend fun resumeReorderReminder(
+        @Path("orderId") orderId: String,
+    ): OrderReminderAnswerDto
+
+    /** Ends it. Ending one that is over is no refusal. */
+    @DELETE("api/orders/{orderId}/reorder-reminder")
+    suspend fun endReorderReminder(
+        @Path("orderId") orderId: String,
+    ): OrderReminderAnswerDto
+
+    @GET("api/orders/reorder-reminders")
+    suspend fun reorderReminders(): OrderReminderListDto
 
     // ---- the business (`orders.manage`) ----
 
@@ -249,4 +312,67 @@ interface StorefrontOrdersApi {
         @Path("businessId") businessId: String,
         @Body body: RequestBody,
     ): CommerceSettingsResponse
+
+    // ---- the shop's own delivery ----
+
+    /** The ordering settings again, for their `delivery`. `orders.manage` or `catalog.edit`. */
+    @GET("api/businesses/{businessId}/commerce-settings")
+    suspend fun deliverySettings(
+        @Path("businessId") businessId: String,
+    ): DeliverySettingsResponse
+
+    /** `{ delivery: { … } }`, only the keys that change. `catalog.manage`; what it costs, and whether it is on, `finance.manage` too. */
+    @PATCH("api/businesses/{businessId}/commerce-settings")
+    suspend fun updateDeliverySettings(
+        @Path("businessId") businessId: String,
+        @Body body: RequestBody,
+    ): DeliverySettingsResponse
+
+    /** One example order with amounts that aren't saved yet: whole cents, or `none`. Writes nothing. */
+    @GET("api/businesses/{businessId}/commerce-settings/delivery-example")
+    suspend fun deliveryExample(
+        @Path("businessId") businessId: String,
+        @Query("fee_cents") feeCents: Int,
+        @Query("free_from_cents") freeFromCents: String,
+        @Query("min_order_cents") minOrderCents: String,
+        @Query("with_offer") withOffer: Int,
+    ): DeliveryExampleResponse
+
+    /** `catalog.edit`: which items the shop brings itself. */
+    @POST("api/businesses/{businessId}/catalog/items/brought")
+    suspend fun chooseBrought(
+        @Path("businessId") businessId: String,
+        @Body body: BroughtItemsRequest,
+    ): BroughtItemsResponse
+
+    // ---- shipping ----
+
+    /** The ordering settings again, for their `shipping`. */
+    @GET("api/businesses/{businessId}/commerce-settings")
+    suspend fun shippingSettings(
+        @Path("businessId") businessId: String,
+    ): ShippingSettingsResponse
+
+    /** `{ shipping: { … } }`, only the keys that change; the same rights as delivery's. */
+    @PATCH("api/businesses/{businessId}/commerce-settings")
+    suspend fun updateShippingSettings(
+        @Path("businessId") businessId: String,
+        @Body body: RequestBody,
+    ): ShippingSettingsResponse
+
+    /** As the delivery example, without a smallest order. */
+    @GET("api/businesses/{businessId}/commerce-settings/shipping-example")
+    suspend fun shippingExample(
+        @Path("businessId") businessId: String,
+        @Query("fee_cents") feeCents: Int,
+        @Query("free_from_cents") freeFromCents: String,
+        @Query("with_offer") withOffer: Int,
+    ): DeliveryExampleResponse
+
+    /** `catalog.edit`: which items the shop ships. */
+    @POST("api/businesses/{businessId}/catalog/items/shipped")
+    suspend fun chooseShipped(
+        @Path("businessId") businessId: String,
+        @Body body: BroughtItemsRequest,
+    ): ShippedItemsResponse
 }

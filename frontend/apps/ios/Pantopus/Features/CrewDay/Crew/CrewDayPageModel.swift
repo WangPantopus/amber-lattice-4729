@@ -49,6 +49,7 @@ final class CrewDayPageModel {
 
     var opened: Opened?
     var isStopping = false
+    let calendarReview = CrewDayCalendarReview()
     var problem: String?
     /// The step that was refused last.
     private(set) var problemKey: String?
@@ -104,25 +105,29 @@ final class CrewDayPageModel {
             }
             guard number == readNumber, busy == nil, !Task.isCancelled, currentReader else { return }
             guard !dayId.isEmpty, !businessId.isEmpty, day.id == dayId, day.businessUserId == businessId else { throw APIError.notFound }
-            if !day.hasRouteAccess { return showSummary(day) }
-            needsConfirmationRead = false
-            if sheet == .confirm, day.confirmHomes == nil || day.confirmHomes != self.day?.confirmHomes ||
-                day.confirmWith != self.day?.confirmWith || day.money != self.day?.money { sheet = nil }
-            // A worker's "Running late" stays open while a sent report or the clock reads the same route again.
-            let isSameRoute = self.day?.canEdit == day.canEdit && self.day?.team == day.team
-                && self.day?.assignedUserIds == day.assignedUserIds
-            if !day.canEdit || !isSameRoute { team = nil }
-            if !isSameRoute { sheet = nil }
-            if sheet == .past, day != self.day { sheet = nil }
-            phase = .loaded(day)
-            CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
-            comeUp(on: day)
+            take(day)
         } catch {
             guard currentReader, !(error is CancellationError) else { return }
             if CrewDayErrors.deniesAccess(error) { return deny(error) }
             guard number == readNumber, busy == nil else { return }
             phase = .after(error, showing: phase)
         }
+    }
+
+    private func take(_ day: CrewDayDetailDTO) {
+        if !day.hasRouteAccess { return showSummary(day) }
+        needsConfirmationRead = false
+        if sheet == .confirm, day.confirmHomes == nil || day.confirmHomes != self.day?.confirmHomes ||
+            day.confirmWith != self.day?.confirmWith || day.money != self.day?.money { sheet = nil }
+        // A worker's "Running late" stays open while a sent report or the clock reads the same route again.
+        let isSameRoute = self.day?.canEdit == day.canEdit && self.day?.team == day.team
+            && self.day?.assignedUserIds == day.assignedUserIds
+        if !day.canEdit || !isSameRoute { team = nil }
+        if !isSameRoute { sheet = nil }
+        if sheet == .past, day != self.day { sheet = nil }
+        phase = .loaded(day)
+        CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
+        comeUp(on: day)
     }
 
     /// Only what the day still offers.
@@ -154,6 +159,12 @@ final class CrewDayPageModel {
         await run("confirm", step) { _ in "The day is confirmed." }
     }
 
+    /// Going ahead early is always a fresh tap: no calendar question repeats it.
+    private func send(_ endpoint: Endpoint, asksCalendar: Bool) async throws -> CrewDayDetailAnswer {
+        if asksCalendar { return try await calendarReview.request(endpoint) }
+        return try await APIClient.shared.request(endpoint, expectedSessionGeneration: reader.session)
+    }
+
     /// Runs one step about the day; `said` gives its confirmation from how many homes it reached.
     func run(
         _ key: String,
@@ -168,7 +179,7 @@ final class CrewDayPageModel {
         problemAt = nil
         var isOutdated = false
         do {
-            let answer: CrewDayDetailAnswer = try await APIClient.shared.request(endpoint, expectedSessionGeneration: reader.session)
+            let answer = try await send(endpoint, asksCalendar: key != "confirm")
             guard number == readNumber, currentReader else { throw CancellationError() }
             guard answer.crewDay.id == dayId, answer.crewDay.businessUserId == businessId else { throw APIError.notFound }
             if !answer.crewDay.hasRouteAccess {
@@ -282,7 +293,13 @@ final class CrewDayPageModel {
             if CrewDayErrors.deniesAccess(error) {
                 teamRead += 1
                 team = nil
-                if sheet == .team { sheet = nil }
+                if sheet == .team {
+                    // The list alone, or the whole day: the day's own read decides.
+                    sheet = nil
+                    await load()
+                    if self.day != nil { toast = ToastMessage(text: "We couldn't read your team.", kind: .error) }
+                    return
+                }
             }
             guard number == readNumber, !quietly, day == self.day else { return }
             problemAt = nil
@@ -360,6 +377,26 @@ final class CrewDayPageModel {
 }
 
 extension CrewDayPageModel {
+    /// The usual reading while a sheet is open. What is typed or picked there stays as it is: only a refusal, or less than
+    /// this reader could see before, changes the page.
+    func check() async {
+        guard busy == nil, currentReader, let shown = day else { return }
+        let number = readNumber
+        do {
+            let now: CrewDayDetailDTO = try await CrewDayReports.shared.current {
+                try await APIClient.shared.request(CrewDayCrewEndpoints.day(self.dayId), expectedSessionGeneration: self.reader.session)
+            }
+            guard number == readNumber, busy == nil, !Task.isCancelled, currentReader else { return }
+            guard now.id == dayId, now.businessUserId == businessId else { return deny(APIError.notFound) }
+            if !now.hasRouteAccess || (shown.canEdit && !now.canEdit) || (shown.money != nil && now.money == nil) {
+                readNumber += 1
+                take(now)
+            }
+        } catch {
+            if currentReader, CrewDayErrors.deniesAccess(error) { deny(error) }
+        }
+    }
+
     func past(for shown: CrewDayDetailDTO) async throws -> CrewDayPastDTO {
         guard sheet == .past, shown.canEdit, day == shown else { throw CancellationError() }
         let question = sheetNumber
@@ -402,6 +439,7 @@ extension CrewDayPageModel {
 
     func clearPage() {
         readNumber += 1
+        calendarReview.answer(false)
         phase = .gone
         workStart.moved()
         opened = nil

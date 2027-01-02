@@ -3984,9 +3984,9 @@ router.get('/me/activity', verifyToken, async (req, res) => {
     const limit = Math.min(parseInt(req.query.limit) || 10, 50);
 
     // 1. Gigs posted by user
-    const { data: gigsPosted } = await supabaseAdmin
+    const { data: gigsPosted } = await require('../services/gigSides').withoutRequests(supabaseAdmin
       .from('Gig')
-      .select('id, title, status, created_at')
+      .select('id, title, status, created_at'))
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
       .limit(limit);
@@ -4164,7 +4164,7 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
 
   // Compute live gig counts + fetch skills in parallel
   const [postedRes, skillsRes] = await Promise.allSettled([
-    supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true }).eq('user_id', userData.id),
+    require('../services/gigSides').openToAll(supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true })).eq('user_id', userData.id),
     supabaseAdmin.from('UserSkill').select('skill_name').eq('user_id', userData.id).order('display_order', { ascending: true }),
   ]);
 
@@ -4343,7 +4343,7 @@ router.get('/:id/stats', verifyToken, async (req, res) => {
     const earningsService = require('../services/earningsService');
 
     const [postedRes, userRow, earningsResult, walletRes] = await Promise.allSettled([
-      supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true }).eq('user_id', userId),
+      require('../services/gigSides').withoutRequests(supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true })).eq('user_id', userId),
       supabaseAdmin.from('User').select('average_rating, review_count, gigs_completed').eq('id', userId).single(),
       earningsService.getEarningsForUser(userId, null, null),
       supabaseAdmin.from('Wallet').select('lifetime_received').eq('user_id', userId).maybeSingle(),
@@ -6259,6 +6259,7 @@ const ACCOUNT_DELETE_NULLIFY = [
   { table: 'GigIncident', column: 'reported_by' },
   { table: 'GigIncident', column: 'reported_against' },
   { table: 'GigIncident', column: 'resolved_by' },
+  { table: 'GigIncident', column: 'owner_user_id' },
   { table: 'GigQuestion', column: 'asked_by' },
   { table: 'GigQuestion', column: 'answered_by' },
   // Home audit columns
@@ -6324,15 +6325,11 @@ const ACCOUNT_DELETE_OWN_ROWS = [
 ];
 
 // The rows steps 2c and 3 delete besides those: the person's chat messages,
-// wallet ledger, payouts, subscriptions and seeder configs, and payments (only
-// reached when no payment history is kept). account_deletion_dry_run replays
-// all of these before anything changes.
+// subscriptions and seeder configs. Never payments, payouts or the wallet's
+// lines: an account that has any isn't deleted (services/leavingMoney.js).
+// account_deletion_dry_run replays all of these before anything changes.
 const ACCOUNT_DELETE_OTHER_ROWS = [
   { table: 'ChatMessage', column: 'user_id' },
-  { table: 'Payment', column: 'payer_id' },
-  { table: 'Payment', column: 'payee_id' },
-  { table: 'WalletTransaction', column: 'user_id' },
-  { table: 'Payout', column: 'user_id' },
   { table: 'Subscription', column: 'user_id' },
   { table: 'seeder_config', column: 'curator_user_id' },
 ];
@@ -6373,6 +6370,17 @@ const businessOwnershipRequired = {
   error: 'Before deleting your account, close your businesses or transfer ownership and leave each business.',
   code: 'BUSINESS_OWNERSHIP_REQUIRED',
 };
+
+/** What deleting the account ends at once, in sentences for the sheet that asks. Read when it opens. */
+router.get('/account/leaving', verifyToken, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    res.json({ notices: await require('../services/leavingMemberships').notices(req.user.id) });
+  } catch (err) {
+    logger.error('Could not read what an account deletion ends', { userId: req.user.id, error: err.message });
+    res.status(503).json({ error: "We couldn't check what ends with your account. Please try again.", code: 'LEAVING_UNAVAILABLE' });
+  }
+});
 
 router.delete('/account', verifyToken, requireStepUp('delete_account'), requireStrongestStepUpForDeletion, async (req, res) => {
   const userId = req.user.id;
@@ -6448,7 +6456,7 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     if (openOrdersError) throw openOrdersError;
     if (openOrders > 0) {
       return res.status(409).json({
-        error: 'Cannot delete account while you have an order in progress. Please pick it up or cancel it first.',
+        error: 'Cannot delete account while you have an order in progress. Please wait for the order to finish or cancel it first.',
         code: 'ORDER_IN_PROGRESS',
         openOrderCount: openOrders,
       });
@@ -6458,8 +6466,7 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // (not status): money that is authorized, captured and held, moving,
     // disputed or being refunded, or a partial refund whose remaining
     // earnings are not yet released, must finish first, as must a payout in
-    // flight. The deletion below removes these rows, so an unreadable list
-    // must never look like "no payments".
+    // flight. An unreadable list must never look like "no payments".
     const moneyInFlight = new Set(['setup_pending', 'ready_to_authorize', 'authorize_pending', 'authorized',
       'capture_pending', 'captured_hold', 'transfer_scheduled', 'transfer_pending', 'disputed', 'refund_pending']);
     const { data: userPaymentStates, error: paymentStateError } = await supabaseAdmin
@@ -6475,19 +6482,26 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       .eq('user_id', userId)
       .in('payout_status', ['pending', 'in_transit']);
     if (payoutError) throw payoutError;
+    const leavingMoney = require('../services/leavingMoney');
+    const withdrawals = await leavingMoney.withdrawalsUnderWay(userId);
 
-    if (escrowPayments.length > 0 || (payoutsInFlight || []).length > 0) {
+    if (escrowPayments.length > 0 || (payoutsInFlight || []).length > 0 || withdrawals > 0) {
       return res.status(409).json({
         error: 'Cannot delete account while you have pending or escrowed payments. Please resolve them first.',
-        pendingPaymentCount: escrowPayments.length + (payoutsInFlight || []).length,
+        pendingPaymentCount: escrowPayments.length + (payoutsInFlight || []).length + withdrawals,
       });
     }
 
-    // Settled payment history cannot be removed yet: every gig payment is still
-    // referenced by its task and settlement records, so the deletes below fail
-    // part-way, after erasing refunds, the wallet ledger and payouts and after
-    // signing the user out everywhere. Refuse before anything changes.
-    if ((userPaymentStates || []).length > 0) {
+    // Money still in the wallet would be lost with the account: it names the sum and the way out.
+    const walletLeft = await leavingMoney.walletLeft(userId);
+    if (walletLeft) {
+      return res.status(409).json({ error: walletLeft.text, code: 'WALLET_NOT_EMPTY', walletBalanceCents: walletLeft.balance });
+    }
+
+    // The books stay: settled payments, which tasks and settlement records still
+    // name, and a wallet's lines and payouts from before. Refuse before anything
+    // changes.
+    if ((userPaymentStates || []).length > 0 || await leavingMoney.books(userId)) {
       return res.status(409).json({
         error: "Your account has payment history, so it can't be deleted in the app yet. Contact support to close it.",
         code: 'PAYMENT_HISTORY_RETAINED',
@@ -6581,6 +6595,34 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       });
     }
 
+    const stopDeletion = (step, table, error) => {
+      logger.warn('Account deletion stopped', { userId, step, table, errorCode: error?.code || null });
+      return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
+    };
+
+    // Money that moved since the checks above stops the deletion: here, before the first thing changes, again before rows
+    // are deleted (3), and before a visit is cancelled (3f), which can't be taken back. What comes even later makes the User
+    // delete in step 4 fail: Payment, Payout and WalletTransaction are RESTRICT. The next try is refused above, with the reason.
+    const moneyCame = () => leavingMoney.books(userId).then((table) => table && { code: 'MONEY_CAME', table }, (error) => error);
+    const cameBefore = await moneyCame();
+    if (cameBefore) return stopDeletion('money', cameBefore.table || null, cameBefore);
+
+    // Their paid memberships end at Stripe before anything else changes, so a stop here has deleted
+    // nothing. One that can't be ended stops the deletion: without its row nothing here would know that it goes on.
+    // Whatever stops it later, the answer also says which have ended.
+    const leavingMemberships = require('../services/leavingMemberships');
+    const ended = [];
+    const answer = res.json.bind(res);
+    res.json = (body) => answer(body.error && ended.length ? { ...body, error: [body.error, ...ended].join(' ') } : body);
+    try {
+      await leavingMemberships.endAll(userId, (sentence) => ended.push(sentence));
+      if (ended.length) logger.info('Account deletion ended memberships', { userId, ended: ended.length });
+    } catch (err) {
+      if (!err.reply) throw err;
+      logger.warn('Account deletion stopped: a membership could not be ended', { userId, error: err.cause?.message, errorCode: err.cause?.code || null });
+      return res.status(err.status).json(err.reply);
+    }
+
     // Street visits they reserved: the crew hears, and their address and gate code go before the account does.
     await require('../services/crewDay/bookings').forgetHousehold(userId);
 
@@ -6646,10 +6688,6 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // would erase data and then fail at the User delete (step 4) on what the
     // failed write left. Each write only clears what is still there, so a
     // retry picks up where this one stopped and finishes the job.
-    const stopDeletion = (step, table, error) => {
-      logger.warn('Account deletion stopped: a write failed', { userId, step, table, errorCode: error?.code || null });
-      return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
-    };
 
     // Do this before removing the buyer link. Unresolved holds stay on the
     // order for the retention worker. A failed cleanup must be retryable.
@@ -6719,24 +6757,11 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     // ── 3. Delete rows from RESTRICT-constrained tables ──────────
     // These have ON DELETE RESTRICT and would block User deletion.
-    // Order matters: Refund → Payment → Payout, WalletTransaction, Subscription
-
-    // Delete refunds linked to user's payments first
-    const { data: userPayments, error: userPaymentsError } = await supabaseAdmin
-      .from('Payment')
-      .select('id')
-      .or(`payer_id.eq.${userId},payee_id.eq.${userId}`);
-    if (userPaymentsError) return stopDeletion('restrict', 'Payment', userPaymentsError);
-    const paymentIds = (userPayments || []).map(p => p.id);
+    // The books aren't among them: see moneyCame above.
+    const came = await moneyCame();
+    if (came) return stopDeletion('restrict', came.table || null, came);
 
     const restrictDeletes = [
-      // Refunds that reference these payments, then the payments themselves
-      ...(paymentIds.length > 0 ? [{ table: 'Refund', run: () => supabaseAdmin.from('Refund').delete().in('payment_id', paymentIds) }] : []),
-      { table: 'Payment', run: () => supabaseAdmin.from('Payment').delete().or(`payer_id.eq.${userId},payee_id.eq.${userId}`) },
-      // Wallet transactions (RESTRICT on user_id AND wallet_id)
-      { table: 'WalletTransaction', run: () => supabaseAdmin.from('WalletTransaction').delete().eq('user_id', userId) },
-      // Payouts (RESTRICT on user_id)
-      { table: 'Payout', run: () => supabaseAdmin.from('Payout').delete().eq('user_id', userId) },
       // Subscriptions (RESTRICT on user_id)
       { table: 'Subscription', run: () => supabaseAdmin.from('Subscription').delete().eq('user_id', userId) },
       // Regional seeder config where this user is the curator (RESTRICT on curator_user_id)
@@ -6801,19 +6826,46 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.warn('Account deletion could not read circles', { userId, error: err.message });
     }
 
-    // ── 3f. Bookings: the address a business was to come to ──────
-    // A business keeps its bookings when a customer's account goes (Booking.invitee_user_id is SET NULL), so the address
-    // the person gave for one done at theirs is cleared while the booking still names them; nothing would find it after.
-    // One booked with no account is theirs by their email, and only once they have confirmed it: an address typed at
-    // sign-up may be someone else's, whose bookings keep where to go.
-    let restoreBookingAddresses = null;
+    // ── 3e2. Payment links a business emailed to their confirmed address ──
+    // The link stays the business's, and sends that address no reminder any more.
     try {
-      const email = await require('../services/scheduling/bookingService').confirmedEmailOf(req.user);
-      const forgotten = await require('../services/scheduling/bookingPlace').forgetAddresses(userId, email);
-      restoreBookingAddresses = forgotten.restore;
-      if (forgotten.count) logger.info('Account deletion cleared the address on bookings', { userId, count: forgotten.count });
+      await require('../services/businessMoney/overdueInvoices').forget(await require('../services/scheduling/bookingService').confirmedEmailOf(req.user));
     } catch (err) {
-      return stopDeletion('booking_addresses', 'Booking', err);
+      return stopDeletion('invoice_reminders', 'BusinessInvoice', err);
+    }
+
+    // ── 3f. Bookings and waiting requests ───────────────────────
+    // A business keeps its bookings when a customer's account goes (Booking.invitee_user_id is SET NULL), so while they
+    // still name the account, those to come end as if the person had cancelled them (the seat, the room and the time are
+    // free, and the business hears once), and the address, name, email, phone and answers go from all of them. The last
+    // step before the account itself: a cancelled booking can't be taken back. What stopped here goes on with a retry.
+    // Only the account's own: a booking a guest made, or the business typed in, with the same email stays.
+    const cameSince = await moneyCame();
+    if (cameSince) return stopDeletion('bookings', cameSince.table || null, cameSince);
+    const running = await leavingMemberships.anyRunning(userId).catch((error) => error);
+    if (running) return stopDeletion('memberships', 'PersonaMembership', running === true ? { code: 'MEMBERSHIP_BEGUN' } : running);
+    const restores = [];
+    let theirQuotes = null;
+    let theirBills = null;
+    const restoreBookings = async () => {
+      for (const restore of restores) {
+        await restore().catch((err) => logger.error('Bookings not put back after a failed account deletion', { userId, error: err.message }));
+      }
+    };
+    try {
+      const leavingCustomer = require('../services/scheduling/leavingCustomer');
+      const email = await require('../services/scheduling/bookingService').confirmedEmailOf(req.user);
+      theirQuotes = await require('../services/quotes/quoteNotices').ofLeaving(userId);
+      const ended = await leavingCustomer.endComing(userId);
+      restores.push((await require('../services/scheduling/bookingPlace').forgetAddresses(userId)).restore);
+      const forgotten = await leavingCustomer.forgetCustomer(userId, email);
+      restores.push(forgotten.restore);
+      restores.push((await leavingCustomer.forgetVotes(userId)).restore);
+      theirBills = await require('../services/businessMoney/leavingBills').ofLeaving(userId);
+      if (forgotten.count) logger.info('Account deletion cleared the bookings', { userId, count: forgotten.count, ended });
+    } catch (err) {
+      await restoreBookings();
+      return stopDeletion('bookings', 'Booking', err);
     }
 
     // Whom the last email goes to, once the account is gone (4c).
@@ -6834,10 +6886,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     if (deleteError) {
       logger.error('User row deletion failed', { userId, error: deleteError.message, errorCode: deleteError.code || null });
-      // The account stays, so the addresses its bookings had (3f) go back: a business still has to find its way there.
-      if (restoreBookingAddresses) {
-        await restoreBookingAddresses().catch((err) => logger.error('Booking addresses not put back after a failed account deletion', { userId, error: err.message }));
-      }
+      // The account stays, so what its bookings had (3f) goes back: a business still has to know who came, and where.
+      await restoreBookings();
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
 
@@ -6862,6 +6912,11 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       .in('type', Object.keys(NOTICES_ABOUT_ONE_PERSON))
       .or([...new Set(Object.values(NOTICES_ABOUT_ONE_PERSON))].map((key) => `metadata->>${key}.eq.${userId}`).join(','));
     if (noticesError) logger.warn('Account deletion: notices about them not cleared', { userId, errorCode: noticesError.code || null });
+
+    // Their quotes and unpaid bills went with the account: so do the notices a business got of those quotes, and it hears
+    // once of a job and of a bill that ended this way.
+    const told = await theirQuotes.finish(theirBills.ids).catch((err) => logger.warn('Account deletion: quote notices not cleared', { userId, error: err.message }));
+    await theirBills.finish(told || undefined).catch((err) => logger.warn('Account deletion: bill notices not sent', { userId, error: err.message }));
 
     // ── 4c. The last email: the account was deleted ──────────────
     // For whoever didn't do this themselves. The answer doesn't wait for it, and it never fails the deletion.

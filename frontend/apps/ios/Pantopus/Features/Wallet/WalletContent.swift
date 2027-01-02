@@ -193,6 +193,9 @@ public struct WalletPendingBreakdown: Equatable, Sendable {
     public let inDispute: String?
     /// `in_dispute_count`.
     public let inDisputeCount: Int
+    /// `waiting_for_tax_id_cents` — mail rewards that wait for a tax ID on
+    /// the payout account. `nil` when none do.
+    public let waitingForTaxId: String?
 
     public init(
         inReview: String,
@@ -200,7 +203,8 @@ public struct WalletPendingBreakdown: Equatable, Sendable {
         inReviewCount: Int = 0,
         releasingSoonCount: Int = 0,
         inDispute: String? = nil,
-        inDisputeCount: Int = 0
+        inDisputeCount: Int = 0,
+        waitingForTaxId: String? = nil
     ) {
         self.inReview = inReview
         self.releasingSoon = releasingSoon
@@ -208,6 +212,7 @@ public struct WalletPendingBreakdown: Equatable, Sendable {
         self.releasingSoonCount = releasingSoonCount
         self.inDispute = inDispute
         self.inDisputeCount = inDisputeCount
+        self.waitingForTaxId = waitingForTaxId
     }
 }
 

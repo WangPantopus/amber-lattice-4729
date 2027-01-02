@@ -103,7 +103,7 @@ const today = (zone: string) => new Date().toLocaleDateString('en-CA', { timeZon
 
 /** One home for its crew: what it needs, its private conversation, and every step of its visit. */
 export default function HomePanel({ homeId, board, dayId, first = null, known = null, pilot = null, manager, onChanged, onReported, onClose }: { homeId: string; board: CrewScope; dayId: string; first?: Step; /** The home as the route shows it: enough to stop work before anything else has loaded. */ known?: crewDays.CrewDayHome | null; /** What the first paid days keep to. */ pilot?: crewDays.CrewDayPilot | null; /** For somebody who only works the route: whom they call. */ manager?: crewDays.CrewDayPhone | null; onChanged: () => void; onReported: () => void; onClose: () => void }) {
-  const { ask, current, revoke, prompt } = useCrewAccess(board.revoke, board.current);
+  const { ask, current, revoke, prompt } = useCrewAccess(board.revoke, board.current, board.offRoute);
   const prices = useContext(DayPrices);
   const calendar = useCalendarCheck(homeId);
   const [home, setHome, begin] = useShown<Home | null>(null);
@@ -320,7 +320,7 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
       {home.stop && <Stopped stop={home.stop} />}
       {home.stop && !home.stop.cleared && <ManagerCall phone={manager} />}
       <ExtraPending home={home} onOver={load} />
-      {home.package && <PackageWork key={JSON.stringify([home.id, home.package])} scope={home.package} homeId={home.id} board={{ current, revoke }} busy={Boolean(busy)}
+      {home.package && <PackageWork key={JSON.stringify([home.id, home.package])} scope={home.package} homeId={home.id} board={{ current, revoke, offRoute: board.offRoute }} busy={Boolean(busy)}
         propose={actions.some((action) => action.key === 'extra') ? (more, time) => {
           open('extra');
           setCents(more);
@@ -394,7 +394,7 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
             {step === 'date_no' && dateAsk && <><p className="text-sm leading-5 text-app-text-strong">They hear that you can&apos;t come another day. The visit stays as it is, and they can still cancel free.</p>{words('A short note (optional)', undefined, "We're only on your street that day.")}{submit('Tell them', 'date_no', () => crewDays.answerDateAsk(home.id, { id: dateAsk.id, no: true, ...(text.trim() ? { note: text.trim() } : {}) }), false, 'They know. The visit stays.')}</>}
             {step === 'ask_photo' && <>{words('What should it show?', 'They read this. Never ask anyone to climb.', 'Could you send the front gutter? From the ground is fine.')}{submit('Ask for a photo', 'ask_photo', () => crewDays.askHome(home.id, { kind: 'photo', note: text.trim() }), !text.trim() && 'Say what the photo should show.', 'Asked. You can still send a quote without it.')}</>}
             {step === 'decline' && <>{words('A short note (optional)', undefined, "We don't do three-story homes.")}{submit('Tell them', 'decline', () => crewDays.declineHome(home.id, text.trim()))}</>}
-            {step === 'release' && <><p className="text-sm leading-5 text-app-text-strong">They pay nothing, and the spot opens for the next home. Other prices stay the same.</p>{words('A short note (optional)', undefined)}{submit('Release at no charge', 'release', () => crewDays.releaseHome(home.id, text.trim()))}</>}
+            {step === 'release' && <><p className="text-sm leading-5 text-app-text-strong">It&apos;s free for them. Any hold still on their card is let go, and the spot opens for the next home. Other prices stay the same.</p>{words('A short note (optional)', undefined)}{submit('Release at no charge', 'release', () => crewDays.releaseHome(home.id, text.trim()))}</>}
             {(step === 'extra' || step === 'extra_note') && <>
               <Field label="Photo of what you found">{() => <PhotoPicker label="Add photos" max={4} photos={photos} onPhotos={setPhotos} send={(file) => ask(() => crewDays.uploadWorkPhoto(home.id, file, 'extra'))} forget={(path) => ask(() => crewDays.leaveOutWorkPhoto(home.id, path))} />}</Field>
               {words('What is it?', step === 'extra_note' ? 'Only your team sees this.' : undefined, 'Flush the detached garage downspout')}

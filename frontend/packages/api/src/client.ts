@@ -298,6 +298,14 @@ let _onUnauthorized: (() => void | Promise<void>) | null = null;
 let _onAuthEvent: ((event: AuthClientEvent) => void) | null = null;
 const isDev = process.env.NODE_ENV !== 'production';
 
+/**
+ * True while this page's own "Delete account" waits for its answer. The server
+ * ends the session before it answers, so another read's 401 is only handed back
+ * to its caller then: the page that asked stays until it knows what came of it.
+ */
+export const accountDeletion = { pending: false };
+const isAccountDeletion = (config: SessionBoundRequest) => config.method === 'delete' && config.url === '/api/users/account';
+
 // Home requests can contain private addresses, access records and postal codes,
 // including JSON strings retained for exact retries. Keep the entire exchange
 // out of development diagnostics; recursive field redaction cannot cover it.
@@ -305,11 +313,12 @@ function isPrivateRequest(url?: string): boolean {
   // Regular and one-off bookings include private appointment details. The
   // management link itself is private, even when there is no request body.
   // Ideas: the request can carry where the person is (docs/product/autopilot-v2/11-finding-things-contract.md, section 5).
-  // A Dispatch review names its Home and carries the confirmation for that audience.
-  if (/\/api\/dispatch\/[^/?#]+\/home-save(?:[/?#]|$)/i.test(url || '')) return true;
+  // A Dispatch or Task review names its Home and carries the confirmation for that audience.
+  if (/\/api\/(?:dispatch|gigs)\/[^/?#]+\/home-save(?:[/?#]|$)/i.test(url || '')) return true;
   // Mail: what is written in it, and whom and where it is for.
+  // Where an order goes, its steps to the door, and the photos of it with their links, seal and place: for the shop and for whoever ordered it.
   // Deals, offers for discussion and take-home pay: a limit, a minimum and what an offer comes to are their owner's alone.
-  try { return /^\/api\/(?:(?:homes|ideas|mailbox|public\/book(?:ing)?|ai\/(?:deals|rules))|gigs\/[^/]+\/(?:talks|bid-preview))(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
+  try { return /^\/api\/(?:(?:homes|ideas|mailbox|public\/book(?:ing)?|ai\/(?:deals|rules))|gigs\/[^/]+\/(?:talks|bid-preview)|(?:businesses\/[^/]+\/)?orders\/[^/]+\/(?:address|delivery(?:-(?:photo|seal))?))(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
   catch { return true; }
 }
 
@@ -331,6 +340,12 @@ function redactSensitive(value: any): any {
     // A deal's own terms: a limit, a minimum and travel numbers are their owner's alone.
     'terms',
     'trip',
+    // Where a delivery goes, the number of its seal, and how near the address its photo was taken: also in the order itself and in lists of orders.
+    'address',
+    'seal',
+    'proof',
+    // A person's own home, as the mailbox's drawers name it.
+    'address_line',
   ]);
 
   const result: Record<string, any> = {};
@@ -877,7 +892,8 @@ async function handleRequestError(failure: unknown): Promise<HttpResponse> {
   let didInvalidateSession = false;
 
   // Handle 401 Unauthorized — try refresh token first for persistent sessions
-  if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
+  if (error.response?.status === 401 && originalRequest && !originalRequest._retry
+    && (!accountDeletion.pending || isAccountDeletion(originalRequest))) {
     const reqUrl = originalRequest.url || '';
     // Only skip refresh-and-retry for actual auth endpoints whose 401s are
     // expected (wrong credentials, expired codes, etc.). Use exact path

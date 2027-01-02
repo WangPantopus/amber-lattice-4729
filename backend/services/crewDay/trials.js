@@ -29,8 +29,8 @@ const store = require('./store');
 
 const { CrewDayError } = rules;
 const RULES = { required: true, trial_a: { capacity: 2, paid: 2 }, trial_b: { capacity: 3, min_homes: 3 }, second_crew_from: 6, review_every: 10 };
-/** The steps are the pilot's: outside of it (./switches.js) no route waits for another one. */
-const binds = () => RULES.required && require('./switches').RULES.in_pilot;
+/** The steps are the pilot's: once the founder ended its limits (./pilot.js) no route waits for another one. */
+const binds = () => RULES.required && !require('./pilot').setting.ended();
 const STAGES = ['trial_a', 'trial_b', 'routes', 'second_crew'];
 const KINDS = { route: 'pilot_route', written: 'pilot_checkpoint' };
 // A day that took its number and isn't open yet belongs to an opening under way, or to one that died.
@@ -105,7 +105,7 @@ function unsettled({ payments, rows }) {
  * Where the pilot is: { number, trial, needs, text, crew, active, ... }. `needs`: sentences for staff, everything that is missing before the
  * next route. `trial`: what the next one is. `crew`: the business that has to do it, or null for any that takes part.
  */
-function next(list, notes) {
+function next(list, notes, beside = null) {
   const real = list.filter((route) => route.state !== 'dead');
   const active = real.find((route) => ['active', 'opening'].includes(route.state)) || null;
   const over = real.filter((route) => route.state === 'over');
@@ -119,6 +119,7 @@ function next(list, notes) {
   const tens = Math.floor(attempts / RULES.review_every);
   const needs = [];
   if (active) needs.push(`${NAMES[active.trial]}, route ${active.number}, isn't over yet. One route at a time.`);
+  if (beside) needs.push(`A day that was opened without the pilot's limits isn't over yet, on ${rules.formatDay(beside)}. One route at a time.`);
   // Whatever became of a trial: money that was taken on it is reconciled before the next route.
   for (const route of over.filter((one) => one.trial === 'trial_a' && charged(one) && !reconciled(one))) needs.push(`Write down that every transaction of route ${route.number} was reconciled.`);
   for (const route of over.filter((one) => one.trial === 'trial_b' && !reviewed(one))) needs.push(`Route ${route.number} was Trial B${route.ran ? '' : ' and didn\'t run'}. Write the review of promises, losses and cash before another route.`);
@@ -129,6 +130,23 @@ function next(list, notes) {
   const second = trial === 'routes' && attempts + 1 >= RULES.second_crew_from && allowed() >= stageOf('second_crew');
   return { number: attempts + 1, attempts, trial, needs, active, a, crew: second ? null : first, service: trial === 'trial_b' ? a.day.service : null };
 }
+
+/**
+ * The date of a day that was opened while the pilot's limits were ended (./pilot.js) and isn't over, or null. It has no number of its own, and no route begins beside it
+ * once the limits hold again. It is over as any route is: when no home has its visit ahead. Not asked while no route waits for another.
+ */
+async function besideThem() {
+  if (!binds()) return null;
+  const mine = (query, at) => query.eq(`${at}pilot->>no_limits`, 'true').limit(1);
+  const [days, homes] = await Promise.all([mine(supabaseAdmin.from('CrewDay').select('service_date').eq('kind', 'offer').in('status', ['open', 'in_progress']), ''),
+    mine(supabaseAdmin.from('CrewDayBooking').select('service_date, day:crew_day_id!inner(pilot)').in('status', [...rules.ON_ROUTE, 'new_dates']), 'day.')]);
+  for (const { error } of [days, homes]) if (error) throw store.unavailable('pilot_beside', error);
+  return days.data[0]?.service_date || homes.data[0]?.service_date || null;
+}
+const standsAt = async () => next(...await Promise.all([routes(), written(), besideThem()]));
+/** How many visits a day that comes in any case needs room for before it opens (./paidRoutes.js, mustHoldLeast): both of Trial A, which proves nothing with one, else the one it comes for. */
+const visitsOf = (where) => (where.trial === 'trial_a' ? RULES.trial_a.paid : 1);
+const visitsToHold = async () => (binds() ? visitsOf(await standsAt()) : 1);
 
 /** Why a day of this shape can't be the next route, { message, field }, or null: in the words of its crew. */
 function misfit(where, day) {
@@ -144,12 +162,30 @@ function misfit(where, day) {
   }
   return null;
 }
+/**
+ * Whether there is room for the next route, as far as anybody can say before its day is written: at the prices of the last one. { least, room, text }, or null before the first
+ * route and where nothing is known. Only for what is shown: a day's own prices decide when it opens (./paidRoutes.js, mustHoldLeast). `business`: the crew whose own limit counts, the last
+ * route's unless it is said.
+ */
+function roomNext(where, list, money, business = null) {
+  // While something else is missing nobody knows yet which route is next, and with the pilot's limits ended every day is asked for its own number.
+  if (where.needs.length || !binds()) return null;
+  const last = where.trial === 'trial_b' ? where.a : list.filter((route) => route.state === 'over').pop();
+  if (!last || !money?.config.on || money.config.missing.length) return null;
+  const { leastOf, roomAhead } = require('./paidRoutes');
+  const least = leastOf(where.trial === 'trial_b' ? { ...last.day, commitment: 'conditional', min_homes: RULES.trial_b.min_homes } : last.day, visitsOf(where));
+  if (!Number.isFinite(least.cents)) return null;
+  const room = roomAhead(money, least, business || last.day.business_user_id);
+  const m = rules.formatReceipt;
+  const back = room.most_cents !== null ? `That is more than the whole limit of ${m(room.most_cents)}, so waiting doesn't help. A smaller minimum or lower prices would.` : room.from ? `There is room from ${rules.formatDay(require('luxon').DateTime.fromISO(room.from, { zone: last.day.timezone }).toISODate(), { long: true })}, if nothing else is taken by then.` : 'Nobody can say yet when there is room.';
+  return { ...room, text: room.fits ? null : `At the prices of route ${last.number}, ${count(least.charges, 'home')} ${least.charges === 1 ? 'needs' : 'need'} ${m(room.needs_cents)} of room, and there is ${m(room.room_cents)}. ${back}` };
+}
 const WAIT = 'The pilot has one Crew Day at a time, and the next one isn\'t open yet. Save this day as a draft. Nothing is lost.';
 
 /** Refuses a day that can't be the next route. Answers where the pilot is. */
 async function mustFit(day) {
   if (!binds()) return null;
-  const where = next(...await Promise.all([routes(), written()]));
+  const where = await standsAt();
   if (where.needs.length) throw refuse(WAIT);
   const wrong = misfit(where, day);
   if (wrong) throw refuse(wrong.message, wrong.field ? { field: wrong.field } : undefined);
@@ -160,8 +196,8 @@ async function mustFit(day) {
  * next route is open: during another one nobody knows yet which comes next, and opening decides.
  */
 async function offerMustFit(offer) {
-  if (!RULES.required) return;
-  const where = next(...await Promise.all([routes(), written()]));
+  if (!binds()) return;
+  const where = await standsAt();
   if (where.needs.length) return;
   if (where.crew && String(offer.business_user_id) !== String(where.crew)) throw refuse('The pilot goes on with the crew it began with for now. You can offer again once it takes more crews.');
   const first = await require('./pilotWeek').whyNotFirst(offer.service_date);
@@ -188,9 +224,13 @@ async function take(day) {
 /** For the crew's form: { open, text, commitment, capacity, min_homes } of the next route, or null when nothing is asked of it. What can't be read says nothing: opening decides. */
 async function forCrew(businessUserId) {
   if (!binds()) return null;
-  const where = next(...await Promise.all([routes(), written()]));
+  const list = await routes();
+  const where = next(list, ...await Promise.all([written(), besideThem()]));
   const of = (more) => ({ open: true, text: null, commitment: null, capacity: null, min_homes: null, ...more });
   if (where.needs.length || (where.crew && String(businessUserId) !== String(where.crew))) return of({ open: false, text: WAIT });
+  // At the prices of the last route: a day with other prices can get another answer when it opens. No word of our limits.
+  const room = roomNext(where, list, await require('./paidRoutes').standing(), businessUserId);
+  if (room && !room.fits) return of({ open: false, text: require('./paidRoutes').TEXT.crew.paused });
   if (where.trial === 'trial_a') return of({ commitment: 'guaranteed', capacity: RULES.trial_a.capacity, text: `The first paid day is for ${RULES.trial_a.capacity} homes, and you come in any case.` });
   if (where.trial === 'trial_b') return of({ commitment: 'conditional', ...RULES.trial_b, text: `The second paid day is for ${RULES.trial_b.capacity} homes and goes ahead once ${RULES.trial_b.min_homes} reserve.` });
   return null;
@@ -225,11 +265,13 @@ function canWrite(list, notes) {
 
 /** GET /api/admin/street-days/pilot-steps */
 async function page() {
-  const [list, notes] = await Promise.all([routes(), written()]);
-  const where = next(list, notes);
+  const [list, notes, beside] = await Promise.all([routes(), written(), besideThem()]);
+  const where = next(list, notes, beside);
   const money = await require('./paidRoutes').standing().catch(() => null);
-  const text = where.needs.length ? null : `The next route is number ${where.number}: ${where.trial === 'routes' ? 'a day like the ones before' : where.trial === 'trial_a' ? 'Trial A, two guaranteed visits and no paid extra work' : 'Trial B, three homes that all have to come'}. It opens only while all three gates are open.`;
-  return { allowed: STAGES[allowed() - 1] || null, next: { number: where.number, trial: where.trial, needs: where.needs, text, same_crew: Boolean(where.crew) }, attempts: where.attempts, required: binds(),
+  const room = roomNext(where, list, money);
+  const needs = [...where.needs, ...(room?.text ? [room.text] : [])];
+  const text = needs.length ? null : `The next route is number ${where.number}: ${where.trial === 'routes' ? 'a day like the ones before' : where.trial === 'trial_a' ? 'Trial A, two guaranteed visits and no paid extra work' : 'Trial B, three homes that all have to come'}. It opens only while all three gates are open.${where.trial === 'trial_a' ? '' : ' Opening keeps no room. Prices that need a look and paid add-ons aren\'t counted then, so a day with them can still run out of room before its minimum.'}`;
+  return { allowed: STAGES[allowed() - 1] || null, next: { number: where.number, trial: where.trial, needs, text, same_crew: Boolean(where.crew) }, attempts: where.attempts, required: binds(),
     routes: list.filter((route) => route.state !== 'dead').map((route) => ({ number: route.number, trial: route.trial, crew_day_id: route.day.id, title: route.day.title, date_text: rules.formatDay(route.day.service_date), state: route.state === 'opening' ? 'active' : route.state, ran: route.ran, why: whyNotRun(route),
       homes_paid: paidHomes(route), reconciled: notes.some((note) => note.key === 'reconciled' && String(note.crew_day_id) === String(route.day.id)), waits_for: route.state === 'over' ? unsettled(route) : null })),
     can_write: canWrite(list, notes), fields: Object.fromEntries(Object.entries(WRITTEN).map(([key, { title, fields }]) => [key, { title, fields }])), written: notes,
@@ -259,4 +301,4 @@ async function write(userId, body = {}) {
   return page();
 }
 
-module.exports = { RULES, STAGES, allowed, next, misfit, mustFit, offerMustFit, take, forCrew, mustKeep, mayAddExtras, page, write };
+module.exports = { RULES, STAGES, allowed, next, misfit, mustFit, offerMustFit, visitsToHold, take, forCrew, mustKeep, mayAddExtras, page, write };

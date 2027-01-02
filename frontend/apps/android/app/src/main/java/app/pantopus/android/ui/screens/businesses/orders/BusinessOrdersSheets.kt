@@ -51,11 +51,14 @@ import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.api.models.orders.RewardBackDto
 import app.pantopus.android.ui.components.PantopusCheckbox
+import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.businesses.catalog.CatalogSizeRestockDialog
 import app.pantopus.android.ui.screens.businesses.catalog.OptionStockMenu
+import app.pantopus.android.ui.screens.businesses.catalog.SizeStock
 import app.pantopus.android.ui.screens.businesses.money.MoneySegmented
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.orders.CommerceBanner
@@ -93,8 +96,17 @@ internal fun BusinessOrdersSheets(
                     onDismiss = { viewModel.open(null) },
                 )
             }
-        is OrdersSheet.Decline -> ui.order(sheet.orderId)?.let { DeclineSheet(it, ui, viewModel) }
-        is OrdersSheet.Refund -> ui.order(sheet.orderId)?.let { OrderRefundSheet(it, sheet.askId, ui, viewModel) }
+        is OrdersSheet.Decline ->
+            ui.order(sheet.orderId)?.let {
+                ClosesOnceMoved(it, busy = it.id in ui.working, counted = it.refundedCents) { viewModel.movedMeanwhile(it) }
+                DeclineSheet(it, ui, viewModel)
+            }
+        is OrdersSheet.Refund ->
+            ui.order(sheet.orderId)?.let {
+                // One that was sent, or is told apart already, looks after itself.
+                ClosesOnceMoved(it, busy = it.id in ui.working || ui.refund != null) { viewModel.movedMeanwhile(it) }
+                OrderRefundSheet(it, sheet.askId, ui, viewModel)
+            }
         is OrdersSheet.SayNo -> ui.order(sheet.orderId)?.let { SayNoSheet(it, ui, viewModel) }
     }
 }
@@ -202,6 +214,17 @@ private fun StockSheet(
     val palette = commercePalette
     val rows = ui.stock.rows
     val error = ui.stock.error
+    // The item whose sizes are asked for, in place of its switch.
+    var restocking by remember { mutableStateOf<StockRow?>(null) }
+    // For someone who may not change items: how often each item's sizes were asked one by one.
+    var askSizes by remember { mutableStateOf(mapOf<String, Int>()) }
+    restocking?.let { row ->
+        row.counts?.let { counts ->
+            CatalogSizeRestockDialog(row.name, counts, onDismiss = { restocking = null }) { sizes, done ->
+                viewModel.restock(row.id, counts.groupId, sizes, done)
+            }
+        }
+    }
     OrdersSheetFrame(
         title = "Sold out items",
         text = "One tap shows an item as sold out on your page, the map and your live Moments.",
@@ -226,8 +249,23 @@ private fun StockSheet(
             else ->
                 rows.forEachIndexed { index, row ->
                     if (index > 0) HorizontalDivider(color = palette.borderSubtle)
-                    StockLine(row, working = row.id in ui.stock.working) { viewModel.setInStock(row.id, !row.inStock) }
-                    OptionStockMenu(row.id, row.name, row.groups, working = row.id in ui.stock.working) { inStock, option ->
+                    StockLine(row, working = row.id in ui.stock.working) {
+                        when {
+                            row.inStock || !row.asksBySize -> viewModel.setInStock(row.id, !row.inStock)
+                            ui.editsItems == true -> restocking = row
+                            else -> askSizes = askSizes + (row.id to (askSizes[row.id] ?: 0) + 1)
+                        }
+                    }
+                    OptionStockMenu(
+                        row.id,
+                        row.name,
+                        row.groups,
+                        working = row.id in ui.stock.working,
+                        sizes =
+                            SizeStock(row.counts, askSizes[row.id] ?: 0) { count, seen, option ->
+                                viewModel.countSize(row.id, option, count, seen)
+                            },
+                    ) { inStock, option ->
                         viewModel.setInStock(row.id, inStock, option)
                     }
                 }
@@ -308,6 +346,12 @@ private fun declineWords(
             "The customer's card hold is let go, and what their gift card paid goes back to it. They see the reason you pick."
         isNew && order.isPrepaid -> "The customer's card hold is let go and nothing is charged. They see the reason you pick."
         isNew -> "Nothing has been paid. The customer sees the reason you pick."
+        // One the shop brings or ships: what was left out is back already, and whoever is on the way with it hears of it.
+        order.isPrepaid && order.isSent -> {
+            val rest = MoneyText.money(order.totalCents - (order.refundedCents ?: 0))
+            val money = if ((order.refundedCents ?: 0) > 0) "the rest of their money back, $rest" else "all of their money back"
+            "The customer gets $money. They see the reason you pick.${order.toldToBringItBack}"
+        }
         order.isPrepaid -> "The customer gets all of their money back. They see the reason you pick."
         else -> "Nothing has been paid yet. The customer sees the reason you pick."
     }
@@ -378,16 +422,93 @@ private fun DeclineSheet(
     }
 }
 
-/** Where the money goes: a gift card that paid part of it gets its part back first. */
+/** Where the money goes: a gift card that paid part of it gets its part back first, or as the server says it. */
 private fun refundWords(order: BusinessOrderDto): String {
     val who = order.customer?.firstName ?: "the customer"
     val card = "the card $who paid with"
     return when {
         order.giftCard == null -> "It goes back to $card. This can't be undone."
         order.amountDueCents == 0 -> "It goes back on the gift card $who paid with. This can't be undone."
+        order.giftCard?.refundText != null -> "${order.giftCard?.refundText} This can't be undone."
         else -> "It goes back on the gift card first, then to $card. This can't be undone."
     }
 }
+
+/** All that is left of one still to be brought or shipped, also typed as a part, ends it. What a gift card's part comes to only the server knows. */
+private fun endsDelivery(
+    order: BusinessOrderDto,
+    cents: Int?,
+    left: Int,
+): String? {
+    if (!order.isSent || order.status in OrderStatus.CLOSED || cents == null) return null
+    return when {
+        cents == left -> "This cancels the order."
+        order.giftCard != null -> "If nothing more can go back after this, it cancels the order."
+        else -> return null
+    } + order.toldToBringItBack
+}
+
+/** What a request is about, where that is less than what is left: they chose what was missing from a sealed order. */
+private fun BusinessOrderDto.askedPart(left: Int): Int? =
+    refundAsk?.refund?.amountCents?.takeIf { delivery?.seal != null && it in 1 until left }
+
+private val BusinessOrderDto.tip: String? get() = tipCents.takeIf { it > 0 }?.let(MoneyText::money)
+
+private fun BusinessOrderDto.tooMuch(most: Int): String =
+    if (tip == null) {
+        "Only ${MoneyText.money(most)} is left to refund."
+    } else {
+        "A part can be up to ${MoneyText.money(most)}. To give the tip back too, choose “All of it”."
+    }
+
+/** All of it, the tip too, or a part up to [most]. */
+@Suppress("LongParameterList")
+@Composable
+private fun RefundHowMuch(
+    order: BusinessOrderDto,
+    most: Int,
+    part: Boolean,
+    onPart: (Boolean) -> Unit,
+    amount: String,
+    onAmount: (String) -> Unit,
+) {
+    if (most > 0 || part) {
+        MoneySegmented(
+            options = listOf("All of it", "A part"),
+            selectedIndex = if (part) 1 else 0,
+            onSelect = { onPart(it == 1) },
+            testTagPrefix = "businessOrders.refund.mode",
+        )
+    }
+    if (!part) {
+        order.tip?.let { RefundTip(if (most == 0) "Only the $it tip is left to go back." else "The $it tip goes back too.") }
+        return
+    }
+    val tooMuch = (MoneyText.centsFromDollars(amount) ?: 0) > most
+    PantopusTextField(
+        label = "Amount to refund ($)",
+        value = amount,
+        onValueChange = onAmount,
+        placeholder = "Up to ${MoneyText.money(most)}",
+        state = if (tooMuch) PantopusFieldState.Error(order.tooMuch(most)) else PantopusFieldState.Default,
+        keyboardType = KeyboardType.Decimal,
+        fieldTestTag = "businessOrders.refund.amount",
+    )
+    if (!tooMuch) {
+        val stays = order.tip?.let { " The $it tip stays with the business." }.orEmpty()
+        RefundTip("Up to ${MoneyText.money(most)}.$stays")
+    }
+}
+
+@Composable
+private fun RefundTip(words: String) =
+    Text(
+        words,
+        color = commercePalette.textSecondary,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        modifier = Modifier.testTag("businessOrders.refund.tip"),
+    )
 
 /** A refund of a paid order, all of it or a part, for whoever may move the business's money. */
 @Composable
@@ -403,13 +524,17 @@ private fun OrderRefundSheet(
     }
     val left = order.totalCents - (order.refundedCents ?: 0)
     // Another figure, another decision: nothing chosen for the last one stays.
-    var part by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(false) }
-    var amount by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf("") }
+    // A request about what was missing from a sealed order starts with its own amount.
+    val asked = remember(order.id, ui.refundSeen) { order.takeIf { askId != null }?.askedPart(left) }
+    var part by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(asked != null) }
+    var amount by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(asked?.let(MoneyText::dollarsField).orEmpty()) }
     // Whether the punch-card reward they used comes back too. The line stays when a live message, which leaves it out, takes the order's place.
     var givesReward by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(true) }
     val used = remember(order.id, ui.refundSeen) { order.rewardBack }
     val working = order.id in ui.working
-    val cents = if (part) MoneyText.centsFromDollars(amount)?.takeIf { it in 1..left } else left
+    // The most a part can be: what is left without the tip, which goes back only with all of it.
+    val most = (left - order.tipCents).coerceAtLeast(0)
+    val cents = if (part) MoneyText.centsFromDollars(amount)?.takeIf { it in 1..most } else left
     OrdersSheetFrame(
         title = "Refund ${order.orderNumber}",
         text = refundWords(order),
@@ -419,27 +544,15 @@ private fun OrderRefundSheet(
         error = ui.sheetError,
     ) {
         order.returnedNote?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("businessOrders.refund.returnedNote")) }
-        MoneySegmented(
-            options = listOf("All of it", "A part"),
-            selectedIndex = if (part) 1 else 0,
-            onSelect = { part = it == 1 },
-            testTagPrefix = "businessOrders.refund.mode",
-        )
-        if (part) {
-            PantopusTextField(
-                label = "Amount to refund ($)",
-                value = amount,
-                onValueChange = { amount = it },
-                placeholder = "Up to ${MoneyText.money(left)}",
-                keyboardType = KeyboardType.Decimal,
-                fieldTestTag = "businessOrders.refund.amount",
-            )
-        }
+        RefundHowMuch(order, most, part, onPart = { part = it }, amount = amount, onAmount = { amount = it })
         // Asked only of a refund that brings back all there is.
         val reward = used?.takeIf { !part || (cents ?: 0) >= it.allBackCents }
         reward?.let { RewardLine(it, on = givesReward, enabled = !working) { on -> givesReward = on } }
         // "A full refund cancels this order."
         order.refundAsk?.refundNote?.takeIf { cents == left }?.let { CommerceBanner(it, CommerceTone.Wait) }
+        endsDelivery(order, cents, left)?.let {
+            CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("businessOrders.refund.endsDelivery"))
+        }
         CommerceButton(
             title = if (cents != null) "Refund ${MoneyText.money(cents)}" else "Refund",
             onClick = { viewModel.refund(order.id, cents.takeIf { part }, askId, givesReward.takeIf { reward?.canGive == true }) },

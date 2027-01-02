@@ -72,44 +72,55 @@ class TokenAuthenticator
                 if (rejection?.code == AuthErrorCodes.UNAUTHORIZED && !rejection.purpose.isNullOrBlank()) return null
             }
 
-            synchronized(lock) {
-                // Bail out of pathological loops: if we've already retried this
-                // request twice and it still 401s, the (just-refreshed) token is
-                // being rejected too — the session is dead. Carry the backend
-                // code (e.g. SESSION_REVOKED from verifyToken) into the sign-out.
-                if (responseCount(response) >= MAX_ATTEMPTS) {
-                    val reason = SessionEndReason.fromCode(peekErrorCode(response))
-                    runBlocking { authRepositoryProvider.get().signOut(reason = reason) }
-                    return null
-                }
-
-                // Another thread may have refreshed while we waited on the lock.
-                val current = runBlocking { tokenStorage.accessToken() }
-                if (!current.isNullOrBlank() && current != failedToken) {
-                    return response.request.withBearer(current)
-                }
-
-                // We are the designated refresher.
-                return when (val outcome = runBlocking { authRepositoryProvider.get().refreshTokens() }) {
-                    is AuthRepository.RefreshOutcome.Rotated ->
-                        response.request.withBearer(outcome.accessToken)
-                    is AuthRepository.RefreshOutcome.AuthRejected -> {
-                        // Refresh token expired/revoked/replayed — sign out with
-                        // the backend's code so the UI can explain why.
-                        runBlocking { authRepositoryProvider.get().signOut(reason = outcome.reason) }
-                        null
+            val reason =
+                synchronized(lock) {
+                    // Bail out of pathological loops: if we've already retried this
+                    // request twice and it still 401s, the (just-refreshed) token is
+                    // being rejected too — the session is dead. Carry the backend
+                    // code (e.g. SESSION_REVOKED from verifyToken) into the sign-out.
+                    if (responseCount(response) >= MAX_ATTEMPTS) {
+                        return@synchronized SessionEndReason.fromCode(peekErrorCode(response))
                     }
-                    AuthRepository.RefreshOutcome.Transient ->
-                        // Offline/timeout/5xx — do NOT sign out. Surface the
-                        // failure as a NON-RETRIABLE network error so callers /
-                        // restore() preserve the session. Non-retriable is key:
-                        // letting RetryInterceptor re-drive the GET would replay
-                        // the (possibly already-rotated) refresh token and risk a
-                        // TOKEN_REUSE logout.
-                        throw NonRetriableIOException("Token refresh failed transiently; session preserved")
+
+                    // Another thread may have refreshed while we waited on the lock.
+                    val current = runBlocking { tokenStorage.accessToken() }
+                    if (!current.isNullOrBlank() && current != failedToken) {
+                        return response.request.withBearer(current)
+                    }
+
+                    // We are the designated refresher.
+                    when (val outcome = runBlocking { authRepositoryProvider.get().refreshTokens() }) {
+                        is AuthRepository.RefreshOutcome.Rotated ->
+                            return response.request.withBearer(outcome.accessToken)
+                        is AuthRepository.RefreshOutcome.AuthRejected ->
+                            signOutReason(SessionEndReason.fromCode(peekErrorCode(response)), outcome.reason)
+                        AuthRepository.RefreshOutcome.Transient ->
+                            // Offline/timeout/5xx — do NOT sign out. Surface the
+                            // failure as a NON-RETRIABLE network error so callers /
+                            // restore() preserve the session. Non-retriable is key:
+                            // letting RetryInterceptor re-drive the GET would replay
+                            // the (possibly already-rotated) refresh token and risk a
+                            // TOKEN_REUSE logout.
+                            throw NonRetriableIOException("Token refresh failed transiently; session preserved")
+                    }
                 }
+            // Account cleanup can join another request waiting for this monitor.
+            runBlocking {
+                if (tokenStorage.accessToken() == failedToken) authRepositoryProvider.get().signOut(reason = reason)
             }
+            return null
         }
+
+        // Either response can be the one that ends access to saved work.
+        private fun signOutReason(
+            original: SessionEndReason,
+            refresh: SessionEndReason,
+        ): SessionEndReason =
+            when {
+                original.discardsReports != refresh.discardsReports -> if (original.discardsReports) original else refresh
+                original.isSecurity && !refresh.isSecurity -> original
+                else -> refresh
+            }
 
         private fun Request.withBearer(token: String): Request? {
             val guard = tag(AuthenticatedDispatchGuard::class.java) ?: return newBuilder().header("Authorization", "Bearer $token").build()

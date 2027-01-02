@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building2, CalendarClock, ChevronRight, ScanLine, SlidersHorizontal } from 'lucide-react';
+import { Building2, CalendarClock, ChevronRight, MapPin, ScanLine, SlidersHorizontal } from 'lucide-react';
 import { useBusinessData } from '@/components/business/useBusinessData';
 import {
   OverviewTab,
@@ -25,6 +25,7 @@ import {
   QuotesTab,
 } from '@/components/business/tabs';
 import BusinessCommandCenter from '@/components/business/home/BusinessCommandCenter';
+import { useBusinessNeedsYou } from '@/components/business/home/useBusinessNeedsYou';
 import { useBusinessWaiting } from '@/components/business/home/useBusinessWaiting';
 import { useKeepBusinessState } from '@/components/nav/BusinessState';
 import MoneyTab from '@/components/business/tabs/MoneyTab';
@@ -36,8 +37,10 @@ import BusinessFileTab from '@/components/business/tabs/BusinessFileTab';
 import MailOffersTab from '@/components/business/mail/MailOffersTab';
 import ScanCouponPanel from '@/components/business/mail/ScanCouponPanel';
 import { useFeatureFlag, useFeatureFlagState } from '@/hooks/useFeatureFlag';
+import { localRequestsPath, useLocalRequestsOn } from '@/lib/localRequests';
 import { useInsightsV2 } from '@/components/business/insights/useBusinessInsights';
-import { BUSINESS_TABS, businessSectionOf, businessSectionsFor, businessTabHref, businessTabsFor, catalogTitle, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
+import { AskBar } from '@/components/hub/TodayAskBar';
+import { BUSINESS_TABS, businessAskPath, businessSectionOf, businessSectionsFor, businessTabHref, businessTabsFor, catalogTitle, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import { safeRedirectPath } from '@/lib/auth-utils';
 import { schedulingHref } from '@/components/scheduling/schedulingOwner';
@@ -159,8 +162,10 @@ export default function BusinessDashboardPage() {
   const orders = useBusinessOrdersLive(businessId, access.hasAccess && access.permissions.includes('orders.manage'), pendingOrders, orderArrived, refresh);
   // What else waits, on Home's lines and Orders & Work's sub-tabs: only for someone who may open that list.
   const opens = (key: BusinessTabKey) => tabs.some((t) => t.key === key);
+  const needs = useBusinessNeedsYou(businessId, { drawn: !loading && access.hasAccess && section.key === 'home', orders: orders.pending });
+  // Home has its own list now; the counts are for the sub-tabs, and for Home while that list can't be read.
   const asked = useBusinessWaiting(businessId, {
-    drawn: !loading && access.hasAccess && (section.key === 'home' || section.key === 'work'), bookings: opens('bookings'), quotes: opens('quotes') && can('quotes.manage'),
+    drawn: !loading && access.hasAccess && ((section.key === 'home' && needs.missing) || section.key === 'work'), bookings: opens('bookings'), quotes: opens('quotes') && can('quotes.manage'),
   });
   const waiting = { ...asked, orders: orders.pending, pickups: pickupWaiting, refunds: refundAsks, tables: tableRequests, crewDays: crewDayRequests };
   // Catalog links: an import to start (?import=url), and the way back from a register's own page (?pos=connected&ticket=…),
@@ -183,6 +188,8 @@ export default function BusinessDashboardPage() {
   const forgetCatalogLink = useCallback(() => setCatalogLink(NO_CATALOG_LINK), []);
   // Booking setup is the business's booking page, services and team hours: for whoever runs its bookings, as on the phones.
   const bookingSetup = can('bookings.manage') && !isLaunchCutPath('/app/scheduling/event-types');
+  // Local requests: which new public tasks are shown to the business, for whoever may send its quotes.
+  const localRequestsOn = useLocalRequestsOn(can('quotes.manage'));
   const payoutsHref = !access.isOwner ? null : money ? `${businessTabHref(businessId, 'money')}&section=payouts` : businessTabHref(businessId, 'payments');
   const blockedTabLabel = BUSINESS_TABS.find((t) => t.key === tab)?.label || 'this section';
 
@@ -376,7 +383,7 @@ export default function BusinessDashboardPage() {
           </div>
         )}
         {/* Hours & booking: the hours (Locations & Hours), and one tap to the ordering settings and the booking setup. */}
-        {tabAllowed && tab === 'locations' && ((commerceSettings && access.permissions.includes('orders.manage')) || bookingSetup) && (
+        {tabAllowed && tab === 'locations' && ((commerceSettings && access.permissions.includes('orders.manage')) || bookingSetup || localRequestsOn) && (
           <div className="mb-4 grid gap-3 sm:grid-cols-2" data-testid="hours-booking-links">
             {commerceSettings && access.permissions.includes('orders.manage') && (
               <button type="button" onClick={() => setOrderingOpen(true)} data-testid="hours-ordering-settings"
@@ -400,6 +407,17 @@ export default function BusinessDashboardPage() {
                 <ChevronRight className="h-4 w-4 shrink-0 text-app-muted" aria-hidden />
               </Link>
             )}
+            {localRequestsOn && (
+              <Link href={localRequestsPath(businessId)} data-testid="hours-local-requests"
+                className="flex items-center gap-3 rounded-xl border border-app bg-surface px-4 py-3 transition hover:bg-surface-raised">
+                <MapPin className="h-5 w-5 shrink-0 text-violet-600" aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-app">Local requests</span>
+                  <span className="block text-xs text-app-secondary">New local tasks you want to see, how far, and a pause</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-app-muted" aria-hidden />
+              </Link>
+            )}
           </div>
         )}
         {orderingOpen && commerceSettings && (
@@ -419,7 +437,10 @@ export default function BusinessDashboardPage() {
         )}
         {!tabAllowed && tab === 'payments' && can('finance.view') && <PayoutHelpForTeam />}
         {tabAllowed && tab === 'overview' && business && (
-          <BusinessCommandCenter businessId={businessId} businessName={business.name || 'your business'} waiting={waiting} opens={opens} can={can} isOwner={access.isOwner}
+          <div className="mb-4"><AskBar href={businessAskPath(businessId)} words={`Ask about ${business.name || 'your business'}`} testId="business.askBar" /></div>
+        )}
+        {tabAllowed && tab === 'overview' && business && (
+          <BusinessCommandCenter businessId={businessId} businessName={business.name || 'your business'} waiting={waiting} needs={needs} opens={opens} can={can} isOwner={access.isOwner}
             hub={moneyHub.data ?? null} moneyOn={money} moneyKnown={!moneyHub.isPending} />
         )}
         {tabAllowed && tab === 'overview' && business && profile && (

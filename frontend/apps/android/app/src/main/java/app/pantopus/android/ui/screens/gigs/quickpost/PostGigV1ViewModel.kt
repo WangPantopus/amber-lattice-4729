@@ -10,10 +10,12 @@ import app.pantopus.android.data.api.models.geo.GeoSuggestion
 import app.pantopus.android.data.api.models.geo.NormalizedAddress
 import app.pantopus.android.data.api.models.gigs.CreateGigBody
 import app.pantopus.android.data.api.models.gigs.CreateGigLocation
+import app.pantopus.android.data.api.models.gigs.GigBidDto
 import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.gigs.GigItemDto
 import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.api.net.refusesStoredCopy
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.GeoApi
 import app.pantopus.android.data.deals.DealSwitches
@@ -32,6 +34,8 @@ import app.pantopus.android.ui.screens.compose.gig.following
 import app.pantopus.android.ui.screens.compose.gig.toPicks
 import app.pantopus.android.ui.screens.compose.gig.typicalPrice
 import app.pantopus.android.ui.screens.gigs.GigsCategory
+import app.pantopus.android.ui.screens.gigs.checkout.GigPaymentIdentitySource
+import app.pantopus.android.ui.screens.gigs.gigInstant
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -39,6 +43,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -152,9 +158,9 @@ data class PostGigV1Form(
     val isUrgent: Boolean = false,
     /** Comma-separated, exactly like RN's single text input. */
     val tags: String = "",
-    /** Optional "must be done by" date (`deadline`). Null ⇒ omitted. */
+    /** Optional "must be done by" date. A quiet edit can also clear it. */
     val deadline: LocalDateTime? = null,
-    /** Hours, free-text so an empty field means "omit". */
+    /** Hours. A quiet edit can clear the previous duration. */
     val estimatedDuration: String = "",
     val items: List<PostGigV1Item> = emptyList(),
 ) {
@@ -232,6 +238,8 @@ sealed interface PostGigV1UiState {
 }
 
 sealed interface PostGigV1Event {
+    data object CloseEditor : PostGigV1Event
+
     data class Posted(
         val gigId: String,
     ) : PostGigV1Event
@@ -245,6 +253,7 @@ class PostGigV1ViewModel
         private val filesRepo: FilesRepository,
         private val geoApi: GeoApi,
         savedStateHandle: SavedStateHandle,
+        private val identities: GigPaymentIdentitySource,
         private val deals: DealsRepository? = null,
     ) : ViewModel() {
         /**
@@ -256,6 +265,7 @@ class PostGigV1ViewModel
 
         /** Drives the "Edit gig" title + "Save" CTA on the shell. */
         val isEditMode: Boolean = editGigId != null
+        val quietEdit: Boolean = isEditMode && savedStateHandle.get<Boolean>(QUIET_EDIT_KEY) == true
 
         private val _state =
             MutableStateFlow<PostGigV1UiState>(
@@ -270,11 +280,12 @@ class PostGigV1ViewModel
         // filled form on retry (mirrors iOS, where the form survives .error).
         private var lastForm: PostGigV1Form? = null
 
-        // The edited task's own address and point. While the location field
-        // still shows it, a save leaves the stored location alone.
-        private var loadedPlace: PostGigV1Place? = null
+        // Keep the original values while the form is open, including across a failed save.
+        private var original: GigDto? = null
+        private var loadedForm: PostGigV1Form? = null
 
         private var addressJob: Job? = null
+        private var includesJob: Job? = null
         private var addressRevision = 0
         private var typicalPriceJob: Job? = null
 
@@ -282,15 +293,37 @@ class PostGigV1ViewModel
         private val pendingPhotoBytes = mutableMapOf<String, PostGigV1PickedPhoto>()
         private val uploadJobs = mutableMapOf<String, Job>()
 
+        private val editSession = editGigId?.let { identities.scopeMarker() }
+
         init {
-            editGigId?.let(::loadForEdit)
+            if (editGigId != null) {
+                viewModelScope.launch {
+                    identities.changes.collect {
+                        if (!sameSession()) {
+                            lastForm = null
+                            original = null
+                            loadedForm = null
+                            _state.value = PostGigV1UiState.Loading
+                            cancelAddressSearch()
+                            includesJob?.cancel()
+                            uploadJobs.values.toList().forEach { it.cancel() }
+                            pendingPhotoBytes.clear()
+                            _pendingEvent.value = PostGigV1Event.CloseEditor
+                        }
+                    }
+                }
+                loadForEdit(editGigId)
+            }
         }
+
+        private fun sameSession(): Boolean = editSession == null || identities.scopeMarker() == editSession
 
         fun acknowledgeEvent() {
             _pendingEvent.value = null
         }
 
         fun retry() {
+            if (!sameSession()) return
             val stashed = lastForm
             // P4 — a failed edit-mode *load* has no stashed form: re-fetch
             // instead of dropping the user into a blank create form.
@@ -325,7 +358,6 @@ class PostGigV1ViewModel
 
         // MARK: - What the job includes (docs/product/deal-agent, section 3)
 
-        private var includesJob: Job? = null
         private var choseIncludes = false
 
         /** The rows that were tapped here; the others follow the task's words. */
@@ -433,7 +465,13 @@ class PostGigV1ViewModel
         }
 
         fun updateScheduledAt(date: LocalDateTime) {
-            updateForm { it.copy(scheduledAt = date) }
+            val span = original?.windowLength()
+            updateForm { form ->
+                // Move a deadline that closes this window. Leave any independently chosen deadline alone.
+                val deadline =
+                    if (span != null && form.deadline == form.scheduledAt.plusElapsed(span)) date.plusElapsed(span) else form.deadline
+                form.copy(scheduledAt = date, deadline = deadline)
+            }
         }
 
         /**
@@ -444,7 +482,7 @@ class PostGigV1ViewModel
         fun updateLocation(location: String) {
             val current = _state.value as? PostGigV1UiState.Content ?: return
             if (location == current.form.location) return
-            val restored = loadedPlace?.takeIf { it.address == location }
+            val restored = loadedForm?.place?.takeIf { it.address == location }
             updateForm { it.copy(location = location, place = restored) }
             if (restored != null) cancelAddressSearch() else searchAddresses(location)
         }
@@ -587,6 +625,8 @@ class PostGigV1ViewModel
          * uploading / failed (tap-to-retry) / uploaded-URL states.
          */
         fun addPickedPhoto(picked: PostGigV1PickedPhoto) {
+            // A picker uploads publicly before Save. Only the guarded PATCH may change a quiet task.
+            if (quietEdit || !sameSession()) return
             val content = _state.value as? PostGigV1UiState.Content ?: return
             if (content.form.photos.size >= PostGigV1SampleData.MAX_PHOTOS) return
             val id = "photo-${UUID.randomUUID()}"
@@ -607,7 +647,7 @@ class PostGigV1ViewModel
 
         /** P0.2 — retry a failed upload tile (bytes are still held). */
         fun retryPhotoUpload(id: String) {
-            if (pendingPhotoBytes[id] == null) return
+            if (quietEdit || !sameSession() || pendingPhotoBytes[id] == null) return
             updatePhoto(id) { it.copy(status = PostGigV1PhotoStatus.Uploading) }
             startUpload(id)
         }
@@ -661,98 +701,37 @@ class PostGigV1ViewModel
          */
         private fun loadForEdit(gigId: String) {
             viewModelScope.launch {
-                when (val result = repo.detail(gigId)) {
-                    is NetworkResult.Success -> {
-                        val gig = result.data.gig
-                        val form = formFrom(gig)
-                        val latitude = gig.location?.latitude ?: gig.latitude
-                        val longitude = gig.location?.longitude ?: gig.longitude
-                        // A task stored at (0, 0) has no real point: its editor asks for an address.
-                        loadedPlace =
-                            if (latitude != null && longitude != null) {
-                                PostGigV1Place(address = form.location, latitude = latitude, longitude = longitude)
-                                    .takeUnless { latitude == 0.0 && longitude == 0.0 }
-                            } else {
-                                null
-                            }
-                        _state.value = PostGigV1UiState.Content(form = form.copy(place = loadedPlace))
-                        loadIncludes()
+                val gig = readOpenTask(gigId) ?: return@launch
+                val form = formFrom(gig)
+                val latitude = gig.location?.latitude ?: gig.latitude
+                val longitude = gig.location?.longitude ?: gig.longitude
+                // A task stored at (0, 0) has no real point: its editor asks for an address.
+                val place =
+                    if (latitude != null && longitude != null) {
+                        PostGigV1Place(address = form.location, latitude = latitude, longitude = longitude)
+                            .takeUnless { latitude == 0.0 && longitude == 0.0 }
+                    } else {
+                        null
                     }
-                    is NetworkResult.Failure ->
-                        _state.value = PostGigV1UiState.FatalError(result.error.message)
-                }
+                val loaded = form.copy(place = place)
+                original = gig
+                loadedForm = loaded
+                _state.value = PostGigV1UiState.Content(form = loaded)
+                loadIncludes()
             }
         }
 
-        /** P4 — map a loaded gig back onto the V1 form for editing. */
-        private fun formFrom(gig: GigDto): PostGigV1Form {
-            val priceType =
-                when (gig.payType) {
-                    "hourly" -> PostGigV1PriceType.Hourly
-                    "offers" -> PostGigV1PriceType.Free
-                    else -> PostGigV1PriceType.Flat
-                }
-            return PostGigV1Form(
-                category = GigsCategory.fromBackendKeyOrNull(gig.category) ?: GigsCategory.All,
-                storedCategory = gig.category?.takeIf { it.isNotBlank() },
-                title = gig.title,
-                description = gig.description.orEmpty(),
-                price = if (priceType == PostGigV1PriceType.Free) "" else formatPrice(gig.price),
-                priceType = priceType,
-                priceStyle = gig.priceStyle,
-                includes = gig.requirements?.associate { it.key to it.by },
-                scheduledAt = parseScheduledStart(gig.scheduledStart) ?: PostGigV1Form().scheduledAt,
-                location = gig.exactAddress ?: gig.pickupAddress ?: "",
-                photos =
-                    gig.attachments.orEmpty().mapIndexed { index, url ->
-                        PostGigV1Photo(
-                            id = "existing-$index",
-                            tone = PostGigV1PhotoTone.Neutral,
-                            status = PostGigV1PhotoStatus.Uploaded,
-                            url = url,
-                        )
-                    },
-                // A13.8 P5 — the rest of RN's prefill (`useGigForm.ts:90-116`).
-                cancellationPolicy = PostGigV1CancellationPolicy.fromWire(gig.cancellationPolicy),
-                isUrgent = gig.isUrgent == true,
-                tags = gig.tags.orEmpty().joinToString(", "),
-                deadline = parseScheduledStart(gig.deadline),
-                estimatedDuration = formatDuration(gig.estimatedDuration),
-                items =
-                    gig.items
-                        .orEmpty()
-                        .map {
-                            PostGigV1Item(
-                                name = it.name.orEmpty(),
-                                notes = it.notes.orEmpty(),
-                                budgetCap = it.budgetCapText.orEmpty(),
-                                preferredStore = it.preferredStore.orEmpty(),
-                            )
-                        }.filterNot { it.isEmpty },
-            )
-        }
+        fun hasUnsavedChanges(content: PostGigV1UiState.Content): Boolean =
+            if (quietEdit) content.form != loadedForm else content.isPostEnabled
 
-        private fun formatDuration(hours: Double?): String =
-            when {
-                hours == null || hours <= 0.0 -> ""
-                hours % 1.0 == 0.0 -> hours.toLong().toString()
-                else -> hours.toString()
+        private suspend fun readOpenTask(
+            gigId: String,
+            draft: PostGigV1Form? = null,
+        ): GigDto? =
+            repo.readForEdit(gigId, identities, ::sameSession, original.takeIf { draft != null }, quietEdit) { message, canRetry ->
+                lastForm = draft.takeIf { canRetry }
+                _state.value = PostGigV1UiState.FatalError(message)
             }
-
-        private fun formatPrice(price: Double?): String =
-            when {
-                price == null || price <= 0.0 -> ""
-                price % 1.0 == 0.0 -> price.toLong().toString()
-                else -> price.toString()
-            }
-
-        /** Backend timestamps ride ISO offsets; Supabase can also emit naive stamps. */
-        private fun parseScheduledStart(iso: String?): LocalDateTime? {
-            if (iso.isNullOrBlank()) return null
-            return runCatching {
-                OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime()
-            }.recoverCatching { LocalDateTime.parse(iso) }.getOrNull()
-        }
 
         /**
          * Validate, then create the gig via `POST /api/gigs`
@@ -772,21 +751,45 @@ class PostGigV1ViewModel
                 _state.value = current.copy(validationErrors = errors)
                 return
             }
+            val body = buildCreateBody(current.form, forEdit = isEditMode)
+            // Compare the same editor projection on both sides. Formatting a stored
+            // price or duration must never turn an unrelated edit into a price change.
+            val before = if (quietEdit) loadedForm?.let { buildCreateBody(it, forEdit = true) } else null
+            if (quietEdit && (before == null || before == body)) {
+                _pendingEvent.value = PostGigV1Event.CloseEditor
+                return
+            }
             _state.value = current.copy(validationErrors = emptyList(), isSubmitting = true)
-            viewModelScope.launch {
-                val body = buildCreateBody(current.form, forEdit = editGigId != null)
-                val result =
-                    if (editGigId == null) repo.create(body) else repo.update(editGigId, body)
-                when (result) {
-                    is NetworkResult.Success -> {
-                        val gigId = result.data.gig.id
-                        _state.value = current.copy(isSubmitting = false, postedGigId = gigId)
-                        _pendingEvent.value = PostGigV1Event.Posted(gigId)
+            viewModelScope.launch { saveTask(current, body, before) }
+        }
+
+        private suspend fun saveTask(
+            current: PostGigV1UiState.Content,
+            body: CreateGigBody,
+            before: CreateGigBody?,
+        ) {
+            if (editGigId != null && (original == null || readOpenTask(editGigId, current.form) == null)) return
+            val result =
+                when {
+                    editGigId == null -> repo.create(body)
+                    before != null -> repo.updateQuiet(editGigId, before, body.forEdit(original, quiet = true))
+                    else -> repo.update(editGigId, body.forEdit(original, quiet = false))
+                }
+            if (!sameSession()) return
+            when (result) {
+                is NetworkResult.Success -> {
+                    val gigId = result.data.gig.id
+                    if (editGigId != null && gigId != editGigId) {
+                        lastForm = null
+                        _state.value = PostGigV1UiState.FatalError("Reopen the task to check your changes.")
+                        return
                     }
-                    is NetworkResult.Failure -> {
-                        lastForm = current.form
-                        _state.value = PostGigV1UiState.FatalError(result.error.message)
-                    }
+                    _state.value = current.copy(isSubmitting = false, postedGigId = gigId)
+                    _pendingEvent.value = PostGigV1Event.Posted(gigId)
+                }
+                is NetworkResult.Failure -> {
+                    lastForm = current.form.takeUnless { isEditMode && (result.error.refusesStoredCopy || result.error.code == 409) }
+                    _state.value = PostGigV1UiState.FatalError(result.error.message)
                 }
             }
         }
@@ -799,9 +802,7 @@ class PostGigV1ViewModel
          * when a new address was picked, so an unchanged one keeps its stored
          * point, city, state and zip. A new task's price comes from its
          * [PostGigV1Form.way]; an edit's from its pay-type: Flat→`fixed`,
-         * Hourly→`hourly`, Free→`offers` with a true `price: 0` — the
-         * backend schema accepts zero (`Joi.number().min(0)`,
-         * `backend/routes/gigs.js:428` / `:644`).
+         * Hourly→`hourly`, Free→`offers`. A legacy offer can have an existing budget.
          */
         private fun buildCreateBody(
             form: PostGigV1Form,
@@ -809,6 +810,10 @@ class PostGigV1ViewModel
         ): CreateGigBody {
             val (payType, price) = if (forEdit) editedPrice(form) else postedPrice(form)
             val needNow = !forEdit && form.way == GigEngagementMode.InstantAccept
+            val moved = loadedForm?.scheduledAt != form.scheduledAt
+            val start = form.scheduledAt.atZone(ZoneId.systemDefault()).toInstant().takeIf { moved && !needNow }
+            val end = original?.windowLength()?.let { start?.plus(it) }
+            val deadline = form.deadline?.takeUnless { !quietEdit && it == loadedForm?.deadline }
             val tags = form.parsedTags
             val items = form.validItems.map { it.toDto() }
             return CreateGigBody(
@@ -818,8 +823,10 @@ class PostGigV1ViewModel
                 price = price,
                 payType = payType,
                 // Need now starts when someone accepts it, and tells people nearby at once.
-                scheduleType = if (needNow) "asap" else "scheduled",
-                scheduledStart = if (needNow) null else form.scheduledAt.atZone(ZoneId.systemDefault()).toInstant().toString(),
+                scheduleType = if (needNow) "asap" else "scheduled".takeIf { moved },
+                scheduledStart = start?.toString(),
+                timeWindowStart = start?.toString()?.takeIf { end != null },
+                timeWindowEnd = end?.toString(),
                 startsAsap = true.takeIf { needNow },
                 engagementMode = if (forEdit) null else form.way.wireValue,
                 holdPaymentMethodId = form.holdCard?.id.takeIf { needNow },
@@ -830,21 +837,18 @@ class PostGigV1ViewModel
                     form.photos.mapNotNull { it.url }.let { urls ->
                         if (forEdit) urls else urls.ifEmpty { null }
                     },
-                // `deadline` / `estimated_duration` can only be *set*: the
-                // update schema takes neither `null` (`gigs.js:646`), so an
-                // empty field is omitted rather than cleared. The list-shaped
-                // fields and the two flags always ride on an edit, otherwise
-                // the editor could add but never remove.
-                deadline = form.deadline?.atZone(ZoneId.systemDefault())?.toInstant()?.toString(),
+                // The quiet edit compares both forms before encoding intentional clears.
+                // Creates and ordinary edits still omit empty optional values.
+                deadline = deadline?.atZone(ZoneId.systemDefault())?.toInstant()?.toString(),
                 cancellationPolicy = form.cancellationPolicy.wire,
                 isUrgent = if (forEdit) form.isUrgent else form.isUrgent.takeIf { it },
                 tags = if (forEdit) tags else tags.ifEmpty { null },
                 estimatedDuration =
                     if (forEdit) form.estimatedDuration.trim().toDoubleOrNull()?.takeIf { it > 0.0 } else form.length?.hours,
                 items = if (forEdit) items else items.ifEmpty { null },
-                requirements = form.includes.toPicks(),
+                requirements = form.includes.takeUnless { forEdit && !choseIncludes }?.toPicks(),
                 location =
-                    form.place?.takeUnless { forEdit && it == loadedPlace }?.let { place ->
+                    form.place?.takeUnless { forEdit && it == loadedForm?.place }?.let { place ->
                         CreateGigLocation(
                             mode = "custom",
                             latitude = place.latitude,
@@ -869,7 +873,7 @@ class PostGigV1ViewModel
             when (form.priceType) {
                 PostGigV1PriceType.Flat -> "fixed" to enteredPrice(form)
                 PostGigV1PriceType.Hourly -> "hourly" to enteredPrice(form)
-                PostGigV1PriceType.Free -> "offers" to 0.0
+                PostGigV1PriceType.Free -> "offers" to (original?.takeIf { it.payType == "offers" }?.price ?: 0.0)
             }
 
         private fun PostGigV1Item.toDto(): GigItemDto =
@@ -900,7 +904,8 @@ class PostGigV1ViewModel
             if (form.title.isBlank()) {
                 errors += PostGigV1ValidationError(PostGigV1Field.Title, "Title is required.")
             }
-            if (form.description.trim().length < PostGigV1SampleData.DESCRIPTION_MIN_LENGTH) {
+            val keepDescription = quietEdit && form.description.trim() == loadedForm?.description?.trim()
+            if (!keepDescription && form.description.trim().length < PostGigV1SampleData.DESCRIPTION_MIN_LENGTH) {
                 errors +=
                     PostGigV1ValidationError(
                         PostGigV1Field.Description,
@@ -950,11 +955,184 @@ class PostGigV1ViewModel
             /** P4 — nav arg carrying the gig id when opened as an editor. */
             const val EDIT_GIG_ID_KEY = "editGigId"
 
+            /** Only the Insights action for a task without waiting offers sets this. */
+            const val QUIET_EDIT_KEY = "quiet"
+
             /** Add Home's address search: 3+ characters after a 300 ms pause. */
             private const val MIN_ADDRESS_QUERY_LENGTH = 3
             private const val ADDRESS_SEARCH_DEBOUNCE_MILLIS = 300L
         }
     }
+
+/** Keep the original editor fields so a quiet edit can send only what changed. */
+private fun formFrom(gig: GigDto): PostGigV1Form {
+    val priceType =
+        when (gig.payType) {
+            "hourly" -> PostGigV1PriceType.Hourly
+            "offers" -> PostGigV1PriceType.Free
+            else -> PostGigV1PriceType.Flat
+        }
+    return PostGigV1Form(
+        category = GigsCategory.fromBackendKeyOrNull(gig.category) ?: GigsCategory.All,
+        storedCategory = gig.category?.takeIf { it.isNotBlank() },
+        title = gig.title,
+        description = gig.description.orEmpty(),
+        price = if (priceType == PostGigV1PriceType.Free) "" else editableNumber(gig.price),
+        priceType = priceType,
+        priceStyle = gig.priceStyle,
+        includes = gig.requirements?.associate { it.key to it.by },
+        scheduledAt =
+            parseScheduledStart(gig.timeWindowStart)
+                ?: parseScheduledStart(gig.scheduledStart)
+                ?: PostGigV1Form().scheduledAt,
+        location = gig.exactAddress ?: gig.pickupAddress ?: "",
+        photos =
+            gig.attachments.orEmpty().mapIndexed { index, url ->
+                PostGigV1Photo(
+                    id = "existing-$index",
+                    tone = PostGigV1PhotoTone.Neutral,
+                    status = PostGigV1PhotoStatus.Uploaded,
+                    url = url,
+                )
+            },
+        // A13.8 P5 — the rest of RN's prefill (`useGigForm.ts:90-116`).
+        cancellationPolicy = PostGigV1CancellationPolicy.fromWire(gig.cancellationPolicy),
+        isUrgent = gig.isUrgent == true,
+        tags = gig.tags.orEmpty().joinToString(", "),
+        deadline = parseScheduledStart(gig.deadline),
+        estimatedDuration = editableNumber(gig.estimatedDuration),
+        items =
+            gig.items
+                .orEmpty()
+                .map {
+                    PostGigV1Item(
+                        name = it.name.orEmpty(),
+                        notes = it.notes.orEmpty(),
+                        budgetCap = it.budgetCapText.orEmpty(),
+                        preferredStore = it.preferredStore.orEmpty(),
+                    )
+                }.filterNot { it.isEmpty },
+    )
+}
+
+/** Backend timestamps ride ISO offsets; Supabase can also emit naive stamps. */
+private fun parseScheduledStart(iso: String?): LocalDateTime? {
+    if (iso.isNullOrBlank()) return null
+    return runCatching {
+        OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime()
+    }.recoverCatching { LocalDateTime.parse(iso) }.getOrNull()
+}
+
+/** Do not save over an intervening change or a newly accepted offer. */
+private suspend fun GigsRepository.readForEdit(
+    gigId: String,
+    identities: GigPaymentIdentitySource,
+    sameSession: () -> Boolean,
+    original: GigDto?,
+    quiet: Boolean,
+    onError: (String, Boolean) -> Unit,
+): GigDto? {
+    if (!sameSession()) return null
+    val reply = detail(gigId)
+    val poster = identities.paymentIdentity()?.userId
+    if (!sameSession()) return null
+    val gig =
+        when (reply) {
+            is NetworkResult.Success -> reply.data.gig
+            is NetworkResult.Failure -> {
+                onError(reply.error.message, !reply.error.refusesStoredCopy)
+                return null
+            }
+        }
+    val reason = editRefusal(gig, gigId, poster, original)
+    return when {
+        reason != null -> {
+            onError(reason, false)
+            null
+        }
+        !quiet && gig.userId == poster -> gig
+        else -> confirmEdit(gig, quiet, sameSession, onError)
+    }
+}
+
+/** The poster-only offer list also verifies a business teammate’s right to edit. */
+private suspend fun GigsRepository.confirmEdit(
+    gig: GigDto,
+    quiet: Boolean,
+    sameSession: () -> Boolean,
+    onError: (String, Boolean) -> Unit,
+): GigDto? {
+    val reply = bids(gig.id)
+    if (!sameSession()) return null
+    return when (reply) {
+        is NetworkResult.Failure -> {
+            onError(reply.error.message, !reply.error.refusesStoredCopy)
+            null
+        }
+        is NetworkResult.Success -> {
+            val issue = if (quiet) quietEditRefusal(gig, reply.data.bids) else null
+            if (issue != null) onError(issue, true)
+            gig.takeIf { issue == null }
+        }
+    }
+}
+
+private fun editRefusal(
+    gig: GigDto,
+    gigId: String,
+    poster: String?,
+    original: GigDto?,
+): String? {
+    val changed =
+        gig.updatedAt != original?.updatedAt || gig.scopeVersion != original?.scopeVersion ||
+            gig.userId != original?.userId || gig.priceStyle != original?.priceStyle
+    return when {
+        gig.id != gigId || poster == null || gig.userId.isNullOrBlank() -> "Open the task from the account that posted it."
+        gig.status != "open" || gig.acceptedBy != null -> "This task is no longer open for edits."
+        original != null && changed -> "This task changed. Retry to load the latest task and discard your edits."
+        else -> null
+    }
+}
+
+/** Only a PATCH carries the snapshot from opening the editor. */
+private fun CreateGigBody.forEdit(
+    original: GigDto?,
+    quiet: Boolean,
+) = copy(expectedUpdatedAt = original?.updatedAt?.takeIf { gigInstant(it) != null }, quietEdit = true.takeIf { quiet })
+
+/** Check the actual offers at entry and again before Save. The PATCH rechecks them under the task lock. */
+private fun quietEditRefusal(
+    gig: GigDto,
+    offers: List<GigBidDto>,
+): String? {
+    val closed = gig.deadline != null && gigInstant(gig.deadline)?.isAfter(Instant.now()) != true
+    return when {
+        closed || gig.priceStyle == GigPriceStyle.NEED_NOW || gigInstant(gig.updatedAt) == null ->
+            "Reopen this task to check whether it can still be edited."
+        offers.any { it.gigId != gig.id || it.id.isBlank() || it.status.isNullOrBlank() } ->
+            "We couldn’t check the latest offers. Try again."
+        // bid_count also includes withdrawn offers. Check whether any offer still needs an answer.
+        offers.any { it.status !in setOf("withdrawn", "expired", "rejected") } ->
+            "Open the task and review the latest offers first."
+        else -> null
+    }
+}
+
+private fun editableNumber(value: Double?): String =
+    when {
+        value == null || value <= 0.0 -> ""
+        value % 1.0 == 0.0 -> value.toLong().toString()
+        else -> value.toString()
+    }
+
+/** A window is elapsed time. Keep its duration even when a move crosses a clock change. */
+private fun GigDto.windowLength(): Duration? {
+    val start = gigInstant(timeWindowStart) ?: return null
+    val end = gigInstant(timeWindowEnd)?.takeIf { it > start } ?: return null
+    return Duration.between(start, end)
+}
+
+private fun LocalDateTime.plusElapsed(span: Duration): LocalDateTime = atZone(ZoneId.systemDefault()).plus(span).toLocalDateTime()
 
 /** Edit only: the task was posted under the older bidding and keeps its price types. */
 internal val PostGigV1Form.keepsBidding: Boolean

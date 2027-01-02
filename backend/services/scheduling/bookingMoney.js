@@ -11,8 +11,8 @@ const returnedRefunds = require('../returnedRefunds');
 const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
-const { businessTimeZone, money, payerShortName, readByIds } = require('../businessMoney/shared');
-const { chargeNowCents, MIN_CARD_CENTS, DECLINED, backText, cancelRefundCents, cancellationPayment, missedRefundCents, payoutAfter, supportUrl } = require('./schedulingPaymentsService');
+const { businessClock, money, payerShortName, readByIds } = require('../businessMoney/shared');
+const { chargeNowCents, MIN_CARD_CENTS, DECLINED, backText, cancelRefundCents, cancellationPayment, missedRefundCents, payoutAfter, supportUrl, LOOKED_AT } = require('./schedulingPaymentsService');
 const { heldForDeposit, schedulingOn } = require('./schedulingShared');
 
 const invoicePayments = () => require('../businessMoney/invoicePayments');
@@ -138,7 +138,8 @@ const DEPOSIT_FIELDS = 'id, amount_total, refunded_amount, payment_status, fee_b
   + 'requests:PaymentRefundRequest!payment_id(status), refunds:Refund!payment_id(refund_status)';
 // A deposit that was given back is settled too: the rest of the visit is still owed, on the deposit's terms.
 const DEPOSIT_SETTLED = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full']);
-const REFUND_OPEN = new Set(['pending', 'requires_action']);
+// Without a status it isn't known to be over, as in link_booking_balance.
+const refundOpen = (status) => !status || ['pending', 'requires_action'].includes(status);
 const DISPUTE_OVER = new Set(['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented']);
 
 function moneyRows(rows, includeBasis = false) {
@@ -219,6 +220,8 @@ async function cancelText(booking) {
 
 // ── The bill for what is left ────────────────────────────────
 
+/** Called from the shop's walk-in line. */
+const isWalkIn = (booking) => booking.policy_snapshot?.walk_in === true;
 const isOwing = (booking, described) => described?.balance_state === 'not_billed' && ['confirmed', 'completed'].includes(booking.status);
 
 /** True when the business can bill what is left of this booking now. */
@@ -229,7 +232,8 @@ function canCollect(booking, described) {
 /**
  * What a pay-link would ask for, when the business can't bill what is left only because its guest has no account: for
  * filling in the form the apps already have. Null when there is nothing to ask for, or this business has no pay-links.
- * @returns {Promise<{ booking_id: string, amount_cents: number, label: string }|null>} label: "Deep clean, Dec 14", what
+ * @returns {Promise<{ booking_id: string, amount_cents: number, label: string, at_shop?: boolean }|null>} at_shop: a walk-in,
+ *   whom no link can be sent to: its code is shown at the shop. label: "Deep clean, Dec 14", what
  *   the payer reads. booking_id goes back with the form, which makes the link this booking's bill (payLinkBill).
  */
 async function payLinkFor(booking, described, serviceName) {
@@ -237,9 +241,10 @@ async function payLinkFor(booking, described, serviceName) {
   const { PAY_LINK_MIN, PAY_LINK_MAX } = payLinks();
   const cents = described.balance_cents;
   if (cents < PAY_LINK_MIN || cents > PAY_LINK_MAX) return null;
-  const [on, zone] = await Promise.all([isFeatureEnabled('business_pay_links', String(booking.owner_id)), businessTimeZone(booking.owner_id)]);
+  const [on, zone] = await Promise.all([isFeatureEnabled('business_pay_links', String(booking.owner_id)), businessClock(booking.owner_id)]);
   if (!on) return null;
-  return { booking_id: booking.id, amount_cents: cents, label: `${(serviceName || 'Visit').slice(0, 200)}, ${DateTime.fromISO(booking.start_at, { zone }).toFormat('LLL d')}` };
+  return { booking_id: booking.id, amount_cents: cents, label: `${(serviceName || 'Visit').slice(0, 200)}, ${DateTime.fromISO(booking.start_at, { zone }).toFormat('LLL d')}`,
+    ...(isWalkIn(booking) ? { at_shop: true } : {}) };
 }
 
 /** The bill of a booking that isn't cancelled, or null. */
@@ -253,22 +258,37 @@ async function standingBill(booking) {
 /** Puts the bill on its booking, in place of none or a cancelled one, while it stands and no session of a package pays
  * for it. Answers the id of the bill it has. */
 async function linkBill(booking, invoiceId, expected) {
-  // The invoice can take time to save. Recheck its deposit immediately before
-  // attaching it, and condition the write on the same booking and payment.
-  const latest = await billTerms(booking);
-  if (latest.basis !== expected.basis || latest.paid !== expected.paid) throw paymentCheckFailed();
-  let query = supabaseAdmin.from('Booking').update({ balance_invoice_id: invoiceId })
-    .eq('id', booking.id).eq('owner_type', 'business').eq('owner_id', booking.owner_id)
-    .in('status', ['confirmed', 'completed']).is('package_credit_id', null);
-  for (const field of ['payment_id', 'invitee_user_id']) {
-    query = booking[field] == null ? query.is(field, null) : query.eq(field, booking[field]);
+  // An invoice may have taken time to save. Recheck the original booking and deposit
+  // against the bill under the same lock as the attachment, including on a second tap.
+  const terms = {
+    p_booking_id: booking.id,
+    p_business_id: booking.owner_id,
+    p_invoice_id: invoiceId,
+    p_version: booking.updated_at,
+    p_previous_id: booking.balance_invoice_id ?? null,
+    p_customer_id: booking.invitee_user_id ?? null,
+    p_deposit_id: booking.payment_id ?? null,
+    p_paid_cents: expected.paid,
+    p_basis: expected.basis ?? null,
+  };
+  // A lost reply can follow a committed attachment. Repeating the exact claim
+  // checks the same invoice under the booking lock before the sender acts on it.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let result;
+    try {
+      result = await supabaseAdmin.rpc('link_booking_balance', terms);
+    } catch {
+      continue;
+    }
+    if (result.error) {
+      if (result.status === 0 || result.status >= 500) continue;
+      break;
+    }
+    if (result.data === 'linked') return invoiceId;
+    if (result.data === 'changed') return null;
+    break;
   }
-  // A second tap that found the same bill can still use its receipt.
-  const before = booking.balance_invoice_id ? 'balance_invoice_id.eq.' + booking.balance_invoice_id : 'balance_invoice_id.is.null';
-  const unchanged = booking.updated_at ? `and(${before},updated_at.eq.${booking.updated_at})` : before;
-  const { data, error } = await query.or(`balance_invoice_id.eq.${invoiceId},${unchanged}`).select('id');
-  if (error) throw paymentCheckFailed();
-  return data?.length === 1 ? invoiceId : null;
+  throw paymentCheckFailed();
 }
 
 /** A tip is offered where the business takes them: what the sender chose, or as at its counter. */
@@ -312,8 +332,8 @@ function depositBasis(booking, payment, sent = false) {
   if (disputed && !DISPUTE_OVER.has(payment.dispute_status)) {
     throw fail(409, 'DEPOSIT_DISPUTED', "The customer's bank is looking into the deposit. You can send the bill once that's settled.");
   }
-  if (payment.payment_status === 'refund_pending' || payment.requests.some(r => REFUND_OPEN.has(r.status))
-    || payment.refunds.some(r => REFUND_OPEN.has(r.refund_status))) {
+  if (payment.payment_status === 'refund_pending' || payment.requests.some(r => refundOpen(r.status))
+    || payment.refunds.some(r => refundOpen(r.refund_status))) {
     throw fail(409, 'DEPOSIT_REFUNDING', "The deposit is being refunded. You can send the bill once that's done.");
   }
   if (!disputed && !DEPOSIT_SETTLED.has(payment.payment_status)) throw paymentCheckFailed();
@@ -331,7 +351,8 @@ async function billTerms(booking) {
 
 /**
  * "Collect the balance": an invoice to the guest for what their booking still costs. One bill stands for a booking at a
- * time: a second tap, or a second person's, answers the first one, as it was sent. Throws { statusCode, code, message }.
+ * time: a second tap, or a second person's, answers the first one, as it was sent. Throws { statusCode, code, message },
+ * and `money` with them when `expected_balance_cents`, the sum the sender was shown, isn't what is left any more.
  * @returns {Promise<{ invoiceId: string, made: boolean }>}
  */
 async function collectBalance({ booking, actorId, body = {} }) {
@@ -351,6 +372,10 @@ async function collectBalance({ booking, actorId, body = {} }) {
   const service = eventType?.name || 'your visit';
   const { id, standing } = await billIdFor(booking);
   if (standing) return resumeBill(booking, standing, terms);
+  // A deposit joined the booking while they were asked "Collect $70.00?": nothing goes out until they saw the new sum.
+  if (body.expected_balance_cents != null && body.expected_balance_cents !== described.balance_cents) {
+    throw Object.assign(fail(409, 'BALANCE_CHANGED', `What's left to pay changed. It is ${described.balance_text} now.`), { money: described });
+  }
   try {
     const { invoice } = await require('../businessMoney/invoices').sendInvoice({
       businessId: booking.owner_id,
@@ -371,6 +396,7 @@ async function collectBalance({ booking, actorId, body = {} }) {
       bookedAt: booking.created_at,
       // The bill's id is the booking's, whoever taps: of two taps at once, one saves it and the other finds it.
       columns: { id },
+      bookingId: booking.id,
       // Before anyone hears of it. A booking cancelled meanwhile isn't billed.
       onMade: async (saved) => {
         if ((await linkBill(booking, saved.id, terms)) !== saved.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
@@ -430,7 +456,7 @@ function balanceTerms(described, basis, lineItems) {
   // The first line is the booking. Tax and any extra work are separate.
   const first = lineItems?.[0];
   if (lineItems !== undefined && (first?.amount_cents !== balanceCents || (first.quantity ?? 1) !== 1)) {
-    throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
+    throw fail(409, 'BALANCE_LINE', `${money(balanceCents)} is left to pay for this booking. Keep that as the first line, and add anything extra as its own line.`);
   }
   return { ...depositSale(basis), balanceCents };
 }
@@ -454,8 +480,8 @@ async function billPreview({ businessId, bookingId, recipientUserId, payLink, li
  * A pay-link as the bill of one of the business's bookings, for a guest with no account. As with Collect, one bill stands
  * for a booking at a time: a second tap, or a second person's, answers the first one, as it was made.
  * Throws { statusCode, code, message }.
- * @returns {Promise<{ standing: object } | { id: string, balanceCents: number, soldType?: string, basis?: string,
- *   onMade: (invoice: object) => Promise<void> }>} the link it has;
+ * @returns {Promise<{ standing: object } | { id: string, bookingId: string, balanceCents: number, soldType?: string, basis?: string,
+ *   onMade: (invoice: object) => Promise<void> }>} the link it has,
  *   or the id to make one with, and what puts it on its booking before anyone hears of it
  */
 async function payLinkBill({ businessId, bookingId, lineItems }) {
@@ -472,7 +498,7 @@ async function payLinkBill({ businessId, bookingId, lineItems }) {
   const { id, standing } = await billIdFor(booking);
   if (!standing) {
     if (billed) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
-    return { id, onMade, ...balanceTerms(described, basis, lineItems) };
+    return { id, bookingId: booking.id, guestName: booking.invitee_name || 'Booking', onMade, ...balanceTerms(described, basis, lineItems) };
   }
   // One another tap made, or a try that was cut short before it was on its booking.
   if (!standing.pay_link_token) throw fail(409, 'ALREADY_BILLED', 'This booking already has a bill.');
@@ -557,7 +583,8 @@ async function ifCancelled(booking, payment, { priced = false } = {}) {
 /**
  * What a cancelled booking's bill gives its customer back. Null when there is nothing to say: no bill, one nobody paid,
  * one that someone else paid.
- * @returns {Promise<{ cents: number, state: 'sent'|'sending'|'stands' }|null>} stands: it is the business's to settle
+ * @returns {Promise<{ cents: number, state: 'sent'|'sending'|'stands', looked?: boolean }|null>} stands: it is the business's to settle; looked:
+ *   nothing more is sent by itself, and somebody at Pantopus looks at it
  */
 async function billAfterCancel(booking) {
   if (booking.owner_type !== 'business' || booking.status !== 'cancelled') return null;
@@ -565,10 +592,10 @@ async function billAfterCancel(booking) {
     const bill = await paidBillOf(booking);
     if (!bill || !isTheirs(booking, bill.invoice)) return null;
     const id = businessRefunds().requestIdFor(bill.payment.id, cancelRequestId(booking));
-    const { data: request, error } = await supabaseAdmin.from('PaymentRefundRequest').select('status, amount_cents').eq('id', id).maybeSingle();
+    const { data: request, error } = await supabaseAdmin.from('PaymentRefundRequest').select('status, amount_cents, provider_status').eq('id', id).maybeSingle();
     if (error) throw error;
     if (request?.status === 'succeeded') return { cents: request.amount_cents, state: 'sent' };
-    if (['pending', 'requires_action'].includes(request?.status)) return { cents: request.amount_cents, state: 'sending' };
+    if (['pending', 'requires_action'].includes(request?.status)) return { cents: request.amount_cents, state: 'sending', looked: require('../paymentRefundService').waitsForPerson(request) };
     if (bill.left <= 0) return null;
     const onItsWay = !request && businessRefunds().refundableOf(bill.payment).can_refund && await givesBillBack(booking);
     return { cents: bill.left, state: onItsWay ? 'sending' : 'stands' };
@@ -626,9 +653,10 @@ async function outcomeOfCancel(booking, retry) {
   }
   const cents = bill.cents + (taken?.operation === 'refund' ? taken.amount_cents || 0 : 0);
   const sending = bill.state === 'sending' || taken?.status === 'pending';
+  const looked = Boolean(bill.looked || taken?.waits_for_person);
   return { back, answer: {
-    status: sending ? 'pending' : 'succeeded', operation: 'refund', amount_cents: cents, can_retry: sending,
-    message: sending ? `Your booking is cancelled. We're still sending your ${money(cents)} refund. We'll keep trying, and you can try again here.`
+    status: sending ? 'pending' : 'succeeded', operation: 'refund', amount_cents: cents, can_retry: sending && !looked, ...(looked ? { waits_for_person: true } : {}),
+    message: looked ? `Your booking is cancelled. Your ${money(cents)} refund hasn't gone through yet. ${LOOKED_AT}` : sending ? `Your booking is cancelled. We're still sending your ${money(cents)} refund. We'll keep trying, and you can try again here.`
       : `Your booking is cancelled. We sent ${money(cents)} back to your card. Your bank can take a few days to show it.`,
   } };
 }
@@ -711,9 +739,14 @@ async function settleBillOnCancel(booking, { patient = true } = {}) {
         businessId: booking.owner_id, paymentId: bill.payment_id, reason: 'other', clientRequestId: cancelRequestId(booking),
         note: byBusiness ? 'The booking was cancelled' : 'The customer cancelled the booking in time',
         actorId: byBusiness ? booking.cancelled_by : booking.owner_id,
+        ...(patient ? {} : { pressed: false }), // the sweep asks every few minutes
       });
     } catch (err) {
       if (err.code === 'refunded') return;
+      // Its own refund is on record and open: it is tried again (reconcilePaymentRefunds), or a person at Pantopus looks at it. Given back by hand as
+      // well, the customer would have it twice.
+      if (err.refundRequest?.requestId === businessRefunds().requestIdFor(bill.payment_id, cancelRequestId(booking))
+        && ['pending', 'requires_action'].includes(err.refundRequest.status)) return;
       // Not made yet: Stripe or the database didn't answer, or another refund is going through.
       const notYet = !(err.statusCode < 500) || ['refund_in_progress', 'payment_changed'].includes(err.code);
       if (schedulingOn() && ((patient && notYet) || err.refundRequest?.providerRefundId)) return;
@@ -864,8 +897,9 @@ async function remindToCollect(booking) {
     if (!billed && !(await payLinkFor(booking, described))) return;
     await tellMoneyPeople(booking, {
       key: 'booking-balance',
-      title: (who) => `Collect ${described.balance_text} from ${who}`,
-      body: billed ? 'Their visit is done. Send the bill in one tap.' : 'Their visit is done. Send them a payment link.',
+      title: (who) => `Collect ${described.balance_text} from ${isWalkIn(booking) ? 'a walk-in' : who}`,
+      body: billed ? 'Their visit is done. Send the bill in one tap.'
+        : isWalkIn(booking) ? 'Their visit is done. Take the payment at your shop: the booking has a code they can scan.' : 'Their visit is done. Send them a payment link.',
       link: require('./bookingNotifyService').hostBookingLink(booking),
       amountCents: described.balance_cents,
     });

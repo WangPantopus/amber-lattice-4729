@@ -14,6 +14,7 @@ extension CrewDayWork {
     init(_ home: CrewDayHomeDTO, dayId: String, asked: [String]) {
         self.init(homeId: home.id, dayId: dayId, place: home.shownName, asked: Self.lines(asked, with: home), label: home.label)
         onDay = OnDay(home.onDay)
+        proofNeeded = home.proofNeeded
     }
 
     /// What was agreed, then the extras the home took, each once: what a report is ticked by.

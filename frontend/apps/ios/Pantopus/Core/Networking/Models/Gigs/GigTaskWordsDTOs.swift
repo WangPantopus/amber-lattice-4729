@@ -27,6 +27,8 @@ public struct GigTaskWords: Decodable, Sendable, Hashable {
     public let newTime: GigNewTimeDTO?
     /// The picked helper alone, on a paid task: they can't be paid out yet.
     public let payoutSetup: PayoutSetupDTO?
+    /// Something went wrong, and support looks at it: this reader's own cases.
+    public let supportCases: GigCasesDTO?
 
     enum CodingKeys: String, CodingKey {
         case confirmNote = "confirm_note"
@@ -35,6 +37,7 @@ public struct GigTaskWords: Decodable, Sendable, Hashable {
         case answersNote = "answers_note"
         case newTime = "new_time"
         case payoutSetup = "payout_setup"
+        case supportCases = "support_cases"
         case photoRequired = "delivery_proof_required"
     }
 }
@@ -108,6 +111,65 @@ public struct GigNewTimeDTO: Decodable, Sendable, Hashable {
 
     func allows(_ step: String) -> Bool {
         can?.contains(step) == true
+    }
+}
+
+/// The support cases of a task as one of its two people may read them, in the server's words.
+public struct GigCasesDTO: Decodable, Sendable, Hashable {
+    public let items: [GigCaseDTO]?
+    public let canOpen: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case items
+        case canOpen = "can_open"
+    }
+
+    /// One open case of their own at a time.
+    var takesAnother: Bool {
+        canOpen == true && !(items ?? []).contains { $0.mine == true && $0.state == "open" }
+    }
+}
+
+public struct GigCaseDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    /// "TC-1F2E-3D4C"
+    public let caseNo: String
+    public let mine: Bool?
+    public let legText: String?
+    /// open or closed.
+    public let state: String?
+    public let stateText: String?
+    /// By when support answers, or how it ended.
+    public let line: String?
+    /// What they wrote, for whoever opened it alone.
+    public let said: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, mine, state, line, said
+        case caseNo = "case_no"
+        case legText = "leg_text"
+        case stateText = "state_text"
+    }
+}
+
+/// `POST /api/gigs/:gigId/problem/case`: the case that is open now.
+struct GigCaseOpenedResponse: Decodable {
+    let now: GigCaseDTO?
+
+    enum CodingKeys: String, CodingKey {
+        case now = "case"
+    }
+}
+
+struct GigOpenCaseBody: Encodable {
+    let message: String
+    /// The stop it is about: pickup or dropoff.
+    let leg: String?
+    let requestId: String
+
+    enum CodingKeys: String, CodingKey {
+        case message, leg
+        case requestId = "request_id"
     }
 }
 

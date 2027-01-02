@@ -471,7 +471,7 @@ public final class WalletViewModel {
             available: centsToPlain(balance.wallet.balance),
             pending: centsToCurrency(pendingCents),
             pendingMeta: pendingMeta(count: pendingCount, cents: pendingCents),
-            pendingBreakdown: pendingBreakdown(from: pending),
+            pendingBreakdown: pendingBreakdown(from: pending, waitingForTaxIdCents: balance.wallet.waitingForTaxIdCents ?? 0),
             monthValue: centsToCurrency(monthIncomeCents(transactions, calendar: calendar, now: now)),
             monthMeta: monthMeta(count: monthIncomeCount(transactions, calendar: calendar, now: now)),
             activity: activity,
@@ -558,8 +558,8 @@ public final class WalletViewModel {
             id: tx.id,
             day: dayLabel(date, calendar: calendar, now: now),
             dateLabel: timeLabel(date, calendar: calendar),
-            description: tx.description ?? typeLabel(for: tx.type),
-            counterparty: counterpartyLabel(for: tx.type, description: tx.description),
+            description: tx.description ?? tx.incomeLabel ?? typeLabel(for: tx.type),
+            counterparty: tx.incomeLabel ?? counterpartyLabel(for: tx.type, description: tx.description),
             category: category(for: tx.type),
             direction: direction,
             status: status(for: tx, direction: direction),
@@ -688,16 +688,20 @@ public final class WalletViewModel {
     /// an empty escrow hides the section instead of rendering `$0.00` rows.
     /// The server's own cents are formatted; nothing is re-derived
     /// client-side.
-    static func pendingBreakdown(from pending: WalletPendingReleaseResponse?) -> WalletPendingBreakdown? {
+    static func pendingBreakdown(
+        from pending: WalletPendingReleaseResponse?,
+        waitingForTaxIdCents: Int = 0
+    ) -> WalletPendingBreakdown? {
         let disputeCount = pending?.inDisputeCount ?? 0
-        guard let pending, pending.totalPendingCents > 0 || disputeCount > 0 else { return nil }
+        guard (pending?.totalPendingCents ?? 0) > 0 || disputeCount > 0 || waitingForTaxIdCents > 0 else { return nil }
         return WalletPendingBreakdown(
-            inReview: centsToCurrency(pending.inReviewCents),
-            releasingSoon: centsToCurrency(pending.releasingSoonCents),
-            inReviewCount: pending.inReviewCount,
-            releasingSoonCount: pending.releasingSoonCount,
-            inDispute: disputeCount > 0 ? centsToCurrency(pending.inDisputeCents ?? 0) : nil,
-            inDisputeCount: disputeCount
+            inReview: centsToCurrency(pending?.inReviewCents ?? 0),
+            releasingSoon: centsToCurrency(pending?.releasingSoonCents ?? 0),
+            inReviewCount: pending?.inReviewCount ?? 0,
+            releasingSoonCount: pending?.releasingSoonCount ?? 0,
+            inDispute: disputeCount > 0 ? centsToCurrency(pending?.inDisputeCents ?? 0) : nil,
+            inDisputeCount: disputeCount,
+            waitingForTaxId: waitingForTaxIdCents > 0 ? centsToCurrency(waitingForTaxIdCents) : nil
         )
     }
 

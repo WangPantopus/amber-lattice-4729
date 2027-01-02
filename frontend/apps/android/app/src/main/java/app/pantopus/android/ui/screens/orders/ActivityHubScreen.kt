@@ -307,7 +307,7 @@ private fun PickupsOnTheWay(
     val pickups = summary?.pickups.orEmpty()
     if (pickups.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.padding(bottom = Spacing.s2)) {
-        HubLabel("Pickup orders")
+        HubLabel(if (pickups.any { it.isSent }) "Orders" else "Pickup orders")
         pickups.sortedByDescending { it.status == app.pantopus.android.data.api.models.orders.OrderStatus.READY }.forEach { order ->
             OrderRow(order, onOpen = { routes.onOpenOrder(order.id) }, onAgain = null)
         }

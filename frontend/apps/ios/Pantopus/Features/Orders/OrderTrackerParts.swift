@@ -8,16 +8,24 @@
 
 import SwiftUI
 
-/// Sent, Accepted, Ready, Picked up: the steps behind it filled, the one it is on lit.
+/// Sent, Accepted, Ready, Picked up; for one the shop brings On its way and Delivered, and for one it ships Shipped and Delivered:
+/// the steps behind it filled, the one it is on lit.
 @MainActor
 struct OrderSteps: View {
     let status: StorefrontOrderStatus
+    var delivery: OrderDeliveryDTO?
+    var shipping: OrderShippingDTO?
 
-    private static let names = ["Sent", "Accepted", "Ready", "Picked up"]
+    private var names: [String] {
+        if shipping != nil { return ["Sent", "Accepted", "Shipped", "Delivered"] }
+        return delivery == nil ? ["Sent", "Accepted", "Ready", "Picked up"] : ["Sent", "Accepted", "On its way", "Delivered"]
+    }
 
     /// Which step it is on; nil when it went no further.
     private var step: Int? {
-        switch status {
+        if let delivery { return OrderDeliveryWords.step(status, delivery) }
+        if let shipping { return OrderShippingWords.step(status, shipping) }
+        return switch status {
         case .pendingPayment, .placed, .other: 0
         case .accepted, .preparing: 1
         case .ready: 2
@@ -29,7 +37,7 @@ struct OrderSteps: View {
     var body: some View {
         if let step {
             HStack(alignment: .top, spacing: Spacing.s2) {
-                ForEach(Array(Self.names.enumerated()), id: \.offset) { index, name in
+                ForEach(Array(names.enumerated()), id: \.offset) { index, name in
                     VStack(spacing: 5) {
                         Capsule()
                             .fill(fill(index, step: step))
@@ -47,7 +55,7 @@ struct OrderSteps: View {
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .animation(.easeInOut(duration: 0.3), value: step)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Step \(step + 1) of 4: \(Self.names[step])")
+            .accessibilityLabel("Step \(step + 1) of 4: \(names[step])")
             .accessibilityIdentifier("orderTracker.steps")
         }
     }
@@ -159,6 +167,10 @@ struct OrderReceiptCard: View {
             if order.discountCents > 0, let text = order.discountText {
                 amount(order.usedReward ? "Punch card reward" : "Coupon", text)
             }
+            if let way = order.fulfillment, let label = way.label, let fee = way.feeText {
+                amount(label, fee)
+                ForEach(Array(way.bigItems.enumerated()), id: \.offset) { amount($0.element.label, $0.element.chargeText) }
+            }
             if order.taxCents > 0, let text = order.taxText { amount("Tax", text) }
             if order.tipCents > 0, let text = order.tipText { amount("Tip", text) }
             amount("Total", order.totalText, strong: true)
@@ -172,6 +184,13 @@ struct OrderReceiptCard: View {
                 ForEach(refund.lines) { amount($0.label, $0.text) }
             } else if order.refundedCents > 0, let text = order.refundedText {
                 amount("Refunded", text)
+            }
+            if let text = order.giftCard?.refundText, order.refundedCents < order.totalCents {
+                Text(text)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("orderTracker.giftRefund")
             }
             if let note = order.customerNote, !note.isEmpty {
                 Text("Note: \(note)")

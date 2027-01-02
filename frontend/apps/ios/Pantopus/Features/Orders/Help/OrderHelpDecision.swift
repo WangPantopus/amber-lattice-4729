@@ -39,6 +39,9 @@ extension OrderHelpModel {
         case let .words(key):
             guard let help = help(of: order), help.isChoosing, let reason = help.reasons.first(where: { $0.key == key }) else { return nil }
             return wordsDecision(order, help: help, reason: reason)
+        case .items:
+            // It has a sheet of its own.
+            return nil
         }
     }
 
@@ -56,7 +59,8 @@ extension OrderHelpModel {
         }
         let isToday = Calendar.current.isDateInToday(at)
         let day = isToday ? "" : "\(at.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())), "
-        return "Picked up \(isToday ? "at " : "")\(day)\(StorefrontTime.clock(at)) \u{00B7} \(order.totalText)"
+        let how = order.isPickup || order.delivery?.isCollected == true ? "Picked up" : "Delivered"
+        return "\(how) \(isToday ? "at " : "")\(day)\(StorefrontTime.clock(at)) \u{00B7} \(order.totalText)"
     }
 
     private func wordsDecision(_ order: StorefrontOrderDTO, help: OrderHelpDTO, reason: OrderHelpDTO.Reason) -> Decision {

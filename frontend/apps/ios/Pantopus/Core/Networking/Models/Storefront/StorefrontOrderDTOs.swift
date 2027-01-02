@@ -158,6 +158,36 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let needsPickupCode: Bool
     /// Nobody typed its code or marked it for a day, so the clock closed it: no word on whether it was picked up.
     public let isUnconfirmed: Bool
+    /// The shop brings it, and where it is; nil for one that is picked up.
+    public let delivery: OrderDeliveryDTO?
+    /// The shop ships it, and where it is; nil for any other order. Never beside `delivery`.
+    public let shipping: OrderShippingDTO?
+    public let fulfillment: OrderFulfillmentDTO?
+
+    /// Picked up at the shop: neither brought nor shipped.
+    public var isPickup: Bool {
+        delivery == nil && shipping == nil
+    }
+
+    /// What isn't in it, for one the shop brings or ships.
+    public var leftOut: [OrderDeliveryDTO.LeftOut] {
+        delivery?.leftOut ?? shipping?.leftOut ?? []
+    }
+
+    /// Where one the shop brings or ships stands, as this app names it.
+    public var sentState: String? {
+        delivery?.state.rawValue ?? shipping?.state.rawValue
+    }
+
+    /// How many steps one the shop brings or ships has taken.
+    public var stepRev: Int? {
+        delivery?.rev ?? shipping?.rev
+    }
+
+    /// How many of a line are still to be had: what was left out of it isn't.
+    public func left(of line: StorefrontOrderLineDTO) -> Int {
+        max(0, line.quantity - leftOut.flatMap(\.items).filter { $0.lineId == line.id }.reduce(0) { $0 + $1.quantity })
+    }
 
     /// Nothing of it is on the buyer's own card: a gift card, or a reward, covers it.
     public var needsNoCard: Bool {
@@ -169,7 +199,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, status, items
+        case id, status, items, delivery, shipping, fulfillment
         case scheduledForAt = "scheduled_for_at"
         case scheduledPickupText = "scheduled_pickup_text"
         case pickupTimezone = "pickup_timezone"
@@ -251,6 +281,9 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         amountDueText = c.lenient(String.self, forKey: .amountDueText)
         needsPickupCode = c.lenient(Bool.self, forKey: .needsPickupCode) ?? false
         isUnconfirmed = c.lenient(String.self, forKey: .pickupProof) == "unconfirmed"
+        delivery = c.lenient(OrderDeliveryDTO.self, forKey: .delivery)
+        shipping = c.lenient(OrderShippingDTO.self, forKey: .shipping)
+        fulfillment = c.lenient(OrderFulfillmentDTO.self, forKey: .fulfillment)
     }
 }
 
@@ -274,6 +307,8 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let refund: ReturnedRefundDTO?
     /// The four digits to say at the counter, once it is ready. Only on the order's own read: never kept, logged or put in a notice.
     public let pickupCode: String?
+    /// The shop brings it out to the car, and whether they said they are there. Only while it is open.
+    public let carSide: OrderCarSideDTO?
 
     public var id: String {
         core.id
@@ -315,6 +350,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case business, review, card, help, refund
+        case carSide = "car_side"
         case pickupCode = "pickup_code"
         case paidWith = "paid_with"
         case receiptLine = "receipt_line"
@@ -333,6 +369,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         paidWith = c.lenient(String.self, forKey: .paidWith)
         receiptLine = c.lenient(String.self, forKey: .receiptLine)
         refund = c.lenient(ReturnedRefundDTO.self, forKey: .refund)
+        carSide = c.lenient(OrderCarSideDTO.self, forKey: .carSide)
         pickupCode = c.lenient(String.self, forKey: .pickupCode)
     }
 }

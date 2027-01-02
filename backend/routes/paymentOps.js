@@ -428,6 +428,13 @@ async function checkAndAlertStuckPayments() {
     logger.error('[payment-ops] money stall check failed', { error: err.message });
   }
 
+  // Bank disputes: the notice that reached nobody, and the reminder before a deadline. It sends its own notices, never an answer to a bank.
+  try {
+    await require('../services/disputeDesk').remind();
+  } catch (err) {
+    logger.error('[payment-ops] bank dispute check failed', { error: err.message });
+  }
+
   return alerts;
 }
 
@@ -560,6 +567,32 @@ router.post('/returned-refunds/:id/settled', async (req, res) => {
 });
 
 // ============================================================
+// GET  /api/admin/payment-ops/unended-memberships/:id?subscription=sub_…
+// POST /api/admin/payment-ops/unended-memberships/:id/ended { subscription, note }
+// A paid membership that kept somebody from deleting their account because it couldn't be ended at Stripe
+// (services/leavingMemberships.js). The staff notice links here (/app/admin/memberships?membership=…&subscription=…).
+// ============================================================
+const unendedMembership = (what) => async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const subscription = req.method === 'POST' ? req.body?.subscription : req.query.subscription;
+  if (!REFUND_ROW.test(req.params.id) || typeof subscription !== 'string' || !/^sub_\w{1,200}$/.test(subscription)) return res.status(400).json({ error: 'This membership could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ membership: await what(req, require('../services/leavingMemberships'), subscription) });
+  } catch (err) {
+    if (err.statusCode && err.code && err.statusCode < 500 && !err.type) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('payment-ops unended membership error', { error: err.message });
+    return res.status(503).json({ error: "That didn't work. Please try again.", code: 'UNAVAILABLE' });
+  }
+};
+router.get('/unended-memberships/:id', unendedMembership((req, memberships, subscription) => memberships.forStaff(req.params.id, subscription)));
+router.post('/unended-memberships/:id/ended', unendedMembership((req, memberships, subscription) => {
+  const note = typeof req.body.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
+  // `by`: Stripe ended it, or the word of staff, with their note.
+  return memberships.endedByStaff(req.params.id, subscription, note, (said) => auditLog('membership_ended', req.user.id,
+    { membership_id: req.params.id, subscription_id: subscription, ...said }));
+}));
+
+// ============================================================
 // Marketplace handovers where something is wrong (services/marketplace/handoverProblems.js): the open ones with their deadlines, or one with its
 // log, and what an admin does with it. No card is ever charged from here. The admins' email links to /app/admin/handovers?offer=….
 // ============================================================
@@ -598,6 +631,32 @@ router.post('/item-problems/:offerId', async (req, res) => {
 // The late fee of a task that somebody canceled for an emergency and asked us to look at (services/gigLateFee.js): it waits until somebody decides here, and
 // is never charged when nobody does in time.
 // ============================================================
+// ============================================================
+// Money whose owner or outcome nobody knows (services/moneyCases.js): what, how much, since when, who has it, and how it ended. No money moves from here.
+// GET  /open-money?subject=…       all of them, or one
+// GET  /open-money/bank?subject=…  what Stripe says about one, asked at this moment
+// POST /open-money                 { subject, action: 'take', from } | { subject, action: 'resolve', note, kind } | { subject, action: 'close' } | { subject, action: 'reopen' }
+// ============================================================
+const openMoney = (act) => async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    return res.json(await act(req, require('../services/moneyCases')));
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('payment-ops open money error', { error: err.message });
+    return res.status(503).json({ error: req.method === 'GET' ? 'We couldn’t read these. Please try again.' : 'That wasn’t saved. Please try again.', code: 'UNAVAILABLE' });
+  }
+};
+router.get('/open-money', openMoney((req, cases) => cases.list({ adminId: req.user.id, find: typeof req.query.subject === 'string' && req.query.subject ? req.query.subject : null })));
+router.get('/open-money/bank', openMoney((req, cases) => cases.bank(String(req.query.subject || ''))));
+router.post('/open-money', openMoney(async (req, cases) => {
+  const { subject, action, from, note, kind } = req.body || {};
+  if (!['take', 'resolve', 'close', 'reopen'].includes(action) || typeof subject !== 'string') throw Object.assign(new Error('Look at this again.'), { statusCode: 400, code: 'INVALID_REQUEST' });
+  const row = await cases[action]({ subject, adminId: req.user.id, from: typeof from === 'string' ? from : null, note, kind });
+  auditLog(`open_money_${action}`, req.user.id, { subject, case_id: row.id });
+  return { item: await cases.oneOf(subject, req.user.id) };
+}));
+
 // ─── Helpers that Pantopus booked by mistake, on work that has begun (21-hiring-hold-contract.md, section 11) ───
 router.get('/task-bookings', async (req, res) => {
   try {
@@ -711,6 +770,88 @@ router.post('/request-problems/:requestId', async (req, res) => {
     if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
     logger.error('payment-ops request problem error', { error: err.message, dispatchId: req.params.requestId });
     return res.status(503).json({ error: "That wasn't finished. Press it again: nothing is charged or given back twice.", code: 'UNAVAILABLE' });
+  }
+});
+
+// ============================================================
+// GET  /api/admin/payment-ops/disputes          the payments that a cardholder disputed with their bank: open ones first, the nearest deadline first
+// GET  /api/admin/payment-ops/disputes/:id      one (a payment's or a mail campaign's id), with what would be sent to the bank and its version
+// POST /api/admin/payment-ops/disputes/:id/preview { include }: the same with the messages and notes that staff picked; none of them is in it otherwise
+// POST /api/admin/payment-ops/disputes/:id/send { version, include }
+// POST /api/admin/payment-ops/disputes/:id/given-back { how: 'wallet' | 'outside', reference, cents, left_cents }: how a payee got their money
+// back after a dispute that was won late. It writes that down, and moves nothing.
+// The answer goes to the bank only by this press, for the version that was read, and once (services/disputeDesk.js). Who pressed stays on the
+// dispute, and in the log. The admins' email links to /app/admin/disputes?dispute=….
+// ============================================================
+function disputeFailed(res, err, words) {
+  if (err.statusCode) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+  logger.error('payment-ops dispute error', { error: err.message });
+  return res.status(503).json({ error: words, code: 'UNAVAILABLE' });
+}
+
+router.get('/disputes', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    return res.json({ disputes: await require('../services/disputeDesk').list() });
+  } catch (err) {
+    return disputeFailed(res, err, "We couldn't read the disputes. Please try again.");
+  }
+});
+
+router.get('/disputes/:id', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!REFUND_ROW.test(req.params.id)) return res.status(400).json({ error: 'This dispute could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json(await require('../services/disputeDesk').one(req.params.id));
+  } catch (err) {
+    return disputeFailed(res, err, "We couldn't read this dispute. Please try again.");
+  }
+});
+
+// A note ('memo') or a message ('message:' and its id), by the names that disputeService gives them.
+const picksOf = (value = []) => (Array.isArray(value) && value.length <= 100 && value.every((id) => typeof id === 'string' && /^[a-z_]{1,20}(:[0-9a-f-]{1,40})?$/.test(id)) ? value : null);
+
+router.post('/disputes/:id/preview', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const include = picksOf(req.body?.include);
+  if (!REFUND_ROW.test(req.params.id) || !include) return res.status(400).json({ error: 'Read this dispute again.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json(await require('../services/disputeDesk').one(req.params.id, include));
+  } catch (err) {
+    return disputeFailed(res, err, "We couldn't read this dispute. Please try again.");
+  }
+});
+
+router.post('/disputes/:id/send', async (req, res) => {
+  const { version } = req.body || {};
+  const include = picksOf(req.body?.include);
+  if (!REFUND_ROW.test(req.params.id) || !include || typeof version !== 'string' || !/^[0-9a-f]{32}$/.test(version)) return res.status(400).json({ error: 'Read this dispute again, then send it.', code: 'INVALID_REQUEST' });
+  try {
+    const { sent, already, dispute } = await require('../services/disputeDesk').submit({ id: req.params.id, version, include, adminId: req.user.id });
+    if (sent) auditLog('dispute_evidence_submitted', req.user.id, { id: dispute.id, dispute_id: dispute.dispute_id, version });
+    return res.json({ sent, already, dispute });
+  } catch (err) {
+    // It may have gone out all the same: that press is in the log too.
+    if (err.code === 'UNSURE') auditLog('dispute_evidence_unsure', req.user.id, { id: req.params.id, version });
+    return disputeFailed(res, err, "That wasn't finished. Press the button again: nothing is sent twice.");
+  }
+});
+
+router.post('/disputes/:id/given-back', async (req, res) => {
+  const { how, cents = null, left_cents: left } = req.body || {};
+  const reference = typeof req.body?.reference === 'string' ? req.body.reference.trim() : '';
+  if (!REFUND_ROW.test(req.params.id) || !Number.isSafeInteger(left) || !['wallet', 'outside'].includes(how) || (how === 'wallet' && !REFUND_ROW.test(reference))) {
+    return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  }
+  if (how === 'outside' && (reference.length < 3 || reference.length > 200)) return res.status(400).json({ error: 'Say how they got it, with its number. Use 3 to 200 letters.', code: 'REFERENCE_NEEDED' });
+  if (how === 'outside' && !(Number.isSafeInteger(cents) && cents > 0)) return res.status(400).json({ error: 'Say how much they got.', code: 'AMOUNT_NEEDED' });
+  try {
+    const desk = require('../services/disputeDesk');
+    const { already, left: rest, cents: given } = await desk.givenBack({ id: req.params.id, how, reference, cents, left, adminId: req.user.id });
+    if (!already) auditLog('dispute_given_back', req.user.id, { id: req.params.id, how, cents: given });
+    return res.json({ already, left_cents: rest });
+  } catch (err) {
+    return disputeFailed(res, err, "We don't know if that was saved. Press the button again: nothing is counted twice.");
   }
 });
 

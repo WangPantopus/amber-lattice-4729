@@ -83,8 +83,14 @@ internal fun StorefrontCheckoutHost(
         StorefrontCheckoutSheet(
             ui = ui,
             viewModel = viewModel,
-            onDismiss = { if (!ui.placing) onClose() },
-            onVerify = onVerify,
+            // Closed first, so that where a delivery goes is forgotten with it.
+            onDismiss = {
+                if (!ui.placing) {
+                    viewModel.close()
+                    onClose()
+                }
+            },
+            exits = viewModel.exits(onClose, onVerify),
             onVerifyPhone = { verifiesPhone = true },
             onChooseAgain = { choosing = it },
             missing = missing,
@@ -95,8 +101,8 @@ internal fun StorefrontCheckoutHost(
         if (verifiesPhone) {
             PhoneVerifySheet(
                 why =
-                    "Then you can pay ${businessName.ifBlank { "the store" }} at the counter. We send you a code; it takes about " +
-                        "30 seconds.",
+                    "Then you can pay ${businessName.ifBlank { "the store" }} ${ui.payAtPickupWhen}. " +
+                        "We send you a code; it takes about 30 seconds.",
                 onDismiss = { verifiesPhone = false },
                 onVerified = {
                     verifiesPhone = false
@@ -105,4 +111,18 @@ internal fun StorefrontCheckoutHost(
             )
         }
     }
+}
+
+/** A bag that can't be brought as it is opens for a delivery again the next time. */
+private fun StorefrontCheckoutViewModel.exits(
+    onClose: () -> Unit,
+    onVerify: () -> Unit,
+): BagExits {
+    fun leaving(then: () -> Unit): () -> Unit =
+        {
+            delivery.nextTime()
+            close()
+            then()
+        }
+    return BagExits(onVerify = onVerify, onMore = leaving(onClose), onHomes = leaving(onVerify))
 }

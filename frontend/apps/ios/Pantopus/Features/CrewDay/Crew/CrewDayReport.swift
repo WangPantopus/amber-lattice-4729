@@ -17,6 +17,8 @@ struct CrewDayReport: Codable, Equatable, Identifiable {
         let addedAt: Date
         /// When it was taken; nil where that isn't known, and then nobody is told a time.
         var takenAt: Date?
+        /// A local photo keeps one role even when its upload is retried.
+        var proofKey: String?
     }
 
     enum Stage: String, Codable {
@@ -36,6 +38,10 @@ struct CrewDayReport: Codable, Equatable, Identifiable {
     /// The stop as the worker knows it, its address while that is open to them.
     var place: String
     var photos: [Photo] = []
+    var proofNeeded: [CrewDayProofKey]?
+    var proofNote: String?
+    /// A report begun on an older app or from a minimal route can be missing the list.
+    var needsProofNote: Bool?
     /// What was ticked of the work that was agreed.
     var done: [String] = []
     var note = ""
@@ -87,5 +93,40 @@ struct CrewDayReport: Codable, Equatable, Identifiable {
             words.removeLast()
         }
         return words.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+extension CrewDayReport {
+    var body: CrewDayCrewEndpoints.Done {
+        .init(
+            photoPaths: photos.compactMap(\.path),
+            summary: summary,
+            capturedAt: takenAt?.formatted(.iso8601),
+            proof: proof,
+            proofNote: why
+        )
+    }
+
+    var missingProof: [CrewDayProofKey] {
+        (proofNeeded ?? []).filter { item in !photos.contains { $0.proofKey == item.key } }
+    }
+
+    var asksWhy: Bool {
+        !missingProof.isEmpty || (needsProofNote == true && (proofNeeded ?? []).isEmpty)
+    }
+
+    var why: String? {
+        guard asksWhy, let note = proofNote?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty else { return nil }
+        return note
+    }
+
+    /// The server receives only uploaded paths and the names it gave us.
+    var proof: [String: [String]]? {
+        guard let proofNeeded, !proofNeeded.isEmpty else { return nil }
+        var groups: [String: [String]] = [:]
+        for item in proofNeeded {
+            groups[item.key] = photos.filter { $0.proofKey == item.key }.compactMap(\.path)
+        }
+        return groups
     }
 }

@@ -43,7 +43,8 @@
 //   - publicRecordsLoad          → daily at 10:40 UTC (fast business onboarding: state and federal registries; off until PUBLIC_RECORDS_LOAD)
 //   - verifyFlaggedListings      → daily at 09:20 UTC, staging 13:20 (business map: what a listing's own website gives as its address)
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
-//   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
+//   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each; walk-in names of days that are over)
+//   - needNowRound               → every minute (Need now: nobody took it in time, or its money couldn't be held in time)
 //   - businessOrderSweeper       → every minute (storefront orders: unpaid checkouts, the 2-minute reminder, the accept deadline)
 //   - crewDayExtras              → every minute (reminders and expiry for proposed extra work)
 //   - crewDaySeasons             → hourly (opted-in reminders for next season)
@@ -88,6 +89,7 @@ const computeReputation = require('./computeReputation');
 const refreshDiscoveryCache = require('./refreshDiscoveryCache');
 // Gig expiry jobs
 const expireGigs = require('./expireGigs');
+const needNowRound = require('./needNowRound');
 // Payment retry jobs
 const retryCaptureFailures = require('./retryCaptureFailures');
 // Home ownership jobs
@@ -145,6 +147,8 @@ const remindAboutHolds = require('./remindAboutHolds');
 const confirmByTime = require('./confirmByTime');
 const { sweep: gigEndings } = require('../services/gigEnding');
 const { sweep: gigNewTimes } = require('../services/gigNewTime');
+const { sweep: gigRequests } = require('../services/gig/bookAgain');
+const { sweep: gigCases } = require('../services/gigCases');
 const settleHoldRenewals = require('./settleHoldRenewals');
 // Payment bid expiry
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
@@ -547,6 +551,11 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Trades (Marketplace) ───
+  // Runs every 15 minutes at :04/:19/:34/:49.
+  // Ends trade offers that nobody answered for 7 days, and reminds whoever was asked whether they two swapped.
+  scheduleCron('4,19,34,49 * * * *', wrapJob('trades', () => require('../services/marketplace/tradeService').lookAfterTrades()), { scheduled: true, timezone: 'UTC' });
+
   // ─── Marketplace sales that wait for Stripe ───
   // Every 2 minutes: a charge or a let-go hold whose answer was never clear, or that a restart left, is asked about again under the same key.
   scheduleCron('*/2 * * * *', wrapJob('sale-endings', () => require('../services/marketplace/listingOfferService').settleEndings()), { scheduled: true, timezone: 'UTC' });
@@ -596,6 +605,10 @@ function startJobs(options = {}) {
   // Cancels open gigs whose deadline has passed so they
   // no longer appear in browse or map results.
   scheduleCron('8,23,38,53 * * * *', wrapJob('expireGigs', expireGigs), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  scheduleCron('* * * * *', wrapJob('needNowRound', needNowRound), {
     scheduled: true,
     timezone: 'UTC',
   });
@@ -1035,10 +1048,17 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Private requests ───
+  // Every 5 minutes. A helper who was asked again has a day to answer; whoever waited for the answer reads that none came.
+  scheduleCron('*/5 * * * *', wrapJob('gigRequests', () => gigRequests()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Task endings ───
   // Every 15 minutes at :12/:27/:42/:57. A suggestion to end a task that nobody answered within a day goes to support, an
-  // end that stopped halfway is finished, and support hears when a hold ends on a task that waits for them.
-  scheduleCron('12,27,42,57 * * * *', wrapJob('gigEndings', () => Promise.all([gigEndings(), gigNewTimes()])), {
+  // end that stopped halfway is finished, and support hears when a hold ends on a task that waits for them, or a case is late.
+  scheduleCron('12,27,42,57 * * * *', wrapJob('gigEndings', () => Promise.all([gigEndings(), gigNewTimes(), gigCases()])), {
     scheduled: true,
     timezone: 'UTC',
   });
@@ -1130,6 +1150,7 @@ function startJobs(options = {}) {
   // ─── Overdue invoices ───
   // Daily at 17:05 UTC (9:05 AM Pacific, early afternoon Eastern): a business's invoices and pay-links whose due day has
   // passed are marked overdue, and each customer gets one reminder. Never about one more than 14 days late.
+  // Before that, the first names of shops' walk-in lines whose day is over are deleted.
   scheduleCron('5 17 * * *', wrapJob('sweepOverdueInvoices', sweepOverdueInvoices), {
     scheduled: true,
     timezone: 'UTC',

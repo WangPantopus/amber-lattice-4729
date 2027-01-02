@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { launchFeatures } from '@/lib/featureFlags';
 import { LayoutDashboard } from 'lucide-react';
 import { jsonLd, webPageLd } from '@/lib/site/jsonLd';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
@@ -70,9 +71,10 @@ export default function DeleteAccountPage() {
             <PlainList items={[
               'Finish or cancel any task that is in progress, including tasks you’re helping with.',
               'Let any payment that is still being processed or held finish.',
+              'Withdraw the money in your wallet.',
               'If you own a home where other people still live, hand ownership to one of them first.',
               'Close your businesses, or transfer ownership and leave each business, before deleting your personal account.',
-              `If your account has payment history, contact ${SUPPORT_EMAIL} to close it. We keep records of completed payments where the law requires it.`,
+              `If your account has payment or wallet history, contact ${SUPPORT_EMAIL} to close it. We keep records of completed payments where the law requires it.`,
             ]} />
           </PolicySection>
 
@@ -80,7 +82,9 @@ export default function DeleteAccountPage() {
             <PlainList items={[
               'Your profile, sign-in and devices.',
               'Your posts, comments and the messages you sent.',
-              'Your Support Train sign-ups: open ones are cancelled so organizers can fill the slot.',
+              'Your Support Train sign-ups: open ones are canceled so organizers can fill the slot.',
+              'Your bookings and waitlist requests: those to come are canceled and the business is told, without your name. Past ones stay with the business, without your name, email or phone.',
+              ...(launchFeatures.beacon ? ['Your paid memberships: they end right away, and the rest of the month or year isn’t paid back.'] : []),
               'Homes only you used: a home in private setup is deleted; if you were its last member, its household records are removed too.',
             ]} />
           </PolicySection>

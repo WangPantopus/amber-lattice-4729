@@ -22,6 +22,7 @@
  *     GET   /:businessId/payments             its captured payments across every rail; /:paymentId one in full
  *     POST  /:businessId/payments/:paymentId/refund   all or part, until paid out (business_invoice_refunds)
  *     GET   /:businessId/statement            the month (business_statement); statement.csv the same as a spreadsheet
+ *     GET   /:businessId/statement/comparison a month that is over, by product and location (closed_month_report too)
  *     GET   /:businessId/customers            people you know (business_statement or business_insights_v2; insights.view,
  *                                             money for finance.view); /:userId/history their dealings
  *     PATCH /:businessId/customers/:userId/meta  the team's tags and private note on a customer (business_insights_v2)
@@ -38,6 +39,7 @@ const Joi = require('joi');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
+const { samePress, forgetPresses } = require('../middleware/samePress');
 const logger = require('../utils/logger');
 const invoiceBills = require('../services/invoiceBills');
 const { actingForBusiness, audit } = require('../services/businessActing');
@@ -389,16 +391,30 @@ router.post('/:businessId/invoices/quote', verifyToken, validate(quoteSchema), a
     if (subtotal + taxCents > invoicePayments.MAX_INVOICE_CENTS) {
       return res.status(400).json({ error: "An invoice can't come to more than $999,999.99.", code: 'INVOICE_TOO_LARGE' });
     }
+    const { booking_id: bookingId, recipient_user_id: recipientUserId, gig_id: gigId, pay_link: payLink } = req.body;
+    let bill = null;
+    let depositBasis = null;
+    if (bookingId) {
+      if (gigId) return res.status(400).json({ error: 'Choose a booking or a Task for this bill.', code: 'BILL_SOURCE_CONFLICT' });
+      const { billPreview } = require('../services/scheduling/bookingMoney');
+      if (!billPreview) throw shared.paymentCheckFailed();
+      bill = await billPreview({
+        businessId, bookingId, recipientUserId: recipientUserId || null, payLink, lineItems: req.body.line_items,
+      });
+      depositBasis = shared.bookingBillBasis(bill);
+    }
     const [basis, ready] = await Promise.all([
-      req.body.pay_link ? 'own'
-        : shared.feeBasisFor({ businessUserId: businessId, customerUserId: req.body.recipient_user_id || null, gigId: req.body.gig_id }),
+      depositBasis || (payLink ? 'own'
+        : shared.feeBasisFor({ businessUserId: businessId, customerUserId: recipientUserId || null, gigId })),
       shared.payoutAccountReady(businessId).then(Boolean),
     ]);
-    const [quote, bookingText] = await Promise.all([
-      senderQuote.senderQuote({ payeeUserId: businessId, amountCents: subtotal, taxCents, basis, payLink: req.body.pay_link }),
-      req.body.booking_id ? require('../services/scheduling/bookingMoney').billPayoutText(businessId, req.body.booking_id) : null,
-    ]);
-    res.json({ quote: { ...quote, payout_text: bookingText || quote.payout_text, payouts_ready: ready, payouts_text: ready ? null : 'Set up payouts first.' } });
+    const quote = await senderQuote.senderQuote({
+      payeeUserId: businessId, amountCents: subtotal, taxCents, basis, payLink, soldType: bill?.soldType,
+    });
+    res.json({ quote: {
+      ...quote, ...(bill ? { booking_id: bookingId } : {}), payout_text: bill?.payoutText || quote.payout_text,
+      payouts_ready: ready, payouts_text: ready ? null : 'Set up payouts first.',
+    } });
   } catch (err) {
     sendError(res, err, 'Failed to price this invoice', 'Invoice sender quote error');
   }
@@ -408,7 +424,7 @@ router.post('/:businessId/invoices/quote', verifyToken, validate(quoteSchema), a
  * POST /:businessId/invoices — send a named invoice to a person the business knows (services/businessMoney/invoices). The
  * business must be able to take card payments into its own payout account (W4).
  */
-router.post('/:businessId/invoices', verifyToken, validate(createInvoiceSchema), async (req, res) => {
+router.post('/:businessId/invoices', verifyToken, samePress, forgetPresses, validate(createInvoiceSchema), async (req, res) => {
   try {
     const { businessId } = req.params;
     if (!(await actingFor(req, res, 'finance.manage'))) return;
@@ -431,9 +447,10 @@ router.post('/:businessId/invoices', verifyToken, validate(createInvoiceSchema),
  * An invoice row as the business's finance staff see it. A named invoice shows its recipient by their Local Profile, as
  * the recipient picker did. Someone who paid a pay-link or the counter shows as a first name and last initial only
  * (money invariant 8). An open pay-link carries its URL to copy. What a house paid on a Crew Day's link is a pay-link
- * here, named by its house.
+ * here, named by its house for whoever may edit the crew's days (`opensHouses`), and by the name alone for everybody else.
  */
-async function businessRows(invoices) {
+async function businessRows(all, { opensHouses = false } = {}) {
+  const invoices = opensHouses ? all : (all || []).map(shared.withoutHouse);
   const namedIds = [...new Set((invoices || []).filter((inv) => invoicePayments.wayOf(inv) === 'invoice' && inv.recipient_user_id)
     .map((inv) => inv.recipient_user_id))];
   const otherIds = (invoices || []).filter((inv) => invoicePayments.wayOf(inv) !== 'invoice' && inv.recipient_user_id).map((inv) => inv.recipient_user_id);
@@ -456,6 +473,8 @@ async function businessRows(invoices) {
     if (way === 'invoice') out.recipient = inv.recipient_user_id ? chatPersonRow(accountOf.get(inv.recipient_user_id) || { id: inv.recipient_user_id }, people) : null;
     else if (inv.recipient_user_id) out.recipient = { id: inv.recipient_user_id, name: shared.withHouse(inv, short.get(String(inv.recipient_user_id))?.first || 'A customer') };
     else out.recipient = out.guest_email ? { id: null, name: shared.withHouse(inv, guestShortName(inv.guest_name)), guest: true } : null;
+    // Who paid it says more than the address it was made for.
+    if (out.recipient && payLinks.isAddress(inv.customer_label)) out.customer_label = null;
     out.pay_link_url = inv.pay_link_token && ['sent', 'viewed', 'overdue'].includes(inv.status) ? payLinkUrl(inv.pay_link_token) : null;
     delete out.pay_link_token;
     return out;
@@ -492,7 +511,7 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
       logger.error('List invoices error', { error: error.message });
       return res.status(500).json({ error: 'Failed to fetch invoices' });
     }
-    res.json({ invoices: await businessRows(invoices), pagination: { page, page_size: pageSize, total: count || 0 } });
+    res.json({ invoices: await businessRows(invoices, { opensHouses: await shared.opensHouses(businessId, req.user.id) }), pagination: { page, page_size: pageSize, total: count || 0 } });
   } catch (err) {
     sendError(res, err, 'Failed to fetch invoices', 'List invoices error');
   }
@@ -507,7 +526,7 @@ router.get('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) => 
       .select('*')
       .eq('id', invoiceId).eq('business_user_id', businessId).maybeSingle();
     if (error || !invoice) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
-    const [row] = await businessRows([invoice]);
+    const [row] = await businessRows([invoice], { opensHouses: await shared.opensHouses(businessId, req.user.id) });
     res.json({ invoice: row });
   } catch (err) {
     sendError(res, err, 'Failed to fetch invoice', 'Get invoice error');
@@ -515,7 +534,7 @@ router.get('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) => 
 });
 
 /** PATCH /:businessId/invoices/:invoiceId — void an unpaid invoice or pay-link. */
-router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) => {
+router.patch('/:businessId/invoices/:invoiceId', verifyToken, samePress, forgetPresses, async (req, res) => {
   try {
     const { businessId, invoiceId } = req.params;
     const acting = await actingFor(req, res, 'finance.manage');
@@ -559,7 +578,7 @@ router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) =
         logger.warn('Void invoice: payment hold not released', { invoiceId, error: err.message });
       });
     }
-    const [row] = await businessRows([updated]);
+    const [row] = await businessRows([updated], { opensHouses: await shared.opensHouses(businessId, req.user.id) });
     res.json({ invoice: row });
   } catch (err) {
     sendError(res, err, 'Failed to void invoice', 'Void invoice error');
@@ -619,7 +638,7 @@ router.get('/:businessId/money', verifyToken, async (req, res) => {
 // ============ PAY-LINKS AND THE COUNTER QR (business_pay_links) ============
 
 const createPayLinkSchema = Joi.object({
-  line_items: lineItemsSchema.required(),
+  line_items: lineItemsSchema.optional(),
   tax_cents: Joi.number().integer().min(0).optional(),
   tips_on: Joi.boolean().optional(),
   memo: Joi.string().max(1000).allow('', null).optional(),
@@ -630,12 +649,14 @@ const createPayLinkSchema = Joi.object({
   client_request_id: Joi.string().uuid().optional(),
   // One of the business's bookings, whose guest has no account: the link becomes its bill.
   booking_id: Joi.string().uuid().allow(null).optional(),
-});
+  // One of its shop orders that is paid at pickup: the order says what is asked, so there are no items, tax or note to send.
+  order_id: Joi.string().uuid().optional(),
+}).xor('line_items', 'order_id').without('order_id', ['tax_cents', 'memo', 'booking_id']);
 
 /**
  * POST /:businessId/pay-links — a single-use pay-link (https://pantopus.com/pay/<token>), optionally emailed once. A
  * verified business with a published page and payouts set up; finance.manage. Answers { invoice, email }; with a
- * `booking_id` that has a link already, that one, with 200.
+ * `booking_id` or an `order_id` that has a link already, that one, with 200.
  */
 router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema), async (req, res) => {
   try {
@@ -644,18 +665,18 @@ router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema)
     const acting = await actingFor(req, res, 'finance.manage', { needsVerified: true });
     if (!acting) return;
     const bill = req.body.booking_id
-      ? await require('../services/scheduling/bookingMoney').payLinkBill({ businessId, bookingId: req.body.booking_id }) : null;
+      ? await require('../services/scheduling/bookingMoney').payLinkBill({ businessId, bookingId: req.body.booking_id, lineItems: req.body.line_items }) : null;
     if (bill?.standing) {
-      const [standing] = await businessRows([bill.standing]);
-      return res.json({ invoice: standing, email: { sent: Boolean(bill.standing.recipient_email), repeated: true } });
+      const again = await payLinks.sendAgain(bill.standing, req.body.recipient_email || null);
+      const [standing] = await businessRows([again.invoice]);
+      return res.json({ invoice: standing, email: again.email });
     }
-    const subtotal = subtotalOf(req.body.line_items);
-    const options = await tipsAndTax(req, res, subtotal);
+    const options = await tipsAndTax(req, res, subtotalOf(req.body.line_items || []));
     if (!options) return;
     const made = await payLinks.createPayLink({
       businessId, actorId: req.user.id, lineItems: req.body.line_items, taxCents: options.taxCents, tipsOn: options.tipsOn,
       memo: req.body.memo || null, dueDate: req.body.due_date || null, customerLabel: req.body.customer_label || null,
-      recipientEmail: req.body.recipient_email || null, clientRequestId: req.body.client_request_id || null, bill,
+      recipientEmail: req.body.recipient_email || null, clientRequestId: req.body.client_request_id || null, bill, orderId: req.body.order_id || null,
     });
     // One line for a link, however often the same request is sent: an answer that repeats one made nothing.
     if (!made.email?.repeated) {
@@ -663,7 +684,7 @@ router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema)
         targetId: made.invoice.id, metadata: { total_cents: made.invoice.total_cents, emailed: Boolean(made.email?.sent) } });
     }
     const [row] = await businessRows([made.invoice]);
-    res.status(bill && made.email.repeated ? 200 : 201).json({ invoice: row, email: made.email });
+    res.status((bill || req.body.order_id) && made.email.repeated ? 200 : 201).json({ invoice: row, email: made.email });
   } catch (err) {
     sendError(res, err, 'Failed to make the payment link', 'Create pay-link error');
   }
@@ -731,6 +752,8 @@ const counterSchema = Joi.object({
   offer_redemption_id: Joi.string().uuid().allow(null),
   // The same coupon by the code printed on it (services/coupons/savedCoupons.couponFrom).
   offer_code: Joi.string().trim().max(40).allow('', null),
+  // Their own shop order that is paid at pickup, when they pay from it: `amount_cents` is the order's total.
+  order_id: Joi.string().uuid(),
 });
 
 /** POST /:businessId/counter-pay/quote { amount_cents, tip_cents } — the counter's lines and tip choices; nothing saved. */
@@ -739,7 +762,7 @@ router.post('/:businessId/counter-pay/quote', verifyToken, couponCodeLimiter, va
     if (!UUID.test(String(req.params.businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     res.json({ pay: await payLinks.counterQuote(req.params.businessId, {
       amountCents: req.body.amount_cents, tipCents: req.body.tip_cents || 0,
-      offerRedemptionId: await couponFrom(req.body, { businessUserId: req.params.businessId, buyerId: req.user.id }), viewerId: req.user.id,
+      offerRedemptionId: await couponFrom(req.body, { businessUserId: req.params.businessId, buyerId: req.user.id }), viewerId: req.user.id, orderId: req.body.order_id || null,
     }) });
   } catch (err) {
     sendError(res, err, 'Failed to price this payment', 'Counter quote error');
@@ -758,7 +781,7 @@ router.post('/:businessId/counter-pay', verifyToken, financialWriteLimiter, coup
     const sheet = await payLinks.startCounter({
       businessId: req.params.businessId, viewer: { id: req.user.id }, amountCents: req.body.amount_cents, memo: req.body.memo || null,
       tipCents: req.body.tip_cents || 0, expectedTotalCents: req.body.expected_total_cents ?? null, clientRequestId: req.body.client_request_id,
-      offerRedemptionId: await couponFrom(req.body, { businessUserId: req.params.businessId, buyerId: req.user.id }),
+      offerRedemptionId: await couponFrom(req.body, { businessUserId: req.params.businessId, buyerId: req.user.id }), orderId: req.body.order_id || null,
     });
     res.json(sheet);
   } catch (err) {
@@ -786,7 +809,7 @@ router.get('/:businessId/payments', verifyToken, async (req, res) => {
     const kinds = ['invoice', 'pay_link', 'counter_qr', 'booking', 'package', 'plan_spot', 'plan_bill', 'plan_tip'];
     const before = req.query.before && !Number.isNaN(Date.parse(req.query.before)) ? new Date(req.query.before).toISOString() : null;
     res.json(await paymentViews.list(businessId, {
-      kind: kinds.includes(req.query.kind) ? req.query.kind : null, before, limit: req.query.limit,
+      kind: kinds.includes(req.query.kind) ? req.query.kind : null, before, limit: req.query.limit, opensHouses: await shared.opensHouses(businessId, req.user.id),
     }));
   } catch (err) {
     sendError(res, err, 'Failed to load payments', 'List business payments error');
@@ -802,7 +825,7 @@ router.get('/:businessId/payments/:paymentId', verifyToken, async (req, res) => 
     if (!UUID.test(String(paymentId))) return res.status(404).json({ error: 'Payment not found', code: 'NOT_FOUND' });
     const payment = await paymentViews.readBusinessPayment(businessId, paymentId);
     if (!payment) return res.status(404).json({ error: 'Payment not found', code: 'NOT_FOUND' });
-    res.json({ payment: await paymentViews.detail(payment) });
+    res.json({ payment: await paymentViews.detail(payment, { opensHouses: await shared.opensHouses(businessId, req.user.id) }) });
   } catch (err) {
     sendError(res, err, 'Failed to load the payment', 'Business payment detail error');
   }
@@ -833,7 +856,7 @@ router.post('/:businessId/payments/:paymentId/refund', verifyToken, validate(ref
       clientRequestId: req.body.client_request_id, actorId: req.user.id,
       expectedRefundedCents: req.body.expected_refunded_cents ?? null,
     });
-    res.json({ refund: result.refund, payment: await paymentViews.detail(result.payment) });
+    res.json({ refund: result.refund, payment: await paymentViews.detail(result.payment, { opensHouses: await shared.opensHouses(businessId, req.user.id) }) });
   } catch (err) {
     sendError(res, err, 'Failed to refund the payment', 'Business refund error');
   }
@@ -846,12 +869,37 @@ router.get('/:businessId/statement', verifyToken, async (req, res) => {
     const { businessId } = req.params;
     if (!(await isFeatureEnabled('business_statement', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     if (!(await actingFor(req, res, 'finance.view'))) return;
-    const statement = await require('../services/businessStatement').statementFor(businessId, req.query.month);
+    const { statementFor, monthRange } = require('../services/businessStatement');
+    const statement = await statementFor(businessId, req.query.month);
     if (!statement) return res.status(422).json({ error: 'Choose a month as YYYY-MM.', code: 'VALIDATION', field: 'month' });
-    return res.json(statement);
+    // A month that is over can be compared, where that is on (the route below).
+    const over = Date.parse(monthRange(statement.month, statement.time_zone).to) <= Date.now();
+    const comparison = over && await isFeatureEnabled('closed_month_report', String(businessId));
+    return res.json(comparison ? { ...statement, closed_month_report: true } : statement);
   } catch (err) {
     logger.error('Statement failed', { businessId: req.params.businessId, error: err.message });
     return res.status(500).json({ error: 'Failed to load the statement' });
+  }
+});
+
+/**
+ * GET /:businessId/statement/comparison?month=YYYY-MM — a month that is over, by product and location
+ * (services/businessInsights/closedMonth). The month is all a client gives. `report` is null when it can't be shown.
+ */
+router.get('/:businessId/statement/comparison', verifyToken, async (req, res) => {
+  try {
+    const { businessId } = req.params;
+    const on = await Promise.all(['business_statement', 'closed_month_report'].map((flag) => isFeatureEnabled(flag, String(businessId))));
+    if (!on.every(Boolean)) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    if (!(await actingFor(req, res, 'finance.view'))) return;
+    const { month } = req.query;
+    if (typeof month !== 'string' || !month || !require('../services/businessStatement').monthRange(month)) {
+      return res.status(422).json({ error: 'Choose a month as YYYY-MM.', code: 'VALIDATION', field: 'month' });
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.json(await require('../services/businessInsights/closedMonth').monthReport({ businessUserId: businessId, actorUserId: req.user.id, month }));
+  } catch (err) {
+    return sendError(res, err, 'Failed to load the comparison', 'Closed month comparison failed');
   }
 });
 

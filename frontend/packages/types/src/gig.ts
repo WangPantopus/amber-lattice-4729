@@ -102,6 +102,8 @@ export interface Gig {
   /** What the poster filled in for this kind of task, as this reader may read it, and a line under it. On the task's own page only. */
   answers?: GigAnswer[] | null;
   answers_note?: string | null;
+  /** Its poster alone: nobody took a Need now task in time, in the server's words. */
+  nobody_took?: { title: string; body: string; hint: string } | null;
   /** The reader blocked the other side of this task: their way out of it. */
   blocked?: { step: 'call_off' | 'leave' | 'end' | 'open'; label: string; line: string } | null;
   scheduled_start?: string | null;
@@ -267,6 +269,8 @@ export interface GigBid {
   // Withdrawal
   withdrawal_reason?: string | null;
   withdrawn_at?: string | null;
+  /** On the helper's own bid while it is being paid: Withdraw stands beside it. Where the poster pays by hand, the server then says that the payment comes first. */
+  can_withdraw?: boolean;
 
   // Counter-offer
   counter_amount?: number | null;

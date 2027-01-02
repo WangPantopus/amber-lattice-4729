@@ -14,8 +14,9 @@
  *   GET  /place-brief            — Place brief with external data
  *   GET  /property-profile       — Property intelligence profile
  *   GET  /pulse                  — Neighborhood Pulse (cold-start)
- *   GET  /conversations          — List user's AI conversations
+ *   GET  /conversations          — List user's AI conversations (?business_id=: the ones they had inside that business)
  *   GET  /conversations/:id/messages?cards= — One conversation's turns, with the cards the app can show
+ *   DELETE /conversations        — Delete all they had inside a business, closed ones too (?business_id=, required)
  *   DELETE /conversations/:id    — Delete a conversation
  *   POST /nudges/:id/fewer       — "Fewer like this" on a nudge or the morning brief
  *   POST /cards/:cardId/state    — What ran on one of the person's cards (done or dismissed)
@@ -25,6 +26,8 @@
  *   GET|POST /follow-ups, DELETE /follow-ups/:id — Check-backs ("check back Thursday")
  *   GET  /glance/:topic          — Pickup, today or nearby in a few sentences, for Siri and the launcher
  *   GET|POST /rules, PATCH|DELETE /rules/:id — What Pantopus does for you (standing rules)
+ *   GET  /business/visits/:bookingId/times, POST /business/visits/:bookingId/proposals — Another time for one visit of a business
+ *   GET  /business/proposals/:id, POST /business/proposals/:id/approve|dismiss — That proposal, and the team member's answer
  */
 const express = require('express');
 const Joi = require('joi');
@@ -40,6 +43,7 @@ const { checkDraftBudget } = require('../services/ai/assistantBudget');
 const agentService = require('../services/ai/agentService');
 const { getAuthorizedMail } = require('../services/ai/mailAccess');
 const { storeSummary } = require('../services/mailSummaries');
+const { BusinessAskError } = require('../services/ai/businessAsk');
 const nudgeEngine = require('../services/ai/nudges/engine');
 const cardState = require('../services/ai/cardState');
 const memory = require('../services/ai/memory');
@@ -113,6 +117,9 @@ const chatSchema = Joi.object({
   // The person's own uploads (POST /api/upload/ai-media hands back ai-photo: references) or image URLs.
   images: Joi.array().items(Joi.string().uri()).max(5).optional(),
   cards: cardsSchema.optional(),
+  // The business they are asking for (Business Mode). Apps that send none ask for the person, as before.
+  // Left out for the person's own; there but empty is refused, never taken for that.
+  business_id: Joi.string().uuid().lowercase().optional(),
   // The screen the person tapped Ask on (docs/product/ai-assistant-phase1-contract-2026-10-20.md §6).
   // Unknown surfaces are ignored; access is checked as that screen checks it.
   context: Joi.object({
@@ -185,6 +192,8 @@ router.get('/health', (req, res) => {
     status: 'ok',
     // Protocol support only. Each read checks identity and current access.
     crew_day_reads: 1,
+    // Ask inside a business: `business_id` on the chat, the list and the history. A client sends it only to a server that says so.
+    business_ask: 1,
     models: {
       chat: CHAT_MODEL,
       draft: DRAFT_MODEL,
@@ -195,7 +204,7 @@ router.get('/health', (req, res) => {
 // ─── Streaming Chat ─────────────────────────────────────────────────────────
 
 router.post('/chat', verifyToken, aiChatLimiter, validate(chatSchema), asyncHandler(async (req, res) => {
-  const { message, conversationId, coarseLocation, images, cards, context } = req.body;
+  const { message, conversationId, coarseLocation, images, cards, context, business_id: businessId } = req.body;
   const userId = req.user.id;
   // Action cards that create household tasks carry this session's scope, as the
   // tasks screen's own requests do (utils/requestSessionScope.js).
@@ -250,7 +259,7 @@ router.post('/chat', verifyToken, aiChatLimiter, validate(chatSchema), asyncHand
 
   await agentService.streamChat(
     {
-      userId, conversationId, message, coarseLocation, images, cards, context, sessionScope, client,
+      userId, conversationId, message, coarseLocation, images, cards, context, sessionScope, client, businessId: businessId || null,
       user: { id: userId, role: req.user.role || null }, signal: clientGone.signal,
     },
     sseWriter
@@ -637,9 +646,37 @@ router.get('/pulse', verifyToken, asyncHandler(async (req, res) => {
 
 // ─── Conversation Management ────────────────────────────────────────────────
 
-router.get('/conversations', verifyToken, asyncHandler(async (req, res) => {
+/**
+ * `?business_id=`: null when the request names no business, undefined once a bad one was answered. Empty, given twice, not an
+ * id or spelled another way (`business_id[]`) is a bad one: what was meant for a business never turns into the person's own.
+ */
+function askedBusiness(req, res) {
+  const named = Object.keys(req.query).filter((key) => /^business/i.test(key));
+  if (!named.length) return null;
+  const { value, error } = Joi.string().uuid().lowercase().required().validate(req.query.business_id);
+  if (!error && named.length === 1) return value;
+  res.status(400).json({ error: 'Invalid business' });
+  return undefined;
+}
+/** The words of a business conversation that is closed, or belongs somewhere else. */
+const askRoute = (handler) => asyncHandler(async (req, res) => {
+  try {
+    await handler(req, res);
+  } catch (err) {
+    if (!(err instanceof BusinessAskError)) throw err;
+    res.status(err.status).json({ error: err.message, code: err.code });
+  }
+});
+
+router.get('/conversations', verifyToken, askRoute(async (req, res) => {
   const { value: order, error } = Joi.string().valid('newest', 'oldest').default('newest').validate(req.query.order);
   if (error) return res.status(400).json({ error: 'Invalid conversation order' });
+  const business = askedBusiness(req, res);
+  if (business === undefined) return;
+  if (business) {
+    res.set('Cache-Control', 'private, no-store');
+    return res.json(await agentService.listBusinessConversations(req.user.id, business, { oldestFirst: order === 'oldest' }));
+  }
   // The apps read this as the assistant opens: their home's context is read now, so their first message finds it ready.
   agentService.readChatContextAhead(req.user.id);
   const conversations = await agentService.listConversations(req.user.id, { oldestFirst: order === 'oldest' });
@@ -649,23 +686,34 @@ router.get('/conversations', verifyToken, asyncHandler(async (req, res) => {
 // A conversation's history, so an app can show it again after a relaunch. `?cards=` is the
 // chat request's list, comma-separated: an app gets back only the cards it can show, so a
 // build without action cards never sees one that another build of the same account made.
-router.get('/conversations/:id/messages', verifyToken, asyncHandler(async (req, res) => {
+router.get('/conversations/:id/messages', verifyToken, askRoute(async (req, res) => {
   const { error: invalid } = Joi.string().uuid().validate(req.params.id);
   if (invalid) return res.status(404).json({ error: 'Conversation not found' });
   const { value: cards, error: badCards } = cardsQuery(req.query.cards);
   if (badCards) return res.status(400).json({ error: 'Validation failed', message: badCards.message });
-  agentService.readChatContextAhead(req.user.id);
-  const conversation = await agentService.getConversationMessages(req.user.id, req.params.id, { cards });
+  const businessId = askedBusiness(req, res);
+  if (businessId === undefined) return;
+  if (businessId) res.set('Cache-Control', 'private, no-store');
+  else agentService.readChatContextAhead(req.user.id);
+  const conversation = await agentService.getConversationMessages(req.user.id, req.params.id, { cards, businessId, user: { id: req.user.id, role: req.user.role || null } });
   if (!conversation) return res.status(404).json({ error: 'Conversation not found' });
   res.json(conversation);
 }));
 
+// Only inside a business: no app deletes all of a person's own at once, and a request that lost its id on the way
+// (`/conversations/`) arrives here too.
+router.delete('/conversations', verifyToken, asyncHandler(async (req, res) => {
+  const business = askedBusiness(req, res);
+  if (business === undefined) return;
+  if (!business) return res.status(400).json({ error: 'Invalid business' });
+  if (!(await agentService.deleteBusinessConversations(req.user.id, business))) return res.status(500).json({ error: 'The conversations weren’t deleted. Please try again.' });
+  res.json({ message: 'Conversations deleted' });
+}));
+
 router.delete('/conversations/:id', verifyToken, asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const deleted = await agentService.deleteConversation(req.user.id, id);
-  if (!deleted) {
-    return res.status(404).json({ error: 'Conversation not found' });
-  }
+  if (Joi.string().uuid().validate(id).error) return res.status(404).json({ error: 'Conversation not found' });
+  if (!(await agentService.deleteConversation(req.user.id, id))) return res.status(500).json({ error: 'The conversation wasn’t deleted. Please try again.' });
   res.json({ message: 'Conversation deleted' });
 }));
 
@@ -1041,6 +1089,47 @@ router.delete('/deals/:id/hold-permission', verifyToken, dealsRoute(async (req, 
 
 router.post('/deals/:id/end', verifyToken, ruleRoute(async (req, res) => {
   res.json(await deals.end(req.user, req.params.id));
+}));
+
+// ─── Inside a business: another time for one visit ───────────────────────────
+// services/ai/visitProposals.js. `business_id` is the business on the screen; it has to be the proposal's. An approval carries
+// nothing else: the terms are the stored ones. With the switch off there is no trace of any of it.
+const visitProposals = require('../services/ai/visitProposals');
+const businessAskOn = asyncHandler(async (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (!(await isFeatureEnabled(visitProposals.SWITCH, req.user))) return res.status(404).json({ error: 'Not found', code: 'BUSINESS_ASK_OFF' });
+  return next();
+});
+const proposalRoute = (handler) => asyncHandler(async (req, res) => {
+  try {
+    await handler(req, res);
+  } catch (err) {
+    if (!err.statusCode || !err.code) throw err;
+    res.status(err.statusCode).json({ error: err.code, code: err.code, message: err.message });
+  }
+});
+const onScreen = Joi.object({ business_id: Joi.string().uuid().required() });
+const screenBusiness = (req) => (typeof req.query.business_id === 'string' ? req.query.business_id : null);
+
+router.get('/business/visits/:bookingId/times', verifyToken, businessAskOn, proposalRoute(async (req, res) => {
+  res.json(await visitProposals.times(req.user, { bookingId: req.params.bookingId, businessId: screenBusiness(req) }));
+}));
+router.post('/business/visits/:bookingId/proposals', verifyToken, businessAskOn, validate(onScreen.keys({ start_at: Joi.string().isoDate().required() })), proposalRoute(async (req, res) => {
+  const proposal = await visitProposals.propose(req.user, { bookingId: req.params.bookingId, businessId: req.body.business_id, startAt: req.body.start_at });
+  res.status(201).json({ proposal });
+}));
+router.get('/business/proposals/:id', verifyToken, businessAskOn, proposalRoute(async (req, res) => {
+  res.json({ proposal: await visitProposals.read(req.user, req.params.id, screenBusiness(req)) });
+}));
+// Moved: 200. Not known yet: 202, and GET says it later. Anything else: 409 with the reason, and nothing was changed.
+router.post('/business/proposals/:id/approve', verifyToken, businessAskOn, validate(onScreen), proposalRoute(async (req, res) => {
+  const proposal = await visitProposals.approve(req.user, req.params.id, req.body.business_id);
+  if (proposal.status === 'moved') return res.json({ proposal });
+  if (proposal.status === 'checking') return res.status(202).json({ proposal });
+  return res.status(409).json({ error: proposal.code, code: proposal.code, message: proposal.message, proposal });
+}));
+router.post('/business/proposals/:id/dismiss', verifyToken, businessAskOn, validate(onScreen), proposalRoute(async (req, res) => {
+  res.json({ proposal: await visitProposals.dismiss(req.user, req.params.id, req.body.business_id) });
 }));
 
 // ─── Audio Transcription ─────────────────────────────────────────────────────

@@ -9,47 +9,6 @@
 
 import SwiftUI
 
-/// What opens the bag of a business.
-struct StorefrontCheckoutTarget: Identifiable, Hashable {
-    let businessId: String
-    let businessName: String
-    var places: [Storefront.Place] = []
-    var openNow: [String: Bool] = [:]
-    /// The locations of each item that isn't sold at all of them.
-    var soldAt: [String: [String]] = [:]
-    var takesCards = true
-    var takesSchedule = false
-    /// The items that are offered as a batch.
-    var batches: [String: ItemBatchDTO] = [:]
-    /// The pickup time a link asked for.
-    var pickupAt: Date?
-    /// What of a suggestion couldn't go in the bag.
-    var missing: String?
-
-    var id: String {
-        businessId
-    }
-}
-
-extension StorefrontCheckoutTarget {
-    /// The bag at the business whose page this is; nil while it takes no orders.
-    /// `menu`: the page's, with things from further down it.
-    init?(_ page: BusinessProfileContent, menu: Storefront? = nil, pickupAt: Date? = nil) {
-        guard let storefront = menu ?? page.storefront else { return nil }
-        self.init(
-            businessId: page.businessId,
-            businessName: page.header.displayName,
-            places: storefront.places,
-            openNow: storefront.openNow,
-            soldAt: Dictionary(storefront.items.compactMap { item in item.soldAt.map { (item.id, $0) } }) { first, _ in first },
-            takesCards: storefront.commerce.prepaidAvailable,
-            takesSchedule: storefront.takesSchedule,
-            batches: Dictionary(storefront.items.compactMap { item in item.batch.map { (item.id, $0) } }) { first, _ in first },
-            pickupAt: pickupAt
-        )
-    }
-}
-
 @MainActor
 struct StorefrontCheckoutSheet: View {
     @State var model: StorefrontCheckoutModel
@@ -62,6 +21,7 @@ struct StorefrontCheckoutSheet: View {
     @State var verifying: PhoneVerificationModel?
     /// The pickup times, over the bag.
     @State var picksTime = false
+    @State var picksDelivery = false
     @State var typesGiftCode = false
     /// A line whose options are chosen again, over the bag; its item is read first.
     @State private var choosing: ChoosingAgain?
@@ -69,6 +29,7 @@ struct StorefrontCheckoutSheet: View {
     @State private var cantChoose: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(RootTabModel.self) var rootTabs: RootTabModel?
     /// The sheet's width, for the bag in two columns on a wide sheet.
     @State private var width: CGFloat = 0
     let missing: String?
@@ -84,6 +45,7 @@ struct StorefrontCheckoutSheet: View {
             startsWith: target.takesCards ? .prepaid : .payAtPickup,
             takesSchedule: target.takesSchedule,
             batches: target.batches,
+            parkAt: target.parkAt,
             pickupAt: target.pickupAt
         ))
         missing = target.missing
@@ -121,7 +83,7 @@ struct StorefrontCheckoutSheet: View {
     }
 
     private var isTyping: Bool {
-        (typesCode && !code.isEmpty) || (typesTip && !tipText.isEmpty) || typesGiftCode
+        (typesCode && !code.isEmpty) || (typesTip && !tipText.isEmpty) || typesGiftCode || model.delivery.isTyping
     }
 
     func close() {
@@ -143,9 +105,15 @@ struct StorefrontCheckoutSheet: View {
                             // to pay and the total beside them. Elsewhere one column, in this order, as on a phone.
                             WideColumns {
                                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                                    pickup()
-                                    if model.timeGone { timeGone }
-                                    if model.showsTime { pickupTime(bag) }
+                                    howYouGetIt
+                                    if model.isBringing, !model.isNothingHere {
+                                        broughtTo
+                                    } else {
+                                        pickup()
+                                        if model.timeGone { timeGone }
+                                        if model.showsTime { pickupTime(bag) }
+                                        car
+                                    }
                                     priceChanged
                                     lines(bag)
                                     reward(bag)
@@ -155,7 +123,7 @@ struct StorefrontCheckoutSheet: View {
                                 VStack(alignment: .leading, spacing: Spacing.s4) {
                                     payment
                                     giftCard(bag)
-                                    if model.mode == .prepaid { tips }
+                                    if model.mode == .prepaid, !model.isShipping { tips }
                                     messages
                                     summary
                                     punchCardLine
@@ -173,7 +141,7 @@ struct StorefrontCheckoutSheet: View {
                         // Nothing was ordered: why is said below the fold on a phone, under the button.
                         .onChange(of: model.isPlacing) { was, isPlacing in
                             guard was, !isPlacing, model.placed == nil else { return }
-                            withAnimation { reader.scrollTo(model.problem == nil ? Self.noticeId : Self.problemId, anchor: .center) }
+                            withAnimation { reader.scrollTo(whyId, anchor: .center) }
                         }
                     }
                 } else {
@@ -215,10 +183,14 @@ struct StorefrontCheckoutSheet: View {
                 onPick: { model.pick($0) }
             )
         }
+        .sheet(isPresented: $picksDelivery) {
+            DeliveryTimeSheet(businessName: model.businessName, delivery: model.delivery) { model.pick($0) }
+        }
         .sheet(item: $verifying) { verifying in
             PhoneVerificationSheet(
                 model: verifying,
-                reason: "With a verified phone you can pay \(model.businessName) at the counter when you pick up."
+                reason: "With a verified phone you can pay \(model.businessName) "
+                    + (model.goesToCar ? "when they bring it out." : "at the counter when you pick up.")
             )
         }
         .sheet(item: $choosing) { choosing in
@@ -297,7 +269,7 @@ extension StorefrontCheckoutSheet {
                                 .foregroundStyle(Theme.Color.success)
                         }
                     }
-                    if let words = model.preview?.pickupInstructions, !words.isEmpty {
+                    if let words = model.comeTo, !model.goesToCar {
                         Text(words)
                             .scaledFont(13)
                             .foregroundStyle(Theme.Color.appTextSecondary)
@@ -398,7 +370,7 @@ extension StorefrontCheckoutSheet {
             PantopusTextField(
                 "A note for your order (optional)",
                 text: $note,
-                placeholder: "Will be there in 15 min",
+                placeholder: model.isBringing ? "Anything they should know" : "Will be there in 15 min",
                 identifier: "checkout.note"
             )
             .onChange(of: note) { _, new in
@@ -409,7 +381,7 @@ extension StorefrontCheckoutSheet {
     }
 
     func lineRow(_ line: StorefrontBagLine) -> some View {
-        let left = model.problem?.short[line.itemId]
+        let left = model.problem?.left(of: line)
         return HStack(alignment: .center, spacing: Spacing.s3) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(line.name)
@@ -421,6 +393,13 @@ extension StorefrontCheckoutSheet {
                         .scaledFont(12.5)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if let big = bigItemWords(line) {
+                    Text(big)
+                        .scaledFont(12.5)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("checkout.line.bigItem")
                 }
                 if let notHere = model.notHereWords(line) {
                     Text(notHere)
@@ -475,6 +454,16 @@ extension StorefrontCheckoutSheet {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("checkout.line")
+    }
+}
+
+private extension StorefrontCheckoutSheet {
+    /// Under a line that costs more to ship, while the bag is to be shipped.
+    func bigItemWords(_ line: StorefrontBagLine) -> String? {
+        guard model.isShipping, let big = model.preview?.fulfillment?.bigItems.first(where: { $0.itemId == line.itemId })
+        else { return nil }
+        return "\(big.chargeText) more to ship this. \(model.businessName) charges it even when shipping is free. "
+            + "Picking it up costs nothing extra."
     }
 }
 

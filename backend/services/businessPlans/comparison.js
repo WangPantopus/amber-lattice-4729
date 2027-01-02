@@ -6,7 +6,7 @@
  *
  *  - What a plan holds is businessMoney/locationPlan's answer, passed on as it is. No feature is named here.
  *  - The month is the business's statement (businessStatement: its payments and its lineOf), so the two always agree.
- *  - A sale is a location's when the order or the booked service says so (a service that names none is the main one's, as for its hours),
+ *  - A sale is a location's when the order, the plan or the booked service says so (a service that names none is the main one's, as for its hours),
  *    or when the business never had another. One made where the business has closed since stands apart, and so does one that names no
  *    location: none is shared out by a guess.
  *  - Extra margin and time saved are two things and are never added up. Neither can be told today (WORTH), and that is what is said.
@@ -64,8 +64,8 @@ async function find(text) {
 }
 
 /**
- * Which product each payment is of and the location it names: payment id → { product, location_id }. Only the business's own orders, bookings
- * and bills are looked at. `main`: the main location's id.
+ * Which product each payment is of and the location it names: payment id → { product, location_id }. Only the business's own orders, bookings,
+ * plans and bills are looked at. `main`: the main location's id, for a booked service that names none; null leaves that one without a location.
  *
  * A booking's final bill is an invoice (Booking.balance_invoice_id), and its payment names the invoice: as a 'booking' after a deposit, as an
  * 'invoice' or a 'pay_link' without one. All three are the booking's.
@@ -77,16 +77,19 @@ async function origins(businessId, payments, main) {
   const billId = (p) => p.metadata?.invoice_id || p.sold_id;
   const BOOKING = 'id, event_type_id, balance_invoice_id';
   const own = (columns) => supabaseAdmin.from('Booking').select(columns).eq('owner_type', 'business').eq('owner_id', businessId);
-  const [orders, booked, billed, bills] = await Promise.all([
+  const [orders, booked, billed, bills, plans] = await Promise.all([
     readByIds(orderIds, (ids) => supabaseAdmin.from('BusinessOrder').select('id, location_id').eq('business_user_id', businessId).in('id', ids)),
     readByIds(rest.flatMap((p) => [p.booking_id, p.sold_id]), (ids) => own(BOOKING).in('id', ids)),
     readByIds(rest.map(billId), (ids) => own(BOOKING).in('balance_invoice_id', ids)),
-    readByIds(rest.map(billId), (ids) => supabaseAdmin.from('BusinessInvoice').select('id, crew_day_link_id, crew_day_booking_id').eq('business_user_id', businessId).in('id', ids)),
+    readByIds(rest.map(billId), (ids) => supabaseAdmin.from('BusinessInvoice').select('id, crew_day_link_id, crew_day_booking_id, business_order_id').eq('business_user_id', businessId).in('id', ids)),
+    readByIds(rest.map((p) => p.metadata?.plan_id), (ids) => supabaseAdmin.from('Plan').select('post_id, business_location_id').eq('business_user_id', businessId).in('post_id', ids)),
   ]);
+  // A shop order that was paid at the counter or by a link opened from it (businessMoney/orderPayment.js).
+  orders.push(...await readByIds(bills.map((b) => b.business_order_id), (ids) => supabaseAdmin.from('BusinessOrder').select('id, location_id').eq('business_user_id', businessId).in('id', ids)));
   const services = await readByIds([...booked, ...billed].map((b) => b.event_type_id), (ids) => supabaseAdmin.from('EventType').select('id, location_id')
     .eq('owner_type', 'business').eq('owner_id', businessId).in('id', ids));
   const by = (list, key = 'id') => new Map(list.map((one) => [one[key], one]));
-  const [order, booking, ofBill, bill, service] = [by(orders), by(booked), by(billed, 'balance_invoice_id'), by(bills), by(services)];
+  const [order, booking, ofBill, bill, service, plan] = [by(orders), by(booked), by(billed, 'balance_invoice_id'), by(bills), by(services), by(plans, 'post_id')];
   const placeOf = (one) => (service.has(one?.event_type_id) ? service.get(one.event_type_id).location_id || main : null);
   return new Map(payments.map((p) => {
     const kind = feature.get(p.id);
@@ -95,7 +98,8 @@ async function origins(businessId, payments, main) {
     const its = booking.get(p.booking_id) || booking.get(p.sold_id) || ofBill.get(billId(p));
     if (its || ['booking', 'package'].includes(kind)) return [p.id, { product: 'bookings', location_id: placeOf(its) }];
     const one = bill.get(billId(p));
-    return [p.id, { product: one?.crew_day_link_id || one?.crew_day_booking_id ? 'crew_day' : 'other', location_id: null }];
+    if (one?.business_order_id) return [p.id, { product: 'shop', location_id: order.get(one.business_order_id)?.location_id || null }];
+    return [p.id, { product: one?.crew_day_link_id || one?.crew_day_booking_id ? 'crew_day' : 'other', location_id: plan.get(p.metadata?.plan_id)?.business_location_id || null }];
   }));
 }
 
@@ -144,11 +148,16 @@ async function termsOf(businessId, profile) {
 const locationsOf = (businessId) => rows(supabaseAdmin.from('BusinessLocation').select('id, business_user_id, label, city, is_primary, is_active').eq('business_user_id', businessId)
   .order('is_primary', { ascending: false }).order('created_at').order('id'));
 
-/** The month's payments with where each belongs: { payments, origin, locations (open ones), groupOf(p): a location's id, 'closed' or 'elsewhere' }. */
-async function allocated(businessId, range, { profile, all }) {
+const nameOf = (location) => [location.label, location.city].filter(Boolean).join(', ') || 'A location';
+
+/**
+ * The month's payments with where each belongs: { payments, origin, locations (open ones), groupOf(p): a location's id, 'closed' or 'elsewhere' }.
+ * `named`: only by what a sale's own record names, as on the business's statement; a service that names no location is 'elsewhere' then.
+ */
+async function allocated(businessId, range, { profile = null, all, named = false }) {
   const payments = await statement.monthPayments(businessId, range);
   const locations = all.filter((l) => l.is_active);
-  const main = (all.find((l) => l.id === profile?.primary_location_id) || locations.find((l) => l.is_primary) || locations[0])?.id || null;
+  const main = named ? null : (all.find((l) => l.id === profile?.primary_location_id) || locations.find((l) => l.is_primary) || locations[0])?.id || null;
   const origin = await origins(businessId, payments, main);
   const only = all.length === 1 ? all[0].id : null;
   const here = new Set(locations.map((l) => l.id));
@@ -182,7 +191,7 @@ async function read(businessId, month) {
     business: { id: business.id, name: (business.name || business.username || 'A business').trim(), username: business.username || null },
     month: range.month, time_zone: range.time_zone, terms, worth: worthOf(payments),
     locations: locations.map((location) => ({
-      id: location.id, name: [location.label, location.city].filter(Boolean).join(', ') || 'A location', is_primary: location.is_primary === true,
+      id: location.id, name: nameOf(location), is_primary: location.is_primary === true,
       location_plan: locationPlan(location),
       month: monthOf(payments.filter((p) => groupOf(p) === location.id), origin),
     })),
@@ -215,7 +224,7 @@ function cellsOf(product, group, products, groups) {
 }
 
 /**
- * Private input to that report, never an answer to anybody: no route calls it, and its facts are not stored or logged. For one business and one
+ * Private input to that report, never an answer of its own: only closedMonth calls it, and its facts are not stored or logged. For one business and one
  * whole month that is over, `range` as businessStatement.monthRange gives it: { facts, count, value }, or null when the month isn't that one.
  *
  *  - facts: one for each payment. `revision` changes with an amount, a refund, a fee, a dispute, or the product or location it is counted for; a
@@ -234,8 +243,9 @@ async function readClosedMonth({ businessUserId, actorUserId, range }) {
   await allowed();
   const own = statement.monthRange(range.month, await require('../businessInsights').timezoneOf(business, { fresh: true }));
   if (!own || own.time_zone !== range.time_zone || own.from !== range.from || own.to !== range.to || !(Date.parse(own.to) <= Date.now())) return null;
-  const [[profile], all] = await Promise.all([rows(supabaseAdmin.from('BusinessProfile').select('primary_location_id').eq('business_user_id', business)), locationsOf(business)]);
-  const { payments, origin, locations, groupOf } = await allocated(business, own, { profile, all });
+  const all = await locationsOf(business);
+  // By the statement's own rule: the business reads both on one page.
+  const { payments, origin, locations, groupOf } = await allocated(business, own, { all, named: true });
   const count = await countOf(business, own);
   if (count !== payments.length) throw new Error("The month's payments changed while they were read.");
 
@@ -277,4 +287,4 @@ async function readClosedMonth({ businessUserId, actorUserId, range }) {
   return { facts, count, value };
 }
 
-module.exports = { find, read, readClosedMonth };
+module.exports = { find, read, readClosedMonth, origins, locationsOf, nameOf, PRODUCTS };

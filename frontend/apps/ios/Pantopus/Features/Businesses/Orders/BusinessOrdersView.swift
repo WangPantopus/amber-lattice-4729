@@ -62,6 +62,7 @@ struct BusinessOrdersView: View {
             }
         }
         .onChange(of: BusinessRefundAsksWanted.shared.businessId) { _, _ in viewModel.showWantedAsks() }
+        .looksAfterDeliveries(viewModel)
         .sensoryFeedback(.warning, trigger: viewModel.arrivals)
         .sheet(item: $sheet) { sheetBody($0) }
         .onChange(of: missedHasLeft) { _, hasLeft in
@@ -103,13 +104,15 @@ struct BusinessOrdersView: View {
             BusinessOrderRefundSheet(opened: order, viewModel: viewModel)
         case let .declineRefund(order):
             BusinessRefundDeclineSheet(order: order, viewModel: viewModel)
+        case .deliveryPeople, .leaveOut, .doorPhoto, .seal, .ship, .trackingNumber, .cameBack:
+            BusinessDeliverySheet(sheet: sheet, viewModel: viewModel)
         case .stock:
             StorefrontStockSheet(businessId: viewModel.businessId)
         case .orderable:
             StorefrontOrderableSheet(businessId: viewModel.businessId) { viewModel.nowOrderable($0) }
         case .settings:
             if let settings = viewModel.settings {
-                StorefrontSettingsSheet(settings: settings, onOpenPayments: onOpenPayments) { patch in
+                StorefrontSettingsSheet(businessId: viewModel.businessId, settings: settings, onOpenPayments: onOpenPayments) { patch in
                     await viewModel.change(patch, done: "Saved.")
                 }
                 // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
@@ -187,6 +190,9 @@ struct BusinessOrdersView: View {
                 guard await (try? Task.sleep(for: .milliseconds(150))) != nil else { return }
                 if !board || viewModel.tab.isApart {
                     withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(focused, anchor: .top) }
+                    // From a longer list, the first jump can end below the last ticket, before the new ones are measured.
+                    guard await (try? Task.sleep(for: .milliseconds(350))) != nil else { return }
+                    scroller.scrollTo(focused, anchor: .top)
                 }
                 guard await (try? Task.sleep(for: .seconds(4))) != nil else { return }
                 viewModel.focusShown()
@@ -268,7 +274,7 @@ private extension BusinessOrdersView {
     func unlockCard(_ unlock: BusinessOrdersViewModel.Unlock, _ open: @escaping @MainActor () -> Void) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             HStack(alignment: .top) {
-                Text("You just took \(unlock.totalText) at the counter.")
+                Text("You just took \(unlock.totalText).")
                     .scaledFont(15, weight: .bold)
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -342,12 +348,7 @@ private extension BusinessOrdersView {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s2) {
                 ForEach(viewModel.tabs, id: \.self) { tab in
-                    BusinessOrdersChip(
-                        title: Self.title(tab),
-                        number: viewModel.count(tab) ?? 0,
-                        isOn: viewModel.tab == tab,
-                        identifier: "businessOrders.tab.\(tab.rawValue)"
-                    ) { viewModel.tab = tab }
+                    BusinessOrdersChip(Self.title(tab), of: tab, in: viewModel)
                 }
             }
         }
@@ -385,12 +386,7 @@ private extension BusinessOrdersView {
                 if viewModel.tab.isApart, let first = liveTabs.first { viewModel.tab = first }
             }
             ForEach(viewModel.tabs.filter(\.isApart), id: \.self) { tab in
-                BusinessOrdersChip(
-                    title: Self.title(tab),
-                    number: viewModel.count(tab) ?? 0,
-                    isOn: viewModel.tab == tab,
-                    identifier: "businessOrders.tab.\(tab.rawValue)"
-                ) { viewModel.tab = tab }
+                BusinessOrdersChip(Self.title(tab), of: tab, in: viewModel)
             }
         }
     }
@@ -399,7 +395,7 @@ private extension BusinessOrdersView {
     func boardStatus(_ tab: BusinessOrdersTab) -> some View {
         let count = number(tab)
         return VStack(alignment: .leading, spacing: Spacing.s3) {
-            Text(count > 0 ? "\(Self.title(tab)) \u{00B7} \(count)" : Self.title(tab))
+            Text((count > 0 ? "\(Self.title(tab)) \u{00B7} \(count)" : Self.title(tab)) + viewModel.inCarWords(tab))
                 .scaledFont(14, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
@@ -484,6 +480,7 @@ private extension BusinessOrdersView {
             onRefund: { sheet = .refund(order) },
             onDeclineRefund: { sheet = .declineRefund(order) },
             handOver: viewModel.handOverActions(for: order),
+            delivery: viewModel.deliveryActions(for: order) { sheet = $0 },
             missedQuestion: missedQuestion
         )
     }

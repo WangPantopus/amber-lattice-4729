@@ -14,6 +14,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { cameBy } = require('./invoicePayments');
+const orderPayment = require('./orderPayment');
 const shared = require('./shared');
 const orderViews = require('../businessCommerce/orderViews');
 
@@ -31,6 +32,7 @@ const WAY_WORDS = {
   // Wave F: the discovery surfaces a first meeting can come from.
   business_map: 'the Business Map', pulse_reply: 'a Pulse reply', business_moment: 'a Business Moment',
   mail_coupon: 'a Digital Mail offer', search: 'a search', global_search: 'a search', mcp_agent: 'an AI assistant',
+  task_match: 'a task you answered',
   crew_day: 'a Crew Day', // arranged by hand (crewDayHouseholds)
 };
 
@@ -416,10 +418,13 @@ async function history(businessId, userId) {
       ...(p.metadata?.type === 'catalog_order' ? { order_id: p.metadata.order_id || null } : {}),
     });
   }
+  const own = await orderPayment.paymentsOf(orders || []);
   for (const o of orders || []) {
     // A card order that was charged is in the payments above; these are the ones with no payment to show: paid at
     // pickup (Pantopus never touched the money), or ended before the card was charged.
     if (o.payment_id && payments.has(o.payment_id)) continue;
+    // Nor one paid by card at the counter or by its link: that payment is above.
+    if (orderPayment.moneyOf(own.get(o.id), o.counter_paid_at || o.completed_at)) continue;
     items.push({ at: o.completed_at || o.closed_at || o.placed_at, kind: 'catalog_order', what: `Order ${o.order_number}`,
       amount_cents: o.total_cents, amount_text: shared.money(o.total_cents),
       status: orderStatus(o),

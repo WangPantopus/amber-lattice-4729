@@ -19,6 +19,8 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { validTimezone } = require('../../utils/timezone');
+const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 
 /**
  * The card's delivery or shipping charge includes its share of large-item fees.
@@ -41,6 +43,82 @@ function orderFulfillment(payment) {
     throw new Error('Inconsistent order fulfillment amounts');
   }
   return { total, itemCharges };
+}
+
+/**
+ * Where Pantopus collects an order's sales tax and sends it in (the order's own tax_terms said so when it was paid, orderPayments.start), the tax is
+ * nobody's income: it is held back from the shop's share. Money that goes back takes its tax along, out of what is held: first the goods
+ * the card paid for, each cent with its part of the goods' tax, then the tax of goods a gift card paid for, then what bringing or sending
+ * cost the same way, and the tip last. The database has the same steps (payment_held_tax).
+ * Answers what went back of each part and the tax still held, in cents: { goodsBack, sentBack, taxBack, tipBack, heldCents }. Null for every
+ * other payment, also one from before this: its tax goes through to the shop and stays whole in a part refund.
+ */
+function heldOrderTax(payment, refundedCents = payment.refunded_amount || 0) {
+  const meta = payment.metadata || {};
+  if (payment.sold_type !== 'catalog_order' || meta.tax_collected_by === undefined) return null;
+  const { total: sent } = orderFulfillment(payment);
+  const tip = payment.tip_cents || 0;
+  const tax = meta.tax_cents;
+  const sale = payment.amount_total - tip - tax - sent;
+  const { taxed_goods_cents: goods, goods_tax_cents: goodsTax, taxed_fulfillment_cents: brought, fulfillment_tax_cents: broughtTax } = meta;
+  if (meta.tax_collected_by !== 'pantopus' || ![tip, tax, sale, goods, goodsTax, brought, broughtTax, refundedCents].every((n) => Number.isSafeInteger(n) && n >= 0)
+    || sale > goods || sent > brought || tax > goodsTax + broughtTax || refundedCents > payment.amount_total) throw new Error('Inconsistent order tax amounts');
+  let [left, taxLeft] = [refundedCents, tax];
+  const take = (paid, whole, wholeTax) => {
+    const most = paid + Math.min(taxLeft, whole > 0 ? Math.round((paid * wholeTax) / whole) : 0);
+    const back = Math.min(left, most);
+    const part = back === most ? paid : Math.min(paid, Math.round((back * whole) / (whole + wholeTax)));
+    left -= back;
+    taxLeft -= back - part;
+    return part;
+  };
+  const goodsBack = take(sale, goods, goodsTax);
+  const forGift = Math.min(left, taxLeft, Math.max(0, goodsTax - (goods > 0 ? Math.round((sale * goodsTax) / goods) : 0)));
+  left -= forGift;
+  taxLeft -= forGift;
+  const sentBack = take(sent, brought, broughtTax);
+  const rest = Math.min(left, taxLeft);
+  return { goodsBack, sentBack, taxBack: tax - taxLeft + rest, tipBack: left - rest, heldCents: taxLeft - rest };
+}
+
+/** heldOrderTax for a screen or a sum: null too where the stored amounts don't fit together, so that one such payment never takes a whole page down. */
+function heldOrderParts(payment) {
+  try {
+    return heldOrderTax(payment);
+  } catch (err) {
+    logger.error('businessMoney.held_tax_unclear', { paymentId: payment.id, error: err.message });
+    return null;
+  }
+}
+
+/**
+ * A payment as its sale stands now, for a statement, Insights and the payment's page. Its share was worked out again for what a bank had taken
+ * (refunds.repriceAfterPartialRefund), and that came back since: the sale has its first fees and share again. The row itself keeps those of its
+ * payout: what is owed is worked out by them (settle_payment_refund_wallet). Every other payment is answered as it is. Pure.
+ */
+function feesNow(payment) {
+  const { repriced_refunded_amount: then, original_platform_fee_cents: fee, original_to_payee_cents: share, business_card_fee_cents: card, ...rest } = payment.metadata || {};
+  if (!Number.isInteger(then) || !Number.isInteger(fee) || (payment.refunded_amount || 0) >= then) return payment;
+  return { ...payment, amount_platform_fee: fee, ...(Number.isInteger(share) ? { amount_to_payee: share } : {}), metadata: rest };
+}
+
+/**
+ * The sales tax Pantopus holds of any payment, in cents: what it collects and sends in, and so in nobody's share. One rule for every reader (the
+ * payment page, the statement and its file, and Insights, by payment_held_tax in the database). Only where the sale's own stored terms say that Pantopus
+ * collects: a shop order (heldOrderTax) or a Crew Day visit, whose tax is what its price that is left holds (refunds.visitShare). Zero for every other
+ * payment, and once all of it went back. Where the stored amounts don't fit together all of the tax counts as held, never as the seller's; the payout
+ * itself stops there (refunds.repricedShare).
+ */
+function taxHeld(payment) {
+  const meta = payment.metadata || {};
+  if (meta.tax_collected_by !== 'pantopus' || payment.payment_status === 'refunded_full') return 0;
+  const left = Math.max(0, payment.amount_total - (payment.refunded_amount || 0));
+  const whole = Math.min(Number.isSafeInteger(meta.tax_cents) && meta.tax_cents > 0 ? meta.tax_cents : 0, left);
+  if (payment.sold_type === 'catalog_order') return heldOrderParts(payment)?.heldCents ?? whole;
+  if (!meta.crew_day_booking_id) return 0;
+  const rate = meta.tax_rate_bp;
+  if (left === payment.amount_total || !Number.isInteger(rate) || rate < 0) return whole;
+  return left - Math.round((left * 10000) / (10000 + rate));
 }
 
 function money(cents) {
@@ -69,6 +147,15 @@ async function businessTimeZone(businessUserId) {
   } catch (_) {
     return 'UTC';
   }
+}
+
+/**
+ * The clock a business's visits are written in: its own, or Pacific time for one that hasn't said where it is (a cleaner
+ * who only goes to customers). A quote's card, its visit and the notices of both read the same.
+ */
+async function businessClock(businessUserId) {
+  const zone = await businessTimeZone(businessUserId);
+  return (zone !== 'UTC' && validTimezone(zone)) || FALLBACK_TIME_ZONE;
 }
 
 /**
@@ -123,6 +210,44 @@ async function feeBasisFor({ businessUserId, customerUserId, gigId = null, disco
     return 'own';
   }
   return task ? 'pantopus' : 'own';
+}
+
+// A deposit and its balance are one sale. Only scheduling can identify that
+// deposit. A missing piece of its price must never turn into a fresh sale.
+function paymentCheckFailed() {
+  return Object.assign(new Error("We couldn't check this payment. Please try again in a moment."), {
+    statusCode: 503, code: 'PAYMENT_CHECK_FAILED',
+  });
+}
+
+function bookingBasis(soldType, basis) {
+  if (soldType == null && basis == null) return null;
+  if (soldType !== 'booking' || !['own', 'pantopus'].includes(basis)) throw paymentCheckFailed();
+  return basis;
+}
+
+// Scheduling checks the first line against the remaining price. A caller on
+// the old contract cannot confirm that price or the source of the deposit.
+function bookingBillBasis(bill) {
+  if (!Number.isSafeInteger(bill?.balanceCents) || bill.balanceCents <= 0) throw paymentCheckFailed();
+  return bookingBasis(bill.soldType, bill.basis);
+}
+
+// The attachment may have committed even when its reply never arrived.
+// Let the same booking lock decide. A missing booking id (old caller), a
+// failed read or a lost cleanup reply must not broaden the void or resend.
+async function voidUnlinkedBookingBill(bookingId, businessId, invoiceId) {
+  if (!bookingId || !businessId || !invoiceId) return false;
+  try {
+    const { data, error } = await supabaseAdmin.rpc('void_unlinked_booking_bill', {
+      p_booking_id: bookingId, p_business_id: businessId, p_invoice_id: invoiceId,
+    });
+    if (!error) return data === true;
+  } catch {
+    // Keep the original attachment failure for the caller.
+  }
+  logger.warn('booking_bill.cleanup_unknown', { invoiceId });
+  return false;
 }
 
 /** The business's Stripe payout account when Stripe has enabled its charges and payouts; null otherwise. */
@@ -201,6 +326,20 @@ function withHouse(invoice, name) {
   if (!house) return name;
   return invoice.recipient_user_id || invoice.guest_name ? `${house} · ${name}` : house;
 }
+
+/**
+ * The same row for somebody of the business who opens no homes: with its street the house is the address, so the name alone stays. The house also
+ * stands first in the row's memo (crewDayLinks.start). A link belongs to a street and to no day, so who may edit the days may read it (opensHouses).
+ */
+function withoutHouse(invoice) {
+  const house = invoice?.crew_day_link_id ? invoice.customer_label : null;
+  if (!house) return invoice;
+  const memo = invoice.memo === house ? null : invoice.memo;
+  return { ...invoice, customer_label: null, ...(memo === undefined ? {} : { memo: memo?.startsWith(`${house} · `) ? memo.slice(house.length + 3) : memo }) };
+}
+
+/** Whether this person may read which house paid. Not when it can't be read. */
+const opensHouses = (businessId, userId) => require('../../utils/businessPermissions').hasPermission(businessId, userId, 'profile.edit').catch(() => false);
 
 /**
  * Every row of a read. The database's API answers at most its row cap at a time (1,000 here), whatever `limit` asks
@@ -288,7 +427,8 @@ function orderTaxTerms(order, decision) {
 }
 
 module.exports = {
+  feesNow,
   orderTaxTerms,
-  money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment,
+  money, dayText, businessTimeZone, businessClock, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
+  personNames, withHouse, withoutHouse, opensHouses, readAllRows, readByIds, isStripeFault, orderFulfillment, heldOrderTax, heldOrderParts, taxHeld, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
 };

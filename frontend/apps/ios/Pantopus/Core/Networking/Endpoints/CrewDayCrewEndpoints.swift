@@ -27,14 +27,29 @@ struct CrewDayJobsTeam {
     }
 }
 
-/// The crew's yes to an offer; a team left out is not sent.
+/// The crew's yes to an offer; a team left out is not sent. With a group it names what the crew just read, so nobody says yes
+/// to one that changed meanwhile.
 struct CrewDayConfirmBody: Encodable {
     let discoverable: Bool
     let teamId: String?
+    private let stops: Int?
+    private let totalCents: Int?
+    private let version: String?
+    private let guarantee: Bool?
+
+    init(discoverable: Bool, teamId: String?, group: CrewDayGroupDTO? = nil) {
+        self.discoverable = discoverable
+        self.teamId = teamId
+        stops = group?.stops
+        totalCents = group?.totalCents
+        version = group?.version
+        guarantee = group?.can?.guarantee == true ? true : nil
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case discoverable
+        case discoverable, stops, version, guarantee
         case teamId = "team_id"
+        case totalCents = "total_cents"
     }
 }
 
@@ -45,11 +60,19 @@ enum CrewDayCrewEndpoints {
         "\(base)/homes/\(id)"
     }
 
+    static func packages(businessId: String, service: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/business/\(businessId)/packages/\(service)")
+    }
+
+    static func scope(home id: String, answers: CrewDayFit) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/scope", body: ["answers": answers])
+    }
+
     // MARK: Its days
 
     /// `GET /business/:businessId`. Route `backend/routes/crewDays.js:133`.
     static func list(businessId: String) -> Endpoint {
-        Endpoint(method: .get, path: "\(base)/business/\(businessId)")
+        Endpoint(method: .get, path: "\(base)/business/\(businessId)", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     /// `GET /business/:businessId/my-stops`: this worker's own stops, opaque. 404 with `NOT_ON_TEAM` once they aren't on the team.
@@ -93,7 +116,7 @@ enum CrewDayCrewEndpoints {
 
     /// `GET /:id/crew`. Route `backend/routes/crewDays.js:141`.
     static func day(_ id: String) -> Endpoint {
-        Endpoint(method: .get, path: "\(base)/\(id)/crew")
+        Endpoint(method: .get, path: "\(base)/\(id)/crew", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     /// `PATCH /:id`. Route `backend/routes/crewDays.js:142`.
@@ -216,8 +239,8 @@ enum CrewDayCrewEndpoints {
     }
 
     /// `POST /homes/:id/quote`. Route `backend/routes/crewDays.js:161`.
-    static func quote(home id: String, totalCents: Int, scope: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(home(id))/quote", body: Quote(totalCents: totalCents, scope: scope))
+    static func quote(home id: String, totalCents: Int, scope: String, minutes: Int?) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/quote", body: Quote(totalCents: totalCents, scope: scope, minutes: minutes))
     }
 
     /// `POST /homes/:id/decline` and `/release`. Routes `backend/routes/crewDays.js:162` and `:163`.
@@ -333,21 +356,19 @@ enum CrewDayCrewEndpoints {
     /// `capturedAt` is when the photos were taken, by the phone's own clock; it decides nothing.
     static func done(
         home id: String,
-        photoPaths: [String],
-        summary: String,
-        capturedAt: Date?,
-        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
+        body: Done,
+        dispatchGuard: @escaping @MainActor @Sendable () throws -> Void
     ) -> Endpoint {
-        let body = Done(photoPaths: photoPaths, summary: summary, capturedAt: capturedAt?.formatted(.iso8601))
-        return Endpoint(method: .post, path: "\(home(id))/done", body: body, dispatchGuard: dispatchGuard)
+        Endpoint(method: .post, path: "\(home(id))/done", body: body, dispatchGuard: dispatchGuard)
     }
 
     private struct Quote: Encodable {
         let totalCents: Int
         let scope: String
+        let minutes: Int?
 
         private enum CodingKeys: String, CodingKey {
-            case scope
+            case scope, minutes
             case totalCents = "total_cents"
         }
     }
@@ -365,12 +386,12 @@ enum CrewDayCrewEndpoints {
     }
 
     static func calendar(offer id: String) -> Endpoint {
-        Endpoint(method: .get, path: "\(base)/offers/\(id)/calendar")
+        Endpoint(method: .get, path: "\(base)/offers/\(id)/calendar", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     /// The crew's yes: only now a day opens, at the terms it offered. `teamId` where another team goes than the one offered.
-    static func confirm(offer id: String, discoverable: Bool, teamId: String? = nil) -> Endpoint {
-        let body = CrewDayConfirmBody(discoverable: discoverable, teamId: teamId)
+    static func confirm(offer id: String, discoverable: Bool, teamId: String? = nil, group: CrewDayGroupDTO? = nil) -> Endpoint {
+        let body = CrewDayConfirmBody(discoverable: discoverable, teamId: teamId, group: group)
         return Endpoint(method: .post, path: "\(base)/offers/\(id)/confirm", body: body, timeout: 45)
     }
 
@@ -391,13 +412,16 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .delete, path: "\(base)/business/\(businessId)/templates/\(service)")
     }
 
-    private struct Done: Encodable {
+    struct Done: Encodable {
         let photoPaths: [String]
         let summary: String
         let capturedAt: String?
+        let proof: [String: [String]]?
+        let proofNote: String?
 
         private enum CodingKeys: String, CodingKey {
-            case summary
+            case summary, proof
+            case proofNote = "proof_note"
             case photoPaths = "photo_paths"
             case capturedAt = "captured_at"
         }

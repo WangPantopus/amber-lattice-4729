@@ -7,10 +7,8 @@ import { storefrontOrders } from '@pantopus/api';
 import type { BuyerOrder, GuestOrderOutline } from '@pantopus/api/endpoints/storefrontOrders';
 import { OrderEmailHelp } from './FindMyOrder';
 import { authPageHref } from '@/lib/auth-utils';
+import { stepsOf } from './orderWords';
 import { clockTime, orderProblem } from './storeWords';
-
-const STEPS = ['Sent', 'Accepted', 'Ready', 'Picked up'];
-const STEP_OF: Record<string, number> = { placed: 0, accepted: 1, preparing: 1, ready: 2, completed: 4 };
 
 /**
  * An order placed without an account, before its email is confirmed: the shop and how far the order is, and the six digits that
@@ -84,9 +82,12 @@ export default function GuestOrderGate({ order, token, email, claimed, onOpen }:
   };
 
   const shop = order.business;
-  const step = order.pickup_proof === 'unconfirmed' ? undefined : STEP_OF[order.status];
-  const opens = order.status === 'placed' ? 'the receipt, where to pick it up, and cancelling'
-    : step === undefined || order.status === 'completed' ? 'the receipt and what happened with the payment' : 'the receipt and where to pick it up';
+  const { steps, at } = stepsOf(order);
+  // Collected at the shop after all, or being cancelled: it goes no way that these steps draw.
+  const step = order.pickup_proof === 'unconfirmed' || order.delivery?.is_called_off || order.shipping?.is_called_off || order.delivery?.collected ? undefined : at;
+  const where = order.delivery || order.shipping ? 'where it goes' : 'where to pick it up';
+  const opens = order.status === 'placed' ? `the receipt, ${where}, and cancelling`
+    : step === undefined || order.status === 'completed' ? 'the receipt and what happened with the payment' : `the receipt and ${where}`;
   const deadline = order.status === 'placed' ? clockTime(order.accept_deadline_at) : null;
   return (
     <div className="space-y-4" data-testid="guest-order-gate" data-status={order.status}>
@@ -106,7 +107,7 @@ export default function GuestOrderGate({ order, token, email, claimed, onOpen }:
         {deadline && email && <p className="mt-2 text-sm text-app-text">{shop.name} has until {deadline} to accept. If it can’t, nothing is charged.</p>}
         {step !== undefined && (
           <ol className="mt-4 grid grid-cols-4 gap-1.5" aria-label="Where the order is">
-            {STEPS.map((label, index) => {
+            {steps.map((label, index) => {
               const done = step > index;
               const now = step === index;
               return (
@@ -123,7 +124,7 @@ export default function GuestOrderGate({ order, token, email, claimed, onOpen }:
       {claimed ? (
         <section className="rounded-2xl border border-app-border bg-app-surface p-5" data-testid="guest-order-claimed">
           <h2 className="text-base font-semibold text-app-text">This order is saved to an account</h2>
-          <p className="mt-1 text-sm text-app-text-secondary">Sign in to that account to see the receipt and where to pick it up.</p>
+          <p className="mt-1 text-sm text-app-text-secondary">Sign in to that account to see the receipt and {where}.</p>
           <Link href={authPageHref('/login', `/order/${order.id}`)} className="mt-4 inline-flex h-11 items-center rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700">Sign in</Link>
         </section>
       ) : (

@@ -113,6 +113,7 @@ const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
 const businessActing = require('../services/businessActing');
 const serviceBooking = require('../services/scheduling/serviceBooking');
+const serviceWays = require('../services/scheduling/serviceWays');
 const { businessCardExtras } = require('../services/businessMap/live');
 const { schedulingOn } = require('../services/scheduling/schedulingShared');
 const businessInsights = require('../services/businessInsights');
@@ -122,6 +123,7 @@ const { publicServiceArea } = require('../utils/publicServiceArea');
 const insightSources = require('../services/businessInsights/sources');
 const { notEndedYet } = require('../utils/homeAccessPolicy');
 const ownerLetter = require('../services/businessInsights/ownerLetter');
+const businessPause = require('../services/ai/businessPause');
 
 
 // ============ CONSTANTS ============
@@ -143,6 +145,7 @@ const soldAt = require('../services/businessCommerce/soldAt');
 const registerPlace = require('../services/posSync/registerPlace');
 const itemBatch = require('../services/businessCommerce/batch');
 const itemSaves = require('../services/businessCommerce/itemSaves');
+const stockSplit = require('../services/businessCommerce/stockSplit');
 // Pickup times are worked out from the opening hours: a change to them is not answered from the list kept before it.
 const { forget: forgetPickupSlots } = require('../services/businessCommerce/pickupSlots');
 const { pageExtras } = require('../services/businessCommerce/pageExtras');
@@ -430,6 +433,8 @@ const updateCatalogItemSchema = createCatalogItemSchema.fork(
 const createCategoryRequestSchema = createCategorySchema.keys({ client_request_id: Joi.string().uuid().allow(null) });
 const createCatalogItemRequestSchema = createCatalogItemSchema.keys({ client_request_id: Joi.string().uuid().allow(null) });
 
+/** A count that can't be saved as it was sent, in the words the screen shows (services/businessCommerce/stockSplit.js). */
+const refuseCounts = (res, { status, ...said }) => res.status(status).json(said);
 // Item photos must be uploaded files: an outside link would show its owner who viewed the business and when,
 // and its picture could change after posting.
 const CATALOG_OUTSIDE_IMAGE_ERROR = 'Attach photos by uploading them.';
@@ -1387,7 +1392,8 @@ const PUBLIC_BUSINESS_USER_FIELDS = ['id', 'username', 'name', 'profile_picture_
   'followers_count', 'gigs_completed', 'created_at'];
 // What only the server uses of a profile row: the business's own team doesn't get it either.
 const INTERNAL_PROFILE_FIELDS = ['personal_user_id', 'mailing_address_id', 'fee_override_pct', 'verified_by',
-  'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at', 'default_margin_pct'];
+  'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at', 'default_margin_pct',
+  'assistant_paused_at', 'assistant_resumed_at'];
 const PRIVATE_PROFILE_FIELDS = [...INTERNAL_PROFILE_FIELDS, 'commerce_settings'];
 
 function publicBusinessUser(user) {
@@ -1405,6 +1411,11 @@ function teamProfile(profile, mayChangeSettings) {
   const out = { ...profile };
   for (const field of INTERNAL_PROFILE_FIELDS) delete out[field];
   if (out.attributes) out.attributes = teamAttributes(out.attributes);
+  if (out.commerce_settings) {
+    // Local requests have a screen of their own, for those who answer quotes (routes/localRequests.js).
+    const { local_requests: _choices, ...settings } = out.commerce_settings;
+    out.commerce_settings = settings;
+  }
   if (!mayChangeSettings && out.commerce_settings) {
     const { sms_alert_phone_e164: _number, ...settings } = out.commerce_settings;
     out.commerce_settings = settings;
@@ -1666,6 +1677,24 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
     // A failed access or completeness read (503) is worth a retry; anything else is a server error.
     if (err.statusCode === 503) return res.status(503).json({ error: DASHBOARD_UNAVAILABLE });
     res.status(500).json({ error: 'Failed to fetch dashboard' });
+  }
+});
+
+
+/**
+ * GET /:businessId/needs-you — what waits for this member at this business, the nearest deadline first
+ * (services/businessNeedsYou.js). Each row by their permissions as they are now.
+ */
+router.get('/:businessId/needs-you', verifyToken, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const { businessId } = req.params;
+    const access = await getUserAccess(businessId, req.user.id);
+    if (!access.hasAccess) return res.status(403).json({ error: 'No access to this business' });
+    return res.json(await require('../services/businessNeedsYou').needsYou({ businessId, user: req.user, access }));
+  } catch (err) {
+    logger.error('Business needs-you error', { error: err.message, businessId: req.params.businessId });
+    return res.status(503).json({ error: 'We couldn’t check what needs you just now. Try again.' });
   }
 });
 
@@ -3022,13 +3051,17 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
     const orderingProblem = storefrontPage.checkItem(req.body) || await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
     if (orderingProblem) return res.status(400).json(orderingProblem);
 
-    const { client_request_id: requestId, ...sent } = req.body;
-    const fields = { ...sent, ...storefrontPage.itemWrites(sent) };
+    const { client_request_id: requestId, option_counts: optionCounts, ...sent } = req.body;
+    let fields = { ...sent, ...storefrontPage.itemWrites(sent) };
+    // A count for each size, where the shop counts them one by one (services/businessCommerce/stockSplit.js).
+    const split = stockSplit.forSave({}, fields, optionCounts);
+    if (split?.refused) return refuseCounts(res, split.refused);
     // A batch is offered by its own route alone (services/businessCommerce/batch.js).
     if (sent.details) [{ details: fields.details }] = await itemBatch.keepOwn(businessId, [{ details: sent.details }]);
     // Counted now, where a number came with it.
-    const counted = storefrontPage.countTime({}, fields);
+    const counted = storefrontPage.countTime({}, split ? { ...fields, ...split.columns } : fields);
     if (counted) fields.details = { ...fields.details, ...counted };
+    if (split) fields = stockSplit.applied(fields, split);
     // A new item goes last. The phones don't say where, and the column's own 0 put it among the first.
     if (fields.sort_order === undefined) fields.sort_order = await catalogItems.nextPlace(businessId);
     let created;
@@ -3169,6 +3202,8 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       if (error.code === '23514' && error.message === 'CATALOG_CATEGORY_UNAVAILABLE') {
         return res.status(400).json({ error: 'Choose an active category from this business.', code: 'CATALOG_CATEGORY_UNAVAILABLE' });
       }
+      if (error.refusal) return refuseCounts(res, error.refusal);
+      if (error.code === 'ITEM_BUSY') return res.status(409).json({ error: 'Somebody else is changing this item. Please try again.', code: 'ITEM_BUSY' });
       if (error.code === 'SOLD_AT_REGISTER') return res.status(400).json({ error: error.message, code: 'VALIDATION', field: 'available_at_location_ids' });
       if (error.code === 'COUNT_CHANGED') return res.status(409).json({ error: error.message, code: 'COUNT_CHANGED', details: { stock_quantity: error.stock_quantity } });
       logger.error('Error updating catalog item', { error: error.message });
@@ -3243,6 +3278,8 @@ const serviceBookingSchema = Joi.object({
   location_id: Joi.string().uuid().allow(null),
   where: Joi.string().valid('business', 'customer'),
   cancel: Joi.string().valid('24h', '48h', 'always', 'custom'),
+  // What it needs of the business's rooms and equipment (businessResources.js). Left out: as it is.
+  needs: Joi.array().items(Joi.object({ id: Joi.string().uuid().lowercase().required(), count: Joi.number().integer().min(1).max(50).default(1) })).max(8),
 });
 
 /** Runs one of the two routes below for someone on the team with `permission`; sends every refusal they can make. */
@@ -3255,7 +3292,7 @@ async function withServiceBooking(req, res, permission, run) {
     if (!acting.ok) return res.status(acting.status).json({ error: acting.error, code: acting.code });
     return res.json({ booking: await run({ businessId, itemId, actorUserId: req.user.id }) });
   } catch (err) {
-    if (err.safe) return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.fix ? { fix: err.fix } : {}) });
+    if (err.safe) return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.way ? { way: err.way } : {}), ...(err.fix ? { fix: err.fix } : {}), ...(err.visits ? { visits: err.visits } : {}) });
     logger.error('Service booking error', { businessId: req.params.businessId, itemId: req.params.itemId, error: err.message });
     return res.status(503).json({ error: "That didn't go through. Please try again.", code: 'UNAVAILABLE' });
   }
@@ -3273,6 +3310,17 @@ router.post('/:businessId/catalog/items/:itemId/booking', verifyToken, validate(
   async ({ businessId, itemId, actorUserId }) => {
     const { note } = await serviceBooking.setServiceBooking({ businessId, itemId, actorUserId, body: req.body });
     return { ...await serviceBooking.readServiceBooking({ businessId, itemId, canChange: true }), note };
+  }));
+
+const wayKeys = () => Joi.array().items(Joi.string().valid(...serviceWays.WAYS)).unique().required();
+/**
+ * POST /:businessId/catalog/items/:itemId/ways — what else customers can do with the service (services/scheduling/serviceWays.js):
+ * `ways`, all that are wanted, and `seen`, those the sheet opened with. Booking itself stays as it is.
+ */
+router.post('/:businessId/catalog/items/:itemId/ways', verifyToken, validate(Joi.object({ ways: wayKeys(), seen: wayKeys() })), (req, res) => withServiceBooking(req, res, 'catalog.edit',
+  async ({ businessId, itemId, actorUserId }) => {
+    await serviceWays.setServiceWays({ businessId, itemId, actorUserId, ways: req.body.ways, seen: req.body.seen });
+    return serviceBooking.readServiceBooking({ businessId, itemId, canChange: true });
   }));
 
 
@@ -4357,6 +4405,10 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
       trustFor(bizUser.id, req.user || null), asking, ...businessCardExtras(bizUser.id, req.user?.id)]);
     // The business's punch card, and whether this viewer can buy its gift cards (Phase C1; never throws).
     const extras = await pageExtras({ businessUserId: bizUser.id, viewer: req.user || null, commerce: storefront.commerce || null });
+    // What else a customer can do with a service, where its business chose more than booking (never throws).
+    const services = await serviceBooking.attachWays(askForQuote.withAskQuote(await catalog, canAsk), {
+      businessId: bizUser.id, viewerId: req.user?.id, chosen: storefront.ways, page: { profile, locations: locations || [], hours: allHours, canAsk },
+    });
 
     res.json({
       business: bizUser,
@@ -4369,7 +4421,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
         ...defaultPage,
         blocks: defaultBlocks,
       } : null,
-      catalog: askForQuote.withAskQuote(await catalog, canAsk),
+      catalog: services,
       catalog_total: storefront.total,
       ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
       ...extras,
@@ -4562,7 +4614,33 @@ const saveReply = (editing) => async (req, res) => {
     res.status(500).json({ error: 'Failed to save response' });
   }
 };
-router.post('/:businessId/reviews/:reviewId/respond', verifyToken, saveReply(false));
+/** The yes to a reply Ask got ready (`card_id`, services/ai/reviewReply.js): posts what that card holds, once. */
+async function postReplyCard(req, res) {
+  try {
+    const { businessId, reviewId } = req.params;
+    const review = await reviewToAnswer(req, res);
+    if (!review) return;
+    const done = await require('../services/ai/reviewReply').post({
+      user: { id: req.user.id, role: req.user.role || null }, cardId: req.body.card_id, businessId, reviewId,
+    });
+    if (done.refused) {
+      const [status, code, error] = done.refused;
+      return res.status(status).json({ error, code });
+    }
+    const { state, ...saved } = done;
+    if (state === 'posted') {
+      await writeAuditLog(businessId, req.user.id, 'review.responded', 'review', reviewId, { response_preview: saved.owner_response.substring(0, 100), from: 'ask' });
+      logger.info('Review response saved', { businessId, reviewId, responderId: req.user.id });
+    }
+    res.json({ message: 'Response saved successfully', ...saved });
+    if (state === 'posted') businessReviews.notifyReplied({ reviewId, reviewerId: review.reviewer_id, businessUserId: businessId });
+  } catch (err) {
+    if (err.code && err.status) return res.status(err.status).json({ error: err.message, code: err.code });
+    logger.error('Review reply card error', { error: err.message });
+    res.status(500).json({ error: 'We couldn’t tell whether the reply was posted. Look at the review on the Reviews page.' });
+  }
+}
+router.post('/:businessId/reviews/:reviewId/respond', verifyToken, (req, res) => (req.body?.card_id ? postReplyCard : saveReply(false))(req, res));
 router.patch('/:businessId/reviews/:reviewId/respond', verifyToken, saveReply(true));
 
 router.delete('/:businessId/reviews/:reviewId/respond', verifyToken, async (req, res) => {
@@ -5183,6 +5261,27 @@ router.patch('/:businessId/owner-letter', verifyToken, validate(Joi.object({ own
     return res.status(500).json({ error: "We couldn't save this right now. Please try again." });
   }
 });
+
+/**
+ * GET and PATCH /:businessId/assistant-pause — the business's own pause of what Pantopus does for it (services/ai/businessPause.js):
+ * { paused: { since, line } | null, line, question: { title, text } }. Both for whoever may edit the business's page, asked
+ * again at each press. PATCH { paused } answers how it is afterwards, also when a colleague was first.
+ */
+const pauseRoute = (change) => async (req, res) => {
+  const businessId = String(req.params.businessId).toLowerCase();
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const acting = await actingForBusiness({ businessUserId: businessId, actorUserId: req.user.id, permission: businessPause.PAUSE_PERMISSION });
+    if (!acting.ok) return res.status(acting.status).json({ error: acting.error, code: acting.code });
+    if (change) await businessPause.setPaused(businessId, req.user.id, req.body.paused);
+    return res.json(await businessPause.setting(businessId, req.user));
+  } catch (err) {
+    logger.error('Business pause failed', { businessId, error: err.message });
+    return res.status(503).json({ error: change ? "We couldn't save this right now. Please try again." : "We couldn't load this right now. Please try again." });
+  }
+};
+router.get('/:businessId/assistant-pause', verifyToken, pauseRoute(false));
+router.patch('/:businessId/assistant-pause', verifyToken, validate(Joi.object({ paused: Joi.boolean().strict().required() })), pauseRoute(true));
 
 /**
  * Rate limiter for public events: 60 a minute per network address and signed-in person (they are fire-and-forget

@@ -27,6 +27,9 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const returnedRefunds = require('../returnedRefunds');
 const logger = require('../../utils/logger');
 const walletService = require('../walletService');
+const { payeeKeeps } = require('../walletSettlementService');
+const { lineOf } = require('../businessStatement');
+const { withOrigins } = require('../walletOrigins');
 const { publicGigFee, capturedFeeCents, paymentRowAmounts, isItemSale, statusForPayee } = require('../../stripe/gigPaymentProof');
 const { loadChatPeople } = require('../chatPeople');
 const {
@@ -120,7 +123,7 @@ const MISSING_TABLE = new Set(['42P01', 'PGRST205']);
 
 // ─── get_wallet ────────────────────────────────────────────────────────────
 
-// The Wallet's history labels (packages/ui-utils WALLET_TX_TYPE_CONFIG; an invoice is "Invoice Income").
+// The Wallet's history labels (packages/ui-utils WALLET_TX_TYPE_CONFIG).
 const ACTIVITY_KINDS = {
   deposit: 'Deposit',
   withdrawal: 'Withdrawal',
@@ -138,8 +141,33 @@ const ACTIVITY_KINDS = {
   package_income: 'Package income',
 };
 
+// An income by what was sold (WALLET_INCOME_LABELS there).
+const INCOME_KINDS = {
+  task: 'Task Income',
+  tip: 'Tip Received',
+  invoice: 'Invoice Income',
+  pay_link: 'Invoice Income',
+  invoice_tip: 'Invoice Income',
+  booking: 'Booking Income',
+  booking_deposit: 'Booking Income',
+  booking_tip: 'Booking Income',
+  package: 'Package Income',
+  plan_spot: 'Plan Income',
+  plan_bill: 'Plan Income',
+  plan_tip: 'Plan Income',
+  catalog_order: 'Shop Order Income',
+  catalog_item: 'Shop Order Income',
+  gift_card: 'Gift Card Income',
+  marketplace_order: 'Marketplace Sale',
+  dispatch: 'Request Income',
+  cancellation_fee: 'Cancellation Fee',
+  donation: 'Donation',
+  gift: 'Gift',
+};
+
 function activityKind(tx) {
-  if (tx.type === 'gig_income' && typeof tx.description === 'string' && tx.description.startsWith('Invoice')) return 'Invoice Income';
+  // With no payment left to tell by, it keeps the name it always had.
+  if (tx.type === 'gig_income') return INCOME_KINDS[tx.origin] || (tx.payment_id ? 'Income' : 'Task Income');
   return ACTIVITY_KINDS[tx.type] || 'Adjustment';
 }
 
@@ -160,12 +188,12 @@ function activityStatus(tx) {
 async function recentActivity(userId) {
   const { data, error, count } = await supabaseAdmin
     .from('WalletTransaction')
-    .select('type, amount, direction, description, status, stripe_transfer_id, created_at', { count: 'exact' })
+    .select('type, amount, direction, description, status, stripe_transfer_id, created_at, payment_id, metadata', { count: 'exact' })
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
     .range(0, ACTIVITY_SHOWN - 1);
   if (error) throw new Error(`Wallet history read failed: ${error.message}`);
-  return { rows: data || [], total: count || 0 };
+  return { rows: await withOrigins(data || []), total: count || 0 };
 }
 
 /**
@@ -306,9 +334,10 @@ async function readWallet(_args, ctx) {
   const userId = ownId(ctx);
   if (!userId) return noAccount();
   const zone = zoneOr(ctx.timeZone);
-  const [wallet, hold, owedCents, pending, activity, unsettled, payouts, account] = await Promise.all([
+  const [wallet, hold, rewards, owedCents, pending, activity, unsettled, payouts, account] = await Promise.all([
     walletService.getWallet(userId),
     walletService.getDisputeHold(userId),
+    require('../campaignMoney/earn').rewardHold(userId),
     walletService.getOpenDebt(userId),
     pendingRelease(userId),
     recentActivity(userId),
@@ -317,15 +346,16 @@ async function readWallet(_args, ctx) {
     quietly(payoutAccount(userId), 'payout-account', userId),
   ]);
 
-  // GET /api/wallet's `balance`: held and owed money is not withdrawable.
+  // GET /api/wallet's `balance`: held and owed money is not withdrawable, nor mail rewards that wait for a tax ID.
   const balanceCents = Number(wallet?.balance || 0);
-  const availableCents = Math.max(0, balanceCents - hold.cents - owedCents);
+  const availableCents = Math.max(0, balanceCents - hold.cents - rewards.cents - owedCents);
   const frozen = Boolean(wallet?.frozen);
   const payoutsView = payoutsForModel(account, zone);
 
   const screenSays = [
     owedCents > 0 ? `${money(owedCents)} is still owed for a payment that was refunded or disputed after it reached your wallet. Your next earnings pay it first.` : null,
     hold.cents > 0 ? `${money(hold.cents)} of your balance is on hold while a payment dispute is open.` : null,
+    rewards.cents > 0 ? `${money(rewards.cents)} of your balance is from mail rewards and waits until there is a tax ID on your payout account.` : null,
     frozen ? 'Wallet frozen. Please contact support.' : null,
   ].filter(Boolean);
 
@@ -367,6 +397,7 @@ async function readWallet(_args, ctx) {
       ...(wallet ? {} : { opened: false, opened_note: 'No wallet has been opened for them yet, so everything is $0.00.' }),
       ...cash('can_withdraw', availableCents),
       ...cash('held_for_dispute', hold.cents),
+      ...(rewards.cents > 0 ? cash('waiting_for_tax_id', rewards.cents) : {}),
       ...cash('owed', owedCents),
       currency: String(wallet?.currency || 'usd').toUpperCase(),
       frozen,
@@ -477,17 +508,21 @@ const COUNTED_STATUSES = new Set([
 ]);
 const RELEASED_STATUSES = new Set(['transferred', 'succeeded']);
 
-// Only the metadata the screens' rules read: the kind of order, an invoice's business, and a charged fee.
+// Only the metadata the screens' rules read: the kind of order, an invoice's business, a charged fee, and the terms a share is worked out by after a refund.
 // The rest (a tip's delivery receipts, provider references) is never read.
+const SHARE_TERMS = ['repriced_refunded_amount', 'original_to_payee_cents', 'original_platform_fee_cents', 'role', 'business_card_fee_cents', 'card_fee_by', 'tip_card_fee_by', 'card_fee_cents', 'card_fee_source', 'card_fee_reported_at', 'tax_collected_by', 'tax_cents',
+  'crew_day_booking_id', 'tax_rate_bp', 'pretax_cents', 'taxed_goods_cents', 'goods_tax_cents', 'taxed_fulfillment_cents', 'fulfillment_tax_cents', 'fulfillment_cents', 'item_charges_cents',
+  'fulfillment_mode'];
 const PAYMENT_COLUMNS = [
   'id', 'payer_id', 'payee_id', 'gig_id', 'amount_total', 'amount_to_payee', 'amount_platform_fee', 'tip_amount',
   'payment_status', 'payment_type', 'transfer_status', 'description', 'refunded_amount', 'dispute_id', 'dispute_status',
-  'cooling_off_ends_at', 'created_at',
+  'cooling_off_ends_at', 'created_at', 'sold_type', 'tip_cents', 'fee_pct', 'amount_processing_fee', 'transfer_completed_at', 'stripe_transfer_id', ...SHARE_TERMS.map((key) => `term_${key}:metadata->${key}`),
   'meta_type:metadata->>type', 'meta_item_sale:metadata->>item_sale', 'meta_business:metadata->>business_user_id', 'gig_fee:metadata->gig_fee',
   'gig:gig_id(title)',
 ].join(', ');
 
-const withMetadata = (row) => ({ ...row, metadata: { type: row.meta_type || null, item_sale: row.meta_item_sale || null, business_user_id: row.meta_business || null, gig_fee: row.gig_fee || null } });
+const withMetadata = (row) => ({ ...row, metadata: { type: row.meta_type || null, item_sale: row.meta_item_sale || null, business_user_id: row.meta_business || null, gig_fee: row.gig_fee || null,
+  ...Object.fromEntries(SHARE_TERMS.filter((key) => row[`term_${key}`] != null).map((key) => [key, row[`term_${key}`]])) } });
 
 /** What a payment was for, in plain words. */
 function purposeOf(payment) {
@@ -579,7 +614,7 @@ function walletWords(payment, credit, zone, now) {
 
 function paymentForModel(payment, { userId, zone, now, names, refunds, credits, returned }) {
   const paid = String(payment.payer_id) === String(userId);
-  const { payerCents, payeeCents } = paymentRowAmounts(payment);
+  const { payerCents, payeeCents } = paymentRowAmounts(payment, payeeKeeps);
   const fee = publicGigFee(payment);
   const title = clip(payment.gig?.title, 80) || clip(payment.description, 80);
   const requests = paid ? refunds.get(payment.id) || [] : [];
@@ -588,7 +623,9 @@ function paymentForModel(payment, { userId, zone, now, names, refunds, credits, 
   const back = returnedRefunds.payerReads(Number(payment.refunded_amount || 0), paid ? returned.get(payment.id) : null);
   const refundedCents = back.cents;
   // What a sold thing costs its seller is the seller's alone, as on the screens (payerPayment).
-  const platformFee = paid && isItemSale(payment.metadata) ? 0 : Number(payment.amount_platform_fee || 0);
+  // For whoever was paid, once a part went back, it is the fee that is left, as their amount is what they keep.
+  const partBack = !paid && (payment.refunded_amount > 0 || payment.metadata.repriced_refunded_amount > 0) && payment.refunded_amount < payment.amount_total;
+  const platformFee = paid && isItemSale(payment.metadata) ? 0 : partBack ? lineOf(payment).fee : Number(payment.amount_platform_fee || 0);
   const wallet = paid ? null : walletWords(payment, credit, zone, now);
   return {
     payment_id: payment.id,
@@ -626,13 +663,8 @@ function totalsOf(rows, userId, direction, returned) {
       paid.refunded += reached;
       paid.net += Math.max(0, amount - reached);
     } else {
-      // A charged poster-fault fee earns only the worker share of the fee.
-      const toPayee = Number(row.amount_to_payee || 0) || 0;
-      const total = Number(row.amount_total || 0) || 0;
-      const feeCents = capturedFeeCents(row);
-      const net = feeCents !== null && total > 0
-        ? Math.max(0, Math.floor(feeCents * toPayee / total) - Math.floor(refunded * toPayee / total))
-        : Math.max(0, toPayee - refunded);
+      // What their wallet keeps of it: of a late fee its share, and after a refund what wasn't taken back.
+      const net = Math.max(0, payeeKeeps(row));
       received.payments += 1;
       received.earned += net;
       if (RELEASED_STATUSES.has(row.payment_status)) received.released += net;

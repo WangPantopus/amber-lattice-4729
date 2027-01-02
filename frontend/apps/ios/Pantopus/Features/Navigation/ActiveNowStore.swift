@@ -75,9 +75,9 @@ final class ActiveNowStore {
         return bookingsSoon.count { !newTimes.contains($0.id) && Self.start($0).map(calendar.isDateInToday) ?? false }
     }
 
-    /// Ready to pick up now.
+    /// Ready to pick up now. One the shop brings is packed then, or on its way: nobody has to come for it.
     var readyPickups: [StorefrontOrderDTO] {
-        pickups.filter { $0.status == .ready }
+        pickups.filter { $0.status == .ready && $0.isPickup }
     }
 
     /// Spec 2.2: every part of the line below, added up.

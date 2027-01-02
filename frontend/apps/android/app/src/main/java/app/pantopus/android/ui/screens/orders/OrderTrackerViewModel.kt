@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.orders.BuyerOrderDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.orders.CommerceCode
+import app.pantopus.android.data.orders.OrderDeliveryRepository
 import app.pantopus.android.data.orders.StorefrontBagStore
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.orders.commerceProblem
@@ -35,6 +36,13 @@ data class OrderTrackerUi(
     val refreshing: Boolean = false,
     val cancelling: Boolean = false,
     val renewingCode: Boolean = false,
+    /** "Yes, it arrived" is on its way. */
+    val arriving: Boolean = false,
+    /** "I'm here" is on its way, and why it wasn't taken (OrderCarSide.kt). */
+    val sayingHere: Boolean = false,
+    val hereProblem: String? = null,
+    /** What they are typing for it; kept through a turn of the phone, and nowhere else. */
+    val hereDraft: CarSideDraft = CarSideDraft(),
 )
 
 /** One order as its buyer follows it: live over the socket, and read again now and then in case that is lost. */
@@ -44,6 +52,7 @@ class OrderTrackerViewModel
     constructor(
         private val orders: StorefrontOrdersRepository,
         private val bags: StorefrontBagStore,
+        private val deliveries: OrderDeliveryRepository,
         saved: SavedStateHandle,
     ) : ViewModel() {
         private val orderId: String = saved.get<String>(ORDER_TRACKER_ID_KEY).orEmpty()
@@ -106,16 +115,25 @@ class OrderTrackerViewModel
             readJob =
                 viewModelScope.launch {
                     when (val result = orders.order(orderId)) {
-                        is NetworkResult.Success -> _ui.update { it.copy(order = result.data, failed = null, refreshing = false) }
+                        is NetworkResult.Success ->
+                            _ui.update {
+                                // The car's side of it changed: what went wrong before isn't so any more.
+                                val same = it.order?.carSide == result.data.carSide
+                                val problem = it.hereProblem.takeIf { same }
+                                it.copy(order = result.data, failed = null, refreshing = false, hereProblem = problem)
+                            }
                         is NetworkResult.Failure ->
                             _ui.update {
+                                // Not theirs to see any more: its address and tracking number leave the screen too.
+                                val gone = result.error == NetworkError.NotFound || result.error is NetworkError.Forbidden
+                                val order = it.order.takeUnless { gone }
                                 val words =
-                                    if (result.error == NetworkError.NotFound) {
+                                    if (gone) {
                                         "This order isn't here. It may belong to another account."
                                     } else {
                                         result.error.commerceProblem("Couldn't open this order. Try again.").message
                                     }
-                                it.copy(refreshing = false, failed = words.takeIf { _ -> it.order == null })
+                                it.copy(order = order, refreshing = false, failed = words.takeIf { order == null })
                             }
                     }
                 }
@@ -144,6 +162,27 @@ class OrderTrackerViewModel
             }
         }
 
+        /** The buyer's word that a parcel arrived: the shop is paid 48 hours after it. */
+        fun arrived() {
+            if (_ui.value.arriving) return
+            _ui.update { it.copy(arriving = true) }
+            viewModelScope.launch {
+                when (val result = deliveries.arrived(orderId)) {
+                    is NetworkResult.Success -> {
+                        take(result.data)
+                        _ui.update { it.copy(arriving = false) }
+                        _notices.emit("Thanks. Your order is finished.")
+                    }
+                    is NetworkResult.Failure -> {
+                        // It came back, or was called off, a moment ago: the page shows how it stands.
+                        _ui.update { it.copy(arriving = false) }
+                        read()
+                        _notices.emit(result.error.commerceProblem("That didn't go through. Try again.").message)
+                    }
+                }
+            }
+        }
+
         /** A new pickup code: the one before stops working at once. */
         fun renewCode() {
             if (_ui.value.renewingCode) return
@@ -159,6 +198,39 @@ class OrderTrackerViewModel
                         _ui.update { it.copy(renewingCode = false) }
                         read()
                         _notices.emit(result.error.commerceProblem("Couldn't get a new code. Try again.").message)
+                    }
+                }
+            }
+        }
+
+        /** Typed on, "Change it" or "Keep it": what was wrong before isn't said any more. */
+        fun draftHere(draft: CarSideDraft) = _ui.update { it.copy(hereDraft = draft, hereProblem = null) }
+
+        /** "I'm here", at the car, with what they should look for; null: not there yet. */
+        fun sayHere(word: String?) {
+            if (_ui.value.sayingHere) return
+            _ui.update { it.copy(sayingHere = true, hereProblem = null) }
+            viewModelScope.launch {
+                when (val result = orders.sayHere(orderId, word)) {
+                    is NetworkResult.Success -> {
+                        readJob?.cancel()
+                        _ui.update {
+                            it.copy(order = result.data, sayingHere = false, refreshing = false, hereDraft = CarSideDraft())
+                        }
+                    }
+                    is NetworkResult.Failure -> {
+                        val problem = result.error.commerceProblem("Couldn't tell them. Try again.")
+                        read()
+                        readJob?.join()
+                        // Only the answer may have been lost: then the order says that they have it.
+                        val done = _ui.value.order?.carSide?.says(word) == true
+                        _ui.update {
+                            it.copy(
+                                sayingHere = false,
+                                hereProblem = problem.message.takeUnless { done },
+                                hereDraft = if (done) CarSideDraft() else it.hereDraft,
+                            )
+                        }
                     }
                 }
             }

@@ -11,7 +11,12 @@ import Foundation
 extension StorefrontCheckoutModel {
     /// "Schedule" is picked and no time is: choosing one is the next step.
     var needsTime: Bool {
-        isScheduling && bag?.pickup == nil && !isApart && !isPaused
+        isScheduling && bag?.pickup == nil && !isApart && !isPaused && !isBringing
+    }
+
+    /// Until when the shop would answer isn't known yet.
+    var owesTime: Bool {
+        isBringing ? !isShipping && delivery.time == nil : needsTime || isApart
     }
 
     /// The shop takes no orders at all just now, whatever is in the bag.
@@ -39,12 +44,12 @@ extension StorefrontCheckoutModel {
 
     /// A time can be chosen: the shop takes orders for later, or a batch in the bag has its window.
     var takesSchedule: Bool {
-        !isPaused && (offersLater || !batchBag.isEmpty)
+        !isPaused && !isBringing && (offersLater || !batchBag.isEmpty)
     }
 
     /// A batch whose window hasn't begun can't be had as soon as possible: a time is all there is to choose.
     var mustSchedule: Bool {
-        guard !batchBag.isEmpty, !isPaused else { return false }
+        guard !batchBag.isEmpty, !isPaused, !isBringing else { return false }
         let starts = preview.map { [$0.pickupWindow?.from] } ?? batchBag.map { batches[$0]?.pickupFrom }
         return starts.contains { StorefrontTime.date($0).map { $0 > Date() } ?? false }
     }
@@ -67,11 +72,12 @@ extension StorefrontCheckoutModel {
 
     /// A time was chosen, or came with a link, and the shop takes no orders for later (any more): only a yes makes it an order for now.
     var timeGone: Bool {
-        (bag?.pickup != nil || bag?.owesTime == true) && !takesSchedule && !isPaused
+        (bag?.pickup != nil || bag?.owesTime == true) && !takesSchedule && !isPaused && !isBringing
     }
 
     /// "Pickup Sat, Jan 2, 9:00 AM – 12:00 PM" under a batch's name: as the server has it by now, before that as the page had it.
     func batchWords(_ line: StorefrontBagLine) -> String? {
+        guard !isBringing else { return nil }
         if let preview { return preview.pickupWindow?.pickupWords(for: line.itemId) }
         guard let batch = batches[line.itemId], batch.state() == .open else { return nil }
         return batch.pickupWords
@@ -90,7 +96,7 @@ extension StorefrontCheckoutModel {
 
     /// No time fits everything in the bag: one has to go.
     var noneFits: Bool {
-        guard let window = preview?.pickupWindow, let bag, isScheduling, case let .loaded(days) = times.state,
+        guard let window = preview?.pickupWindow, let bag, isScheduling, !isBringing, case let .loaded(days) = times.state,
               days.isEmpty else { return false }
         let own = Set(window.items.map(\.catalogItemId))
         return bag.lines.contains { !own.contains($0.itemId) }
@@ -107,6 +113,8 @@ extension StorefrontCheckoutModel {
 
     /// The bag may have a time already, or a link asked for one; a time that isn't offered any more is let go.
     func openTimes() async {
+        // The pickup time they chose stands while the bag is to be brought.
+        guard !isBringing else { return }
         guard takesSchedule else {
             if wantedPickup != nil { bags.loseTime(businessId: businessId) }
             wantedPickup = nil
@@ -167,7 +175,7 @@ extension StorefrontCheckoutModel {
 
     /// What the server says of the pickup time: its words, that it is gone, or that now isn't possible.
     func takeTime(_ answer: StorefrontPreviewDTO) {
-        guard !isPaused else { return }
+        guard !isPaused, !isBringing else { return }
         // The batch left the bag, or came into it.
         if mustSchedule { isScheduling = true } else if !takesSchedule { isScheduling = false }
         if let words = answer.scheduledPickupText, var kept = bag?.pickup, kept.words != words {

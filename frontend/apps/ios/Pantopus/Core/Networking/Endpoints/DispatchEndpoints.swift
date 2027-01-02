@@ -60,6 +60,17 @@ public enum DispatchEndpoints {
         Endpoint(method: .post, path: "/api/dispatch/\(id)/confirm", body: DispatchActBody(), timeout: 30)
     }
 
+    /// `GET /api/dispatch/:id/home-save` — what "Save to my home" would keep of a finished job, and how many can read it.
+    /// Route `backend/routes/dispatch.js`.
+    static func homeSave(id: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/dispatch/\(id)/home-save", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `POST /api/dispatch/:id/home-save` — saves what was read, once. Route `backend/routes/dispatch.js`.
+    static func saveToHome(id: String, body: FinishedJobSaveBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/dispatch/\(id)/home-save", body: body, timeout: 30)
+    }
+
     /// `POST /api/dispatch/:id/attention` — "Something's wrong": the Pantopus team is told and what can be held is
     /// held. Route `backend/routes/dispatch.js` (spec §5.1, addendum `ta-core` D.9, N).
     public static func attention(id: String, businessId: String?) -> Endpoint {
@@ -68,8 +79,13 @@ public enum DispatchEndpoints {
 
     /// `POST /api/dispatch/:id/cancel` — calls it off (409 `DEPOSIT_PAID` for a requester whose deposit is paid).
     /// Route `backend/routes/dispatch.js` (spec §5.1, addendum `ta-core` D.10).
-    public static func cancel(id: String, businessId: String?) -> Endpoint {
-        Endpoint(method: .post, path: "/api/dispatch/\(id)/cancel", body: DispatchActBody(businessId: businessId), timeout: 40)
+    public static func cancel(id: String, businessId: String?, reason: DispatchCancelReason? = nil) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/dispatch/\(id)/cancel",
+            body: DispatchActBody(businessId: businessId, reason: reason?.rawValue),
+            timeout: 40
+        )
     }
 
     // MARK: - A business's private invites and jobs

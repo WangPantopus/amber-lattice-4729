@@ -49,6 +49,19 @@ object CommerceCode {
 
     /** Two things in the bag are never picked up at one time. */
     const val NO_SHARED_TIME = "NO_SHARED_PICKUP_TIME"
+
+    /** The shop doesn't bring orders out to the car (any more). */
+    const val CAR_SIDE_OFF = "CAR_SIDE_OFF"
+
+    /** A bag to be brought: nobody said where to, or when, yet. */
+    const val ADDRESS_NEEDED = "ADDRESS_NEEDED"
+    const val DELIVERY_TIME_NEEDED = "TIME_NEEDED"
+
+    /** It can't be brought; `details.reason` says why. */
+    const val DELIVERY_UNAVAILABLE = "DELIVERY_UNAVAILABLE"
+
+    /** It can't be shipped; `details.reason` says why, as for a delivery. */
+    const val SHIPPING_UNAVAILABLE = "SHIPPING_UNAVAILABLE"
     const val REWARD_UNAVAILABLE = "LOYALTY_REWARD_UNAVAILABLE"
     const val GIFT_CARD_INVALID = "GIFT_CARD_INVALID"
     const val GIFT_CARD_CHANGED = "GIFT_CARD_BALANCE_CHANGED"
@@ -64,6 +77,9 @@ object CommerceCode {
     /** The pickup time chosen can't be had any more: another one can. */
     val WINDOW_GONE = setOf(SLOT_UNAVAILABLE, SLOT_FULL, PICKUP_TIME_NEEDED)
 
+    /** Asked for, or said, where the delivery is chosen. */
+    val OF_DELIVERY = setOf(ADDRESS_NEEDED, DELIVERY_TIME_NEEDED, DELIVERY_UNAVAILABLE, SHIPPING_UNAVAILABLE)
+
     /** Refusals of pay at pickup alone: a card still works. */
     val PICKUP_ONLY = setOf(GUEST_REFUSED, VERIFICATION_REQUIRED, PICKUP_RESTRICTED, CAP_EXCEEDED, LIMIT_REACHED)
 }
@@ -76,7 +92,18 @@ data class SoldOutLine(
     val available: Int?,
     /** "Orders for Country loaf closed Fri, Jan 1, 12:00 PM.": it isn't sold out, its batch is over. */
     val closed: String? = null,
+    /** Where one size is short and not the whole item: each short one, and how many there are of it. */
+    val sizes: Map<String, Int?> = emptyMap(),
 )
+
+/** What stands against this line; null where it isn't short. Where one size of an item is short, only its lines are. */
+fun List<SoldOutLine>.forLine(line: BagLine): SoldOutLine? {
+    val gone = firstOrNull { it.itemId == line.itemId } ?: return null
+    if (gone.sizes.isEmpty()) return gone
+    // A line's choice is the option's id, or "group:option" where two groups share one.
+    val size = line.optionIds.map { it.substringAfterLast(':') }.firstOrNull { it in gone.sizes } ?: return null
+    return gone.copy(available = gone.sizes[size])
+}
 
 /** Where all of it is batches that are over, what became of them; null when something really sold out. */
 fun closedWords(lines: List<SoldOutLine>): String? =
@@ -110,6 +137,8 @@ data class CommerceProblem(
     val refundedSince: String? = null,
     /** `details.choose_again`: the line of the bag whose options aren't what they were. */
     val chooseAgain: ChooseAgain? = null,
+    /** `details.reason`: why a bag can't be brought. */
+    val reason: String? = null,
     /** With [CommerceCode.POS_PLACES_SET]. */
     val placesSet: PlacesSet? = null,
 )
@@ -162,6 +191,7 @@ fun NetworkError.commerceProblem(fallback: String): CommerceProblem {
         confirm = json?.optJSONObject("confirm")?.let(::refundQuestion),
         refundedSince = json?.optJSONObject("refunded_since")?.text("line"),
         chooseAgain = details?.let(::chooseAgainOf),
+        reason = details?.text("reason"),
         placesSet = details?.takeIf { code == CommerceCode.POS_PLACES_SET }?.let(::placesSetOf),
     )
 }
@@ -234,8 +264,22 @@ private fun soldOutLines(details: JSONObject?): List<SoldOutLine> {
     return (0 until items.length()).mapNotNull { index ->
         val item = items.optJSONObject(index) ?: return@mapNotNull null
         val id = item.text("catalog_item_id") ?: return@mapNotNull null
-        SoldOutLine(id, item.text("name"), if (item.isNull("available")) null else item.optInt("available"), item.text("closed"))
+        val available = if (item.isNull("available")) null else item.optInt("available")
+        SoldOutLine(id, item.text("name"), available, item.text("closed"), sizesOf(item, available))
     }
+}
+
+/** `option_id` and `options` of a short entry: the sizes that are short. */
+private fun sizesOf(
+    item: JSONObject,
+    available: Int?,
+): Map<String, Int?> {
+    val first = item.text("option_id") ?: return emptyMap()
+    val each = item.optJSONArray("options") ?: return mapOf(first to available)
+    return (0 until each.length())
+        .mapNotNull { each.optJSONObject(it) }
+        .mapNotNull { one -> one.text("option_id")?.let { it to (if (one.isNull("available")) null else one.optInt("available")) } }
+        .toMap()
 }
 
 /** The same lines from a preview's warning, whose details Moshi has already read. */
@@ -243,8 +287,21 @@ fun soldOutLines(details: Map<String, Any?>?): List<SoldOutLine> =
     (details?.get("items") as? List<*>).orEmpty().mapNotNull { row ->
         val item = row as? Map<*, *> ?: return@mapNotNull null
         val id = item["catalog_item_id"] as? String ?: return@mapNotNull null
-        SoldOutLine(id, item["name"] as? String, (item["available"] as? Number)?.toInt(), item["closed"] as? String)
+        val available = (item["available"] as? Number)?.toInt()
+        SoldOutLine(id, item["name"] as? String, available, item["closed"] as? String, sizesOf(item, available))
     }
+
+private fun sizesOf(
+    item: Map<*, *>,
+    available: Int?,
+): Map<String, Int?> {
+    val first = item["option_id"] as? String ?: return emptyMap()
+    val each = item["options"] as? List<*> ?: return mapOf(first to available)
+    return each
+        .filterIsInstance<Map<*, *>>()
+        .mapNotNull { one -> (one["option_id"] as? String)?.let { it to (one["available"] as? Number)?.toInt() } }
+        .toMap()
+}
 
 /** "$50.00" reads "$50". */
 fun capWords(text: String?): String? = text?.trim()?.removeSuffix(".00")?.takeIf { it.isNotEmpty() }

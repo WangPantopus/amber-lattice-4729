@@ -7,12 +7,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemDto
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
+import app.pantopus.android.data.api.models.businesses.CatalogOptionCountsDto
+import app.pantopus.android.data.api.models.businesses.CatalogSizeCountRequest
+import app.pantopus.android.data.api.models.businesses.CatalogSizeCountsRequest
 import app.pantopus.android.data.api.models.orders.BusinessOrderCountsDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
 import app.pantopus.android.data.api.models.orders.ItemOptionRef
+import app.pantopus.android.data.api.models.orders.ItemStockDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.net.NetworkError
@@ -68,6 +72,9 @@ enum class OrdersQueueTab(
     Scheduled("Scheduled", "scheduled"),
     InProgress("In progress", "in_progress"),
     Ready("Ready", "ready"),
+
+    /** Left the shop to be brought, or came back from it; there while one is. */
+    OnTheWay("On its way", "on_the_way"),
     Completed("Completed", "completed"),
     ;
 
@@ -79,6 +86,8 @@ enum class OrdersQueueTab(
                 OrderStatus.READY -> Ready
                 else -> Completed
             }
+
+        fun of(order: BusinessOrderDto): OrdersQueueTab = if (order.hasLeft) OnTheWay else of(order.status)
     }
 }
 
@@ -127,7 +136,12 @@ data class StockRow(
     val provider: String?,
     val left: Int?,
     val groups: List<CatalogModifierGroupDto> = emptyList(),
-)
+    /** Where each size is counted: what is left of each. */
+    val counts: CatalogOptionCountsDto? = null,
+) {
+    /** Counted by size with none left: its own switch can't say how many, so the sizes are asked. */
+    val asksBySize: Boolean get() = counts != null && left == 0
+}
 
 data class OrdersStockUi(
     val rows: List<StockRow>? = null,
@@ -194,6 +208,7 @@ data class BusinessOrdersUi(
                     OrdersQueueTab.Scheduled -> counts.scheduled != null
                     // It stays while it is looked at, also when the last one was just answered.
                     OrdersQueueTab.Refunds -> (counts.refundAsks ?: 0) > 0 || tab == it
+                    OrdersQueueTab.OnTheWay -> tab == it || active.any(BusinessOrderDto::hasLeft)
                     else -> true
                 }
             }
@@ -205,6 +220,8 @@ data class BusinessOrdersUi(
             OrdersQueueTab.Scheduled -> active.filter(::isToCome).sortedBy { commerceInstant(it.scheduledForAt) }
             // Accepted for later with nothing to do yet: it waits under Scheduled, not among what is being made.
             OrdersQueueTab.InProgress -> active.filter { OrdersQueueTab.of(it.status) == tab && it.scheduledHold != true }
+            OrdersQueueTab.Ready -> carsFirst(active.filter { OrdersQueueTab.of(it) == tab })
+            OrdersQueueTab.OnTheWay -> decisionsFirst(active.filter(BusinessOrderDto::hasLeft))
             else -> active.filter { OrdersQueueTab.of(it.status) == tab }
         }
 
@@ -219,7 +236,9 @@ data class BusinessOrdersUi(
         when (tab) {
             OrdersQueueTab.New -> counts.placed
             OrdersQueueTab.InProgress -> (counts.inProgress - active.count { it.scheduledHold == true }).coerceAtLeast(0)
-            OrdersQueueTab.Ready -> counts.ready
+            // The server counts one that is on its way among the ready ones.
+            OrdersQueueTab.Ready -> (counts.ready - active.count(BusinessOrderDto::hasLeft)).coerceAtLeast(0)
+            OrdersQueueTab.OnTheWay -> active.count(BusinessOrderDto::hasLeft)
             OrdersQueueTab.Scheduled -> counts.scheduled ?: 0
             OrdersQueueTab.Completed -> 0
             OrdersQueueTab.Refunds -> counts.refundAsks ?: 0
@@ -280,6 +299,10 @@ class BusinessOrdersViewModel
         private var liveJob: Job? = null
         private var closedCursor: String? = null
         private var focusDone = opensOrder == null
+
+        /** Counts what the server said of single orders, and when each was last heard of: a list asked for before that is behind. */
+        private var heardCount = 0
+        private val heardAt = mutableMapOf<String, Int>()
 
         init {
             viewModelScope.launch {
@@ -357,6 +380,7 @@ class BusinessOrdersViewModel
             if (readJob?.isActive == true) return
             readJob =
                 viewModelScope.launch {
+                    val asked = heardCount
                     var found = emptyList<BusinessOrderDto>()
                     var cursor: String? = null
                     var page = 0
@@ -383,12 +407,47 @@ class BusinessOrdersViewModel
                         val later = orders.queue(businessId, OrdersQueueTab.Scheduled.key) as? NetworkResult.Success
                         found = found + later?.data?.orders.orEmpty()
                     }
+                    val before = _ui.value
+                    val list = withNewer(found.distinctBy(BusinessOrderDto::id), asked)
                     _ui.update {
-                        it.copy(active = found.distinctBy(BusinessOrderDto::id), loading = false, refreshing = false, failed = null)
+                        val counts = if (list.behind) it.counts.after(list.orders) else it.counts
+                        it.copy(active = list.orders, counts = counts, loading = false, refreshing = false, failed = null)
                     }
+                    closeGone(before)
                     readAsking()
                     openFocused()
                 }
+        }
+
+        private class Read(val orders: List<BusinessOrderDto>, val behind: Boolean)
+
+        /** What the server said of an order after this list was asked for stands: also that it is over. */
+        private fun withNewer(
+            list: List<BusinessOrderDto>,
+            asked: Int,
+        ): Read {
+            val newer = heardAt.filterValues { it > asked }.keys
+            if (newer.isEmpty()) return Read(list, behind = false)
+            val held = _ui.value.active.filter { it.id in newer }.associateBy { it.id }
+            val inPlace = list.mapNotNull { if (it.id in newer) held[it.id] else it }
+            val ids = inPlace.map { it.id }.toSet()
+            return Read(inPlace + held.values.filter { it.id !in ids }, behind = true)
+        }
+
+        private fun BusinessOrderCountsDto.after(active: List<BusinessOrderDto>) =
+            countsOf(active).copy(scheduled = scheduled, refundAsks = refundAsks)
+
+        /** A colleague finished it while nothing was heard: a sheet about its money doesn't come back with it later. */
+        private fun closeGone(before: BusinessOrdersUi) {
+            val now = _ui.value
+            val id =
+                when (val sheet = now.sheet) {
+                    is OrdersSheet.Decline -> sheet.orderId
+                    is OrdersSheet.Refund -> sheet.orderId.takeIf { now.refund == null }
+                    else -> null
+                } ?: return
+            val gone = before.active.firstOrNull { it.id == id && it.isSent } ?: return
+            if (id !in now.working && now.order(id) == null) movedMeanwhile(gone)
         }
 
         /** They come all at once, and only while there are any. */
@@ -464,7 +523,7 @@ class BusinessOrdersViewModel
                 _notices.emit(OrdersNotice("That order isn't here any more.", bad = true))
                 return
             }
-            select(if (order.scheduledHold == true) OrdersQueueTab.Scheduled else OrdersQueueTab.of(order.status))
+            select(if (order.scheduledHold == true) OrdersQueueTab.Scheduled else OrdersQueueTab.of(order))
         }
 
         /** An order arrived, or moved on, in the room. The room's copy is everyone's: this person's own buttons are read. */
@@ -502,6 +561,11 @@ class BusinessOrdersViewModel
 
         /** Puts the server's newest [order] where it now stands; the tab's badge, the menu and Today follow. */
         private fun put(order: BusinessOrderDto) {
+            // An answer that was asked for before the step this screen shows.
+            val shown = _ui.value.order(order.id)?.sentRev ?: 0
+            if ((order.sentRev ?: 0) < shown) return
+            heardCount += 1
+            heardAt[order.id] = heardCount
             _ui.update { ui ->
                 val open = order.status !in OrderStatus.CLOSED
                 val active =
@@ -562,12 +626,31 @@ class BusinessOrdersViewModel
         ) {
             val done =
                 when (status) {
-                    OrderStatus.READY -> "${order.orderNumber} is ready. We told the customer."
+                    OrderStatus.READY ->
+                        "${order.orderNumber} is " + if (order.isSent) "packed" else "ready. We told the customer."
                     OrderStatus.COMPLETED -> "${order.orderNumber} picked up"
                     OrderStatus.NO_SHOW -> "${order.orderNumber} marked not collected"
                     else -> null
                 }
             act(order.id, done) { orders.setStatus(businessId, order.id, status) }
+        }
+
+        /**
+         * An order that is brought or shipped, as the server answered its step. It left from here, or never did after all: the screen goes to the
+         * list it is in now.
+         */
+        fun took(order: BusinessOrderDto) {
+            put(order)
+            val tab = _ui.value.tab
+            val next = OrdersQueueTab.of(order)
+            val follows = next == OrdersQueueTab.OnTheWay || next == OrdersQueueTab.Ready && tab == OrdersQueueTab.OnTheWay
+            if (follows && tab != OrdersQueueTab.Refunds && tab != OrdersQueueTab.Completed) select(next)
+        }
+
+        /** What an open sheet about [order] says isn't true any more. */
+        fun movedMeanwhile(order: BusinessOrderDto) {
+            open(null)
+            _notices.tryEmit(OrdersNotice(movedWords(order.orderNumber)))
         }
 
         /** Money taken at the counter for an order with a pickup code, or taken off it again. */
@@ -811,7 +894,10 @@ class BusinessOrdersViewModel
             val unsure = (sheet as? OrdersSheet.Refund)?.let { sentRefunds.of(it.orderId) }?.let { RefundStep.Unsure(it) }
             val seen = (sheet as? OrdersSheet.Refund)?.let { _ui.value.order(it.orderId)?.refundedCents } ?: 0
             _ui.update { it.copy(sheet = sheet, sheetError = null, refund = unsure, refundSeen = seen) }
-            if (sheet == OrdersSheet.Stock) readStock()
+            if (sheet == OrdersSheet.Stock) {
+                readStock()
+                askEditsItems()
+            }
             if (sheet == OrdersSheet.Orderable) {
                 // Nothing starts ticked, also when the list was closed with something ticked.
                 _ui.update { it.copy(orderable = OrdersOrderableUi()) }
@@ -885,10 +971,43 @@ class BusinessOrdersViewModel
             inStock: Boolean,
             option: ItemOptionRef? = null,
         ) {
+            switchStock(itemId) { orders.setInStock(businessId, itemId, inStock, option) }
+        }
+
+        /** How many of a size that ran out there are now, and for sale again; [seen]: how many it showed. */
+        fun countSize(
+            itemId: String,
+            option: ItemOptionRef,
+            count: Int,
+            seen: Int,
+        ) {
+            // Refused, it moved meanwhile: the list is read again.
+            switchStock(itemId, onRefused = ::readStock) { orders.setInStock(businessId, itemId, true, option, count, seen) }
+        }
+
+        /** The counts by size, asked in place of the item's switch. [onDone] gets the server's words where it refused, else null. */
+        fun restock(
+            itemId: String,
+            groupId: String,
+            counts: List<CatalogSizeCountRequest>,
+            onDone: (String?) -> Unit,
+        ) {
+            viewModelScope.launch {
+                val result = catalog.setSizeCounts(businessId, itemId, CatalogSizeCountsRequest(groupId, counts))
+                readStock()
+                onDone((result as? NetworkResult.Failure)?.error?.commerceProblem(ACTION_FAILED)?.message)
+            }
+        }
+
+        private fun switchStock(
+            itemId: String,
+            onRefused: () -> Unit = {},
+            call: suspend () -> NetworkResult<ItemStockDto>,
+        ) {
             if (itemId in _ui.value.stock.working) return
             _ui.update { it.copy(stock = it.stock.copy(working = it.stock.working + itemId)) }
             viewModelScope.launch {
-                val result = orders.setInStock(businessId, itemId, inStock, option)
+                val result = call()
                 _ui.update { ui ->
                     val stock = ui.stock.copy(working = ui.stock.working - itemId)
                     if (result !is NetworkResult.Success) return@update ui.copy(stock = stock)
@@ -905,6 +1024,7 @@ class BusinessOrdersViewModel
                                                 inStock = now.inStock ?: row.inStock,
                                                 groups = now.modifiers ?: row.groups,
                                                 left = now.stockQuantity.takeIf { now.trackInventory == true },
+                                                counts = now.optionCounts,
                                             )
                                         }
                                     },
@@ -913,6 +1033,7 @@ class BusinessOrdersViewModel
                 }
                 if (result is NetworkResult.Failure) {
                     _notices.emit(OrdersNotice(result.error.commerceProblem(ACTION_FAILED).message, bad = true))
+                    onRefused()
                 }
             }
         }
@@ -926,6 +1047,15 @@ class BusinessOrdersViewModel
             val settings = _ui.value.settings ?: return
             if (itemsRightAsked || (settings.itemsToTurnOn ?: 0) + (settings.itemsNeedingChoices ?: 0) == 0) return
             itemsRightAsked = true
+            viewModelScope.launch {
+                val access = (team.access(businessId) as? NetworkResult.Success)?.data
+                if (access != null) _ui.update { it.copy(editsItems = access.allows(BusinessPermission.CATALOG_EDIT)) }
+            }
+        }
+
+        /** Who may change items gives a count for every size at once; who may only switch stock, one by one. */
+        private fun askEditsItems() {
+            if (_ui.value.editsItems != null) return
             viewModelScope.launch {
                 val access = (team.access(businessId) as? NetworkResult.Success)?.data
                 if (access != null) _ui.update { it.copy(editsItems = access.allows(BusinessPermission.CATALOG_EDIT)) }
@@ -1010,6 +1140,7 @@ class BusinessOrdersViewModel
                 provider = dto.externalProvider,
                 left = dto.stockQuantity.takeIf { dto.trackInventory == true },
                 groups = dto.modifiers.orEmpty(),
+                counts = dto.optionCounts,
             )
 
         private fun countsOf(rows: List<BusinessOrderDto>) =

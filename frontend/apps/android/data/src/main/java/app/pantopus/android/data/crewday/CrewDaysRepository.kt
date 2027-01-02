@@ -78,7 +78,8 @@ open class CrewDaysRepository
         open suspend fun quote(
             code: String,
             body: CrewDayQuoteBody,
-        ): NetworkResult<CrewDayQuoteResponse> = crewDayCall { api.quote(code, body) }
+        ): NetworkResult<CrewDayQuoteResponse> =
+            crewDayCall { body.answers?.let { api.quoteAnswered(code, body.answered(it).body()) } ?: api.quote(code, body) }
 
         open suspend fun forBusiness(businessId: String): NetworkResult<List<CrewDayPublicDto>> =
             crewDayCall { api.forBusiness(businessId).days }
@@ -86,7 +87,8 @@ open class CrewDaysRepository
         open suspend fun start(
             code: String,
             body: CrewDayDetailsBody,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.start(code, body) }
+        ): NetworkResult<CrewDayVisitDto> =
+            visitOf { body.answers?.let { api.startAnswered(code, body.answered(it).body()) } ?: api.start(code, body) }
 
         open suspend fun mine(): NetworkResult<MyCrewDaysResponse> = crewDayCall { api.mine() }
 
@@ -146,7 +148,8 @@ open class CrewDaysRepository
         open suspend fun setDetails(
             id: String,
             body: CrewDayDetailsBody,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.setDetails(id, body) }
+        ): NetworkResult<CrewDayVisitDto> =
+            visitOf { body.answers?.let { api.setDetailsAnswered(id, body.answered(it).body()) } ?: api.setDetails(id, body) }
 
         open suspend fun sendMessage(
             id: String,
@@ -332,6 +335,13 @@ private fun NetworkError.crewDayBody(): JSONObject? =
 /** What was refused, for the app: `QUOTE_CHANGED`, `CARD_DECLINED`, `BOOKING_CLOSED`… */
 val NetworkError.crewDayCode: String?
     get() = crewDayBody()?.optString("code")?.takeIf { it.isNotBlank() }
+
+/**
+ * A refused step that takes a home or a day away: off its route, or a visit or day that isn't there for this person. Any other no is
+ * about the step alone, and a 404 without a code is a server that doesn't know the step yet.
+ */
+val NetworkError.takesAway: Boolean
+    get() = crewDayCode.let { it == NOT_ON_ROUTE_TEAM || (it == "NOT_FOUND" && code == NetworkError.NotFound.code) }
 
 /** What of a form was refused, by the server's own name for it: `capacity`, `minutes_per_home`… */
 val NetworkError.crewDayField: String?

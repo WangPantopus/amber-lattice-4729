@@ -7,7 +7,7 @@
  * Only the shop's own orders are in it, which it sees one by one in its queue. Who bought, who came back and anything about another
  * shop are not. An earlier round stands beside it and proves nothing: what else was different that day isn't known.
  *
- * Money is this item's part of each order, without tax and tip (orderTender.goodsOf). The discount, what went back and the fees are shared
+ * Money is this item's part of each order, without tax, tip and what bringing or sending it cost (orderTender.goodsOf). The discount, what went back and the fees are shared
  * out once over all lines of an order (orderTender.shareOut), so that its lines together are the order to the cent. While its payment is
  * in dispute, or a refund is on its way, none of it is kept. For people who may see money only (`finance`).
  */
@@ -26,9 +26,11 @@ const MINUTE_MS = 60 * 1000;
 const LATE_MS = 15 * MINUTE_MS;
 const EARLIER = 5;
 const KEPT = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full']);
+// In, also while a refund or a dispute of it is open.
+const HAS = new Set([...KEPT, 'refund_pending', 'disputed']);
 const HELD = new Set(['authorize_pending', 'authorized', 'capture_pending']);
 const OPEN = ['placed', 'accepted', 'preparing', 'ready'];
-const ORDER = 'id, business_user_id, status, payment_mode, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, payment_id, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, '
+const ORDER = 'id, business_user_id, status, payment_mode, fulfillment_mode, subtotal_cents, discount_cents, tax_cents, tip_cents, fulfillment_fee_cents, item_charges_cents, tax_terms, total_cents, payment_id, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, '
   + 'completed_at, pickup_window_end_at, created_at, pickup_code_required, pickup_proof, handed_over_by_user_id, counter_paid_at';
 
 /** This batch and the ones before it, the newest first, each with the time its orders came in and, until the next one, its mail: { round, from, until, tz, count, start, end, next }. */
@@ -67,10 +69,24 @@ function moneyByLine(order, payment, giftBack) {
   const [onCard, onGift] = [settled ? sale : none, goods.map((cents, i) => cents - sale[i])];
   const back = tender.shareOut(card.paid - card.left, onCard);
   const part = settled ? lineOf(settled) : null;
-  // The tip isn't in here, so neither is what its card fee took.
-  const fees = part ? tender.shareOut(part.fee + part.card - Math.min(part.card, part.tipCard), onCard.map((cents, i) => cents - back[i])) : none;
+  // The tip isn't in here, nor what was paid to bring or send it, so neither is what the card fee took of those.
+  const cardFee = part ? part.card - Math.min(part.card, part.tipCard) : 0;
+  const { feeCents, chargesCents } = tender.cardShare(order);
+  const gone = tender.backOf(order, settled);
+  const [sent, stayed] = [feeCents + chargesCents - gone.fee - gone.charges, settled ? settled.amount_total - (settled.refunded_amount || 0) : 0];
+  const onWay = sent > 0 && stayed > 0 ? Math.min(cardFee, Math.round((part.card * sent) / stayed)) : 0;
+  const fees = part ? tender.shareOut(part.fee + cardFee - onWay, onCard.map((cents, i) => cents - back[i])) : none;
   const giftLeft = order.gift_card_id && order.accepted_at && fate !== 'called_off' ? tender.shareOut(gift.left, onGift) : none;
   const atPickup = order.payment_mode === 'pay_at_pickup';
+  // Paid by card at the counter or by its link (businessMoney/orderPayment.js): on the card, with its own fees.
+  const app = atPickup && order.app_payment && HAS.has(order.app_payment.payment_status) ? order.app_payment : null;
+  if (app) {
+    const [whole, appLine] = [goods.reduce((sum, cents) => sum + cents, 0), lineOf(app)];
+    const gaveBack = appLine.full ? whole : Math.round((whole * appLine.refunded) / app.amount_total);
+    const left = goods.map((cents, i) => cents - tender.shareOut(gaveBack, goods)[i]);
+    const cost = tender.shareOut(appLine.fee + appLine.card, left);
+    return new Map(lines.map((line, i) => [line.id, { card: goods[i], back: goods[i] - left[i], fees: cost[i], gift: 0, counter: 0, due: 0, waiting: 0, settling: 0 }]));
+  }
   const taken = atPickup && (order.counter_paid_at || (fate === 'picked_up' && !order.pickup_code_required));
   return new Map(lines.map((line, i) => [line.id, {
     card: onCard[i], back: back[i], fees: fees[i], gift: giftLeft[i], counter: taken ? goods[i] : 0, due: atPickup && !taken && fate === 'open' ? goods[i] : 0,
@@ -80,12 +96,14 @@ function moneyByLine(order, payment, giftBack) {
 
 /** One round added up from its lines. */
 function addUp(lines, payments, gifts) {
-  const sum = { ordered: 0, open: 0, picked_up: 0, nobody_said: 0, no_show: 0, called_off: 0, card: 0, back: 0, fees: 0, counter: 0, due: 0, gift: 0, waiting: 0, settling: 0 };
+  const sum = { sent: false, brought: false, ordered: 0, open: 0, picked_up: 0, nobody_said: 0, no_show: 0, called_off: 0, card: 0, back: 0, fees: 0, counter: 0, due: 0, gift: 0, waiting: 0, settling: 0 };
   const orders = new Set();
   const moneyOf = new Map();
   for (const { id, quantity, order } of lines) {
     const fate = fateOf(order);
     sum[fate] += quantity;
+    if (order.fulfillment_fee_cents || order.item_charges_cents) sum.sent = true;
+    if (['local_delivery', 'shipping'].includes(order.fulfillment_mode)) sum.brought = true;
     if (fate !== 'called_off') { sum.ordered += quantity; orders.add(order.id); }
     if (!moneyOf.has(order.id)) moneyOf.set(order.id, moneyByLine(order, payments.get(order.payment_id) || null, gifts.get(order.id) || 0));
     const mine = moneyOf.get(order.id).get(id);
@@ -115,7 +133,7 @@ function moneyRows(sum, mail) {
     ...plus('Paid to you at pickup', sum.counter, 'Money given back at the counter isn’t known here'),
     ...plus('Paid with gift cards', sum.gift, 'That money came in when the gift card was sold'),
     ...minus('Mail about it', mail),
-    RULE, line(sum.open > 0 ? 'What you kept so far' : 'What you kept', signed(kept), { strong: true, sub: 'Without tax and tips, and before what it cost you to make' }),
+    RULE, line(sum.open > 0 ? 'What you kept so far' : 'What you kept', signed(kept), { strong: true, sub: `Without tax and tips${sum.sent ? ', without what customers paid for delivery or shipping' : ''}, and before what it cost you to make` }),
     ...plus('Still to be paid at pickup', sum.due, 'Not in what you kept'),
     ...plus('Not charged yet', sum.waiting, 'Cards are charged when you accept'),
     ...plus('Not settled', sum.settling, 'In dispute, or a refund on its way. In none of the numbers above'),
@@ -134,15 +152,19 @@ async function read(businessUserId, itemId, { finance = false } = {}) {
   const since = new Date(Math.min(...rounds.map((round) => round.start))).toISOString();
   const rows = await readAllRows((from, to) => supabaseAdmin.from('BusinessOrderItem').select(`id, quantity, order:order_id!inner(${ORDER}, lines:BusinessOrderItem(id, line_total_cents))`, { count: 'exact' })
     .eq('catalog_item_id', item.id).eq('order.business_user_id', businessUserId).not('order.placed_at', 'is', null).gte('order.created_at', since).order('id').range(from, to));
+  const named = require('../businessMoney/orderPayment');
+  const appOf = finance ? await named.paymentsOf(rows.map((row) => row.order)) : new Map();
+  const appIn = (order) => named.moneyOf(appOf.get(order.id), order.counter_paid_at || (order.status === 'completed' ? order.completed_at : null));
   const [sold, payments, gifts, mail] = await Promise.all([
     // The sheet's own count of this batch, so the two can't differ.
     batches.ordersOf(item, batch),
-    finance ? readByIds(rows.map((row) => row.order.payment_id), (ids) => supabaseAdmin.from('Payment')
-      .select('id, amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, tip_cents, payment_status, sold_type, dispute_id, dispute_status, metadata').in('id', ids)) : [],
+    finance ? readByIds(rows.flatMap((row) => [row.order.payment_id, appIn(row.order)?.payment_id]), (ids) => supabaseAdmin.from('Payment')
+      .select('id, gig_id, amount_total, refunded_amount, amount_platform_fee, amount_to_payee, amount_processing_fee, fee_pct, tip_cents, payment_status, sold_type, transfer_completed_at, stripe_transfer_id, dispute_id, dispute_status, metadata').in('id', ids)) : [],
     finance ? tender.refundedOf(rows.map((row) => row.order)) : new Map(),
     finance ? Promise.all(rounds.map((round) => mailOf(item, round))) : rounds.map(() => 0),
   ]);
   const paid = new Map(payments.map((payment) => [payment.id, payment]));
+  for (const row of rows) row.order.app_payment = paid.get(appIn(row.order)?.payment_id) || null;
   const sums = rounds.map(({ start, end }) => addUp(rows.filter(({ order }) => Date.parse(order.created_at) >= start && Date.parse(order.created_at) < end), paid, gifts));
   const [now, ...before] = sums;
   const [round, ...earlier] = rounds;
@@ -151,7 +173,7 @@ async function read(businessUserId, itemId, { finance = false } = {}) {
     rows: [
       ...(round.count === null ? [] : [line('Offered', num(round.count))]),
       line('Ordered', num(sold.ordered), { strong: true, sub: sold.orders ? `In ${plural(sold.orders, 'order')}` : null }),
-      ...some('Picked up', now.picked_up), ...some('Still to be picked up', now.open),
+      ...some(now.brought ? 'Picked up or delivered' : 'Picked up', now.picked_up), ...some(now.brought ? 'Still to be picked up or delivered' : 'Still to be picked up', now.open),
       ...some('Closed after a day', now.nobody_said, 'Nobody marked it as picked up'), ...some('Not picked up', now.no_show),
       ...some('Cancelled or turned down', now.called_off, 'Not in “Ordered”'),
     ],
@@ -159,7 +181,7 @@ async function read(businessUserId, itemId, { finance = false } = {}) {
   if (finance) sections.push({ key: 'money', title: 'Money', rows: moneyRows(now, mail[0]) });
   if (earlier.length) {
     sections.push({ key: 'earlier', title: 'Earlier times', rows: earlier.map((one, i) => line(batches.windowText(one), `${num(before[i].ordered)}${one.count === null ? ' ordered' : ` of ${num(one.count)}`}`,
-      { sub: [finance ? `You kept ${signed(before[i].kept - mail[i + 1])}${before[i].open ? ' so far' : ''}` : null, before[i].open ? `${num(before[i].open)} still to be picked up` : null].filter(Boolean).join(' · ') || null })) });
+      { sub: [finance ? `You kept ${signed(before[i].kept - mail[i + 1])}${before[i].open ? ' so far' : ''}` : null, before[i].open ? `${num(before[i].open)} still to be picked up${before[i].brought ? ' or delivered' : ''}` : null].filter(Boolean).join(' · ') || null })) });
   }
   return { version: 1, sections, note: earlier.length ? 'Weather, season and your other news change sales too, so this doesn’t say why one time went better.' : 'Once you offer it again, the times stand side by side here.' };
 }

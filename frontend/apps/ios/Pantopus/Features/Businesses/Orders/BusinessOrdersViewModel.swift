@@ -66,6 +66,8 @@ final class BusinessOrdersViewModel {
     /// The orders something is being done to.
     private(set) var busy: Set<String> = []
     private(set) var isChangingSettings = false
+    /// What this screen holds of orders the shop brings (`BusinessOrdersViewModel+Delivery`).
+    let brought = BusinessDeliveryMemory()
     private(set) var unlock: Unlock?
     /// Minutes picked for an order not accepted yet.
     private var picked: [String: Int] = [:]
@@ -74,6 +76,9 @@ final class BusinessOrdersViewModel {
     private(set) var arrivals = 0
 
     private var finishedCursor: String?
+    /// Counts what the server said of single orders, and when each was last heard of: a list that was asked for before that is behind.
+    @ObservationIgnored var heardCount = 0
+    @ObservationIgnored var heardAt: [String: Int] = [:]
     let api: APIClient
     /// Pages of open orders one read asks for, a hundred each.
     private static let mostPages = 10
@@ -82,10 +87,6 @@ final class BusinessOrdersViewModel {
         self.businessId = businessId
         focused = orderId
         self.api = api
-    }
-
-    var pausedUntil: Date? {
-        settings?.pausedUntil()
     }
 
     var hasMoreFinished: Bool {
@@ -97,6 +98,7 @@ final class BusinessOrdersViewModel {
     /// Runs while the queue shows.
     func follow() async {
         await load()
+        DeliveryPhotos.shared.sendWaiting()
         let waiting = orders(.placed).count
         await showFocused()
         showWantedAsks()
@@ -108,6 +110,7 @@ final class BusinessOrdersViewModel {
             group.addTask { await self.keepReading() }
         }
         SocketClient.shared.emit("business:orders:leave", payload: ["businessId": businessId])
+        brought.forgetAddresses()
         // The business's home under this screen says how many wait.
         if orders(.placed).count != waiting {
             NotificationCenter.default.post(name: .storefrontQueueMoved, object: businessId)
@@ -115,6 +118,7 @@ final class BusinessOrdersViewModel {
     }
 
     func load() async {
+        let asked = heardCount
         do {
             let answer: BusinessOrdersResponse = try await StorefrontAPI.send(
                 StorefrontEndpoints.businessOrders(businessId: businessId, status: "active"), api: api
@@ -134,12 +138,15 @@ final class BusinessOrdersViewModel {
             guard !Task.isCancelled else { return }
             var seen = Set<String>()
             found = found.filter { seen.insert($0.id).inserted }
+            found = withNewer(found, than: asked)
             // One that came while the socket was down is as new as one it told of.
             let known = Set(open.map(\.id))
             if state == .loaded, found.contains(where: { $0.status == .placed && !known.contains($0.id) }) { arrivals += 1 }
             open = found
+            brought.read(found)
             takesSchedule = answer.counts?.scheduled != nil
-            counts = answer.counts
+            // One that changed here while this was read isn't in its numbers yet.
+            counts = heardCount == asked ? answer.counts : nil
             if let server = StorefrontTime.date(answer.serverTime) { clockAhead = server.timeIntervalSinceNow }
             refundAsksCount = answer.counts?.refundAsks ?? 0
             if let settings = answer.settings { self.settings = settings }
@@ -161,6 +168,7 @@ final class BusinessOrdersViewModel {
         finishedCursor = nil
         refundAsks = nil
         refundAsksCount = 0
+        brought.forgetAll()
         counts = nil
         settings = nil
         unlock = nil
@@ -206,12 +214,12 @@ final class BusinessOrdersViewModel {
     private func showFocused() async {
         guard let focused else { return }
         if let found = open.first(where: { $0.id == focused }) {
-            tab = isApart(found) ? .scheduled : Self.tab(of: found.status)
+            tab = isApart(found) ? .scheduled : Self.tab(of: found)
             return
         }
         guard let order = await read(focused) else { return }
         put(order)
-        tab = isApart(order) ? .scheduled : Self.tab(of: order.status)
+        tab = isApart(order) ? .scheduled : Self.tab(of: order)
     }
 
     func focusShown() {
@@ -231,15 +239,6 @@ final class BusinessOrdersViewModel {
             StorefrontEndpoints.businessOrder(businessId: businessId, orderId: orderId), api: api
         )
         return answer?.order
-    }
-
-    static func tab(of status: StorefrontOrderStatus) -> BusinessOrdersTab {
-        switch status {
-        case .placed, .pendingPayment, .other: .placed
-        case .accepted, .preparing: .inProgress
-        case .ready: .ready
-        case .completed, .declined, .cancelled, .expired, .noShow: .completed
-        }
     }
 
     // MARK: - Live
@@ -294,6 +293,8 @@ final class BusinessOrdersViewModel {
     }
 
     func put(_ order: BusinessOrderDTO) {
+        guard isNews(order) else { return }
+        brought.moved(order)
         counts = nil
         if let at = refundAsks?.firstIndex(where: { $0.id == order.id }) { refundAsks?[at] = order }
         open.removeAll { $0.id == order.id }
@@ -332,6 +333,7 @@ extension BusinessOrdersViewModel {
     func move(_ order: BusinessOrderDTO, to status: BusinessOrderStatusBody.Status) async {
         let done = switch status {
         case .preparing: "\(order.orderNumber) started."
+        case .ready where !order.core.isPickup: "\(order.orderNumber) is packed."
         case .ready: "\(order.orderNumber) is ready. \(order.customer.firstName) was told."
         case .completed: "\(order.orderNumber) picked up."
         case .noShow: "\(order.orderNumber) marked as not picked up."

@@ -41,9 +41,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.orders.OrderPaymentMode
@@ -53,6 +57,7 @@ import app.pantopus.android.data.api.models.rewards.OrderGiftCardDto
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.StorefrontBag
 import app.pantopus.android.data.orders.capWords
+import app.pantopus.android.data.orders.forLine
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
@@ -78,8 +83,8 @@ internal fun StorefrontCheckoutSheet(
     ui: StorefrontCheckoutUi,
     viewModel: StorefrontCheckoutViewModel,
     onDismiss: () -> Unit,
-    /** Opens where the person verifies their home, for pay at pickup. */
-    onVerify: () -> Unit,
+    /** Out of the bag: to verify a home, and from one that can't be brought as it is to the menu or to their homes. */
+    exits: BagExits,
     /** Opens the two-step phone check over the bag. */
     onVerifyPhone: () -> Unit = {},
     /** Opens a line's item over the bag, for its options to be chosen again. */
@@ -110,13 +115,14 @@ internal fun StorefrontCheckoutSheet(
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             Text(
-                "Your bag · Pickup",
+                if (ui.delivery.ways.isEmpty() && !ui.delivery.isOn) "Your bag · Pickup" else "Your bag",
                 color = palette.text,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() },
             )
             missing?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.missing")) }
+            HowYouGetIt(ui, viewModel.delivery, exits)
             PickupCard(ui, onPlace = viewModel::pickUpAt)
             if (ui.unheard) {
                 Unheard(viewModel)
@@ -126,19 +132,18 @@ internal fun StorefrontCheckoutSheet(
                 EmptyBag(ui, onDismiss)
                 return@Column
             }
-            // Of a bag with nothing left to order, no time is asked for.
-            if (ui.hasSomething) PickupTimeCard(ui.pickup, enabled = !ui.placing, viewModel = viewModel)
+            WhenAndWhere(ui, viewModel)
             BagLines(ui, viewModel, onChooseAgain)
             // A coupon comes off a card order only, so a store that takes no cards has no box for one.
             if (ui.modes?.prepaid != false || ui.bag.offerDeliveryId != null || ui.bag.couponCode != null) CouponCard(ui, viewModel)
             RewardRow(ui, viewModel)
-            PaymentChoice(ui, viewModel, onVerify, onVerifyPhone)
-            if (ui.isPrepaid && ui.takesCards) TipRow(ui, viewModel)
+            PaymentChoice(ui, viewModel, exits.onVerify, onVerifyPhone)
+            if (ui.isPrepaid && ui.takesCards && !ui.delivery.isShipped) TipRow(ui, viewModel)
             PantopusTextField(
                 label = "Note for ${ui.businessName} (optional)",
                 value = ui.bag.note,
                 onValueChange = viewModel::setNote,
-                placeholder = "e.g. I will be there in 15 min",
+                placeholder = if (ui.delivery.isOn) "Anything they should know" else "e.g. I will be there in 15 min",
                 enabled = !ui.placing,
                 fieldTestTag = "checkout.note",
             )
@@ -148,6 +153,21 @@ internal fun StorefrontCheckoutSheet(
             PlaceButton(ui, viewModel)
         }
     }
+}
+
+/** A pickup: its time, and whether it comes out to the car. A delivery: which home, and its time. Shipping: which home. */
+@Composable
+private fun WhenAndWhere(
+    ui: StorefrontCheckoutUi,
+    viewModel: StorefrontCheckoutViewModel,
+) {
+    if (ui.delivery.isOn) {
+        if (ui.here.isNotEmpty()) DeliverTo(ui, viewModel.delivery)
+        return
+    }
+    // Of a bag with nothing left to order, no time is asked for.
+    if (ui.hasSomething) PickupTimeCard(ui.pickup, enabled = !ui.placing, viewModel = viewModel)
+    CarSideChoice(ui, viewModel::bringToCar)
 }
 
 /** What the bag has to say above its button: a price that moved, what stands in the way, and what went wrong. */
@@ -184,8 +204,9 @@ private fun PickupCard(
     ui: StorefrontCheckoutUi,
     onPlace: (StorefrontPlace) -> Unit,
 ) {
+    // Where nothing of the bag is sold, another location can be chosen for a delivery too.
+    if (ui.delivery.isOn && (ui.here.isNotEmpty() || ui.bag.isEmpty)) return
     val palette = commercePalette
-    val preview = ui.preview
     CommerceCard {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(ui.businessName, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -201,22 +222,8 @@ private fun PickupCard(
                 )
             }
             (place?.address ?: ui.places.address)?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
-            val pickupIsNow = !ui.pickup.later && !ui.pickup.apart
-            if (preview?.storeOpenNow == true && pickupIsNow && place != null) {
-                val open = ui.places.openNow[place.id]
-                if (open == null) {
-                    Text(
-                        "Pickup hours are unavailable. Check with the shop before you go.",
-                        color = palette.textSecondary,
-                        fontSize = 13.sp,
-                    )
-                } else if (open) {
-                    preview.estimatedPrepMinutes?.let {
-                        Text("Open now · ready in about $it min", color = palette.up, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-            preview?.pickupInstructions?.takeIf { it.isNotBlank() }?.let {
+            OpenNow(ui)
+            ui.comeTo?.takeIf { !ui.goesToCar }?.let {
                 Text(
                     it,
                     color = palette.textStrong,
@@ -226,6 +233,28 @@ private fun PickupCard(
                 )
             }
             if (several && ui.bag.lines.isNotEmpty()) ChangePlace(ui, onPlace)
+        }
+    }
+}
+
+/** Whether the chosen location is open for a pickup as soon as it is ready, and how long that takes. */
+@Composable
+private fun OpenNow(ui: StorefrontCheckoutUi) {
+    val palette = commercePalette
+    val preview = ui.preview
+    val place = ui.place
+    val pickupIsNow = !ui.pickup.later && !ui.pickup.apart
+    if (preview?.storeOpenNow != true || !pickupIsNow || place == null) return
+    val open = ui.places.openNow[place.id]
+    if (open == null) {
+        Text(
+            "Pickup hours are unavailable. Check with the shop before you go.",
+            color = palette.textSecondary,
+            fontSize = 13.sp,
+        )
+    } else if (open) {
+        preview.estimatedPrepMinutes?.let {
+            Text("Open now · ready in about $it min", color = palette.up, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -310,11 +339,12 @@ private fun BagLines(
                 line = line,
                 state =
                     BagLineState(
-                        gone = ui.soldOut.firstOrNull { it.itemId == line.itemId },
+                        gone = ui.soldOut.forLine(line),
                         notHere = "Not sold here. $elsewhere.".takeUnless { here },
                         changed = again?.let { it.soldOut?.let { name -> "$name is sold out" } ?: "Its options changed" },
-                        batchPickup = ui.preview?.pickupWindow?.pickupWords(line.itemId),
-                        parted = ui.pickup.apart,
+                        batchPickup = ui.preview?.pickupWindow?.takeUnless { ui.delivery.isOn }?.pickupWords(line.itemId),
+                        parted = ui.time.apart,
+                        bigItem = ui.bigItemWords(line.itemId),
                     ),
                 enabled = !ui.placing,
                 onChooseAgain = { onChooseAgain(line) },
@@ -454,18 +484,10 @@ private fun PaymentChoice(
     onVerify: () -> Unit,
     onVerifyPhone: () -> Unit,
 ) {
-    val modes = ui.modes ?: return
-    val cap = capWords(modes.payAtPickupCapText)
+    if (ui.modes == null) return
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.testTag("checkout.payment")) {
         CommerceLabel("How you pay")
-        if (ui.takesCards && ui.takesPickupPay) {
-            MoneySegmented(
-                options = listOf("Card or Google Pay", if (cap != null) "Pay at pickup (up to $cap)" else "Pay at pickup"),
-                selectedIndex = if (ui.isPrepaid) 0 else 1,
-                onSelect = { viewModel.payWith(if (it == 0) OrderPaymentMode.PREPAID else OrderPaymentMode.PAY_AT_PICKUP) },
-                testTagPrefix = "checkout.payment.mode",
-            )
-        }
+        if (ui.takesPickupPay) PayModes(ui, viewModel)
         val refusal = ui.pickupRefusal
         when {
             ui.isPrepaid -> {
@@ -503,12 +525,45 @@ private fun PaymentChoice(
             ui.takesPickupPay ->
                 CommerceBanner(
                     title = "Pay at pickup",
-                    text = "No card needed now. You pay ${ui.preview?.totalText ?: "the total"} at the counter.",
+                    text =
+                        "No card needed now. You pay ${ui.preview?.totalText ?: "the total"} ${ui.payAtPickupWhen}.",
                     tone = CommerceTone.Wait,
                     modifier = Modifier.testTag("checkout.payAtPickup"),
                 )
         }
     }
+}
+
+/** Under the line of a big item that is shipped: what it costs more, which no free shipping takes off. */
+private fun StorefrontCheckoutUi.bigItemWords(itemId: String): AnnotatedString? {
+    if (!delivery.isShipped) return null
+    val big = preview?.fulfillment?.bigItems?.firstOrNull { it.itemId == itemId } ?: return null
+    val shop = businessName.ifBlank { "The store" }
+    return buildAnnotatedString {
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("${big.chargeText} more to ship this.") }
+        append(" $shop charges it even when shipping is free. Picking it up costs nothing extra.")
+    }
+}
+
+/** By card or at the counter, at a store that takes both; one that comes to them is paid by card. */
+@Composable
+private fun PayModes(
+    ui: StorefrontCheckoutUi,
+    viewModel: StorefrontCheckoutViewModel,
+) {
+    if (ui.delivery.isOn) {
+        val what = if (ui.delivery.isShipped) "shipping" else "delivery"
+        val words = "Pay at pickup isn’t offered for $what. You pay by card."
+        return Text(words, color = commercePalette.textSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+    }
+    if (!ui.takesCards) return
+    val cap = capWords(ui.modes?.payAtPickupCapText)
+    MoneySegmented(
+        options = listOf("Card or Google Pay", if (cap != null) "Pay at pickup (up to $cap)" else "Pay at pickup"),
+        selectedIndex = if (ui.isPrepaid) 0 else 1,
+        onSelect = { viewModel.payWith(if (it == 0) OrderPaymentMode.PREPAID else OrderPaymentMode.PAY_AT_PICKUP) },
+        testTagPrefix = "checkout.payment.mode",
+    )
 }
 
 /** The ways into paying at pickup, in the server's order; the first is filled. */
@@ -586,7 +641,11 @@ private fun TipRow(
 private fun Totals(ui: StorefrontCheckoutUi) {
     val preview = ui.preview
     if (preview == null) {
-        if (ui.pricing) Shimmer(width = 328.dp, height = 120.dp, cornerRadius = Radii.xl, modifier = Modifier.fillMaxWidth())
+        if (ui.pricing) {
+            Shimmer(width = 328.dp, height = 120.dp, cornerRadius = Radii.xl, modifier = Modifier.fillMaxWidth())
+        } else if (ui.delivery.isOn && ui.delivery.refused != null) {
+            Text("Put right what’s marked above to see your total.", color = commercePalette.textSecondary, fontSize = 13.sp)
+        }
         return
     }
     CommerceCard(modifier = Modifier.testTag("checkout.totals")) { TotalsRows(preview) }
@@ -604,18 +663,34 @@ private fun TotalsRows(preview: OrderPreviewDto) {
                 good = true,
             )
         }
-        if (preview.taxCents > 0) CommerceAmountRow("Tax", preview.taxText ?: MoneyText.money(preview.taxCents))
+        BroughtRows(preview)
+        // A tax that isn't known yet is never shown as nothing.
+        val taxOpen = preview.fulfillment?.taxKnown == false
+        val tax = preview.taxCents ?: 0
+        if (taxOpen) {
+            CommerceAmountRow("Tax", "Once we know the address")
+        } else if (tax > 0) {
+            CommerceAmountRow("Tax", preview.taxText ?: MoneyText.money(tax))
+        }
         if (preview.tipCents > 0) CommerceAmountRow("Tip", preview.tipText ?: MoneyText.money(preview.tipCents))
         CommerceAmountRow("Pantopus fee", "$0.00", good = true)
         HorizontalDivider(color = commercePalette.border, modifier = Modifier.padding(vertical = Spacing.s1))
         CommerceAmountRow(
-            "Total",
+            if (taxOpen) "Total before tax" else "Total",
             preview.totalText ?: MoneyText.money(preview.totalCents),
             total = true,
             modifier = Modifier.testTag("checkout.total"),
         )
         preview.giftCard?.takeIf { it.applied }?.let { GiftCardTender(it, preview) }
     }
+}
+
+/** What bringing or sending it costs, and each big item's own charge. */
+@Composable
+private fun BroughtRows(preview: OrderPreviewDto) {
+    val sent = preview.fulfillment ?: return
+    sent.feeText?.let { CommerceAmountRow(if (sent.mode == BY_SHIPPING) "Shipping" else "Delivery", it) }
+    sent.bigItems.orEmpty().forEach { CommerceAmountRow(it.label ?: "Big item: ${it.name.orEmpty()}", it.chargeText) }
 }
 
 /** What a gift card pays of the total, and what is left for the buyer's card. */
@@ -657,7 +732,7 @@ private fun PlaceButton(
                 modifier = Modifier.fillMaxWidth().testTag("checkout.cancelLine"),
             )
         }
-        if (ui.couponOut) CouponOut(ui, total, viewModel::agreeToTotal)
+        if (ui.couponOut) CouponOut(ui, total, viewModel::agreeToTotal) { viewModel.delivery.getBy(BY_PICKUP) }
         CommerceButton(
             title = placeTitle(ui, total),
             onClick = viewModel::place,
@@ -688,16 +763,28 @@ private fun placeTitle(
     when {
         ui.couponOut -> "Review the new total to go on"
         ui.notHere.isNotEmpty() -> "Fix what's marked above to go on"
-        ui.pickup.apart || ui.pickup.noneFits -> "Take one out to go on"
-        ui.soldOut.isNotEmpty() -> "Fix what's marked above to go on"
-        ui.pickup.dropped -> "Look at your pickup time to go on"
-        ui.pickup.owesTime -> "Choose a pickup time"
+        ui.time.apart || ui.time.noneFits -> "Take one out to go on"
+        ui.soldOut.isNotEmpty() || ui.carGone -> "Fix what's marked above to go on"
+        ui.time.dropped -> "Look at your pickup time to go on"
+        ui.time.owesTime -> "Choose a pickup time"
+        ui.delivery.isOn && ui.delivery.owes != null -> ui.delivery.owes.orEmpty()
         total == null -> "Place order"
         ui.nothingDue -> "Place order · $total due"
         // With a card to pay by, the order is placed on the next sheet.
-        ui.isPrepaid -> "Continue to payment · $total"
+        ui.isPrepaid -> "Continue to payment${if (ui.delivery.ways.isEmpty() || ui.delivery.isOn) "" else " for pickup"} · $total"
         else -> "Place order · Pay $total at pickup"
     }
+
+/** What is still to be said of a bag that is brought; null once nothing is. */
+private val BagDeliveryUi.owes: String?
+    get() =
+        when {
+            refused != null -> "Fix what's marked above to go on"
+            typing -> "Finish who it's for to go on"
+            address == null -> "Choose where it goes"
+            time == null && !isShipped -> "Choose a delivery time"
+            else -> null
+        }
 
 /**
  * Beside the button: the server's [words], or what an older server leaves to the app to say. Nothing until a pickup time is chosen: it isn't
@@ -708,7 +795,7 @@ private fun payNote(
     words: String?,
 ): String? =
     when {
-        ui.pickup.owesTime -> null
+        ui.time.owesTime || (ui.delivery.isOn && !ui.delivery.isShipped && ui.delivery.time == null) -> null
         words != null -> words
         ui.nothingDue -> "Nothing is charged to a card. ${ui.businessName} confirms your order before making it."
         ui.isPrepaid -> "Your card is authorized now and charged only when ${ui.businessName} accepts. If they can't, the hold is let go."
@@ -737,13 +824,17 @@ private fun CouponOut(
     ui: StorefrontCheckoutUi,
     total: String?,
     onAgree: () -> Unit,
+    onPickUp: () -> Unit,
 ) {
+    val notForThen = ui.preview?.coupon?.reason == "not_for_later"
     val lost = ui.bag.offerDeliveryId == null && ui.bag.couponCode == null
     CommerceBanner(
         title =
             when {
                 lost -> "Your coupon can't be used on this order."
-                ui.preview?.coupon?.reason == "not_for_later" -> "Your coupon can't be used for this pickup time."
+                notForThen && ui.delivery.isShipped -> "Your coupon can't be used for shipping yet."
+                notForThen && ui.delivery.isOn -> "Your coupon can't be used for a delivery yet."
+                notForThen -> "Your coupon can't be used for this pickup time."
                 else -> "Your coupon doesn't come off this order."
             },
         text = if (lost) "You'd pay $total." else "You'd pay $total. Your coupon stays saved.",
@@ -756,4 +847,12 @@ private fun CouponOut(
         style = CommerceButtonStyle.Outline,
         modifier = Modifier.fillMaxWidth().testTag("checkout.couponOut.agree"),
     )
+    if (notForThen && ui.delivery.isOn) {
+        CommerceButton(
+            title = "Pick it up instead",
+            onClick = onPickUp,
+            style = CommerceButtonStyle.Outline,
+            modifier = Modifier.fillMaxWidth().testTag("checkout.couponOut.pickup"),
+        )
+    }
 }

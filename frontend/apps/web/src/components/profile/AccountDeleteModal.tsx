@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import Link from 'next/link';
 import * as api from '@pantopus/api';
 
 // Trains the person is the primary organizer of that are live. When their account
@@ -16,16 +17,22 @@ function organizerNotice(count: number): string {
   return `You organize ${count} active Support Trains. Each one with a co-organizer passes to them. The others are removed with your account, along with their schedules and signups. To keep a train going, add a co-organizer first.`;
 }
 
+// Said when the memberships can't be read: money is involved, so it isn't left out.
+const MEMBERSHIPS_UNREAD = "We couldn't check whether you have a paid membership. If you do, it ends today, and the rest of the time you paid for isn't paid back.";
+
 interface AccountDeleteModalProps {
   open: boolean;
+  /** Why the last try didn't go through, in the server's words. */
+  problem?: { text: string; code?: string } | null;
   onClose: () => void;
   onConfirm: () => Promise<void>;
 }
 
-export default function AccountDeleteModal({ open, onClose, onConfirm }: AccountDeleteModalProps) {
+export default function AccountDeleteModal({ open, problem = null, onClose, onConfirm }: AccountDeleteModalProps) {
   const [confirmText, setConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [organizedTrains, setOrganizedTrains] = useState(0);
+  const [ending, setEnding] = useState<string[]>([]);
   const titleId = useId();
   const descriptionId = useId();
   const confirmInputId = useId();
@@ -47,14 +54,19 @@ export default function AccountDeleteModal({ open, onClose, onConfirm }: Account
       .catch(() => {
         if (!cancelled) setOrganizedTrains(0);
       });
+    api.users
+      .getAccountLeaving()
+      .then((res) => { if (!cancelled) setEnding(res?.notices || []); })
+      .catch(() => { if (!cancelled) setEnding([MEMBERSHIPS_UNREAD]); });
     return () => {
       cancelled = true;
+      // However it closed, the next time DELETE is typed anew.
+      setConfirmText('');
     };
   }, [open]);
 
   const handleClose = useCallback(() => {
     if (deleting) return;
-    setConfirmText('');
     onClose();
   }, [deleting, onClose]);
 
@@ -70,6 +82,12 @@ export default function AccountDeleteModal({ open, onClose, onConfirm }: Account
   // backdrop could not cover the header and sidebar, which stayed clickable behind the dialog.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+
+  // Back after a refusal: the reason is read first.
+  const problemRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open && problem) problemRef.current?.focus();
+  }, [open, problem]);
 
   if (!open || !mounted) return null;
 
@@ -91,7 +109,7 @@ export default function AccountDeleteModal({ open, onClose, onConfirm }: Account
 
       <div className="fixed inset-0 z-[81] flex items-center justify-center p-4">
         <div
-          className="bg-surface rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
+          className="bg-surface rounded-2xl shadow-2xl w-full max-w-md max-h-full overflow-y-auto"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby={titleId}
@@ -112,6 +130,15 @@ export default function AccountDeleteModal({ open, onClose, onConfirm }: Account
             </div>
 
             <h2 id={titleId} className="text-xl font-bold text-app mb-2">Delete your account?</h2>
+
+            {problem && (
+              <div ref={problemRef} role="alert" tabIndex={-1} className="focus:outline-none mb-4 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-900/20 px-4 py-3 text-left text-sm text-red-700 dark:text-red-300">
+                <p>{problem.text}</p>
+                {problem.code === 'WALLET_NOT_EMPTY' && (
+                  <Link href="/app/wallet" className="mt-1.5 inline-block font-medium underline underline-offset-2">Open your wallet</Link>
+                )}
+              </div>
+            )}
 
             <p id={descriptionId} className="text-sm text-app-secondary mb-4">
               This will permanently delete your account, including:
@@ -134,11 +161,19 @@ export default function AccountDeleteModal({ open, onClose, onConfirm }: Account
                 <span className="text-red-500 mt-0.5">•</span>
                 <span>Your messages and connections</span>
               </li>
+              <li className="flex items-start gap-2">
+                <span className="text-red-500 mt-0.5">•</span>
+                <span>Your upcoming bookings and waitlist requests, which are canceled</span>
+              </li>
             </ul>
 
             <p className="text-sm text-app-secondary mb-4">
               Before deleting your account, close your businesses or transfer ownership and leave each business. Things other people rely on, like bills, tasks and documents in a shared home, stay with them without your name.
             </p>
+
+            {ending.map((notice, index) => (
+              <p key={index} className="text-sm text-app-secondary mb-4">{notice}</p>
+            ))}
 
             {organizedTrains > 0 && (
               <p className="text-sm text-app-secondary mb-4">{organizerNotice(organizedTrains)}</p>

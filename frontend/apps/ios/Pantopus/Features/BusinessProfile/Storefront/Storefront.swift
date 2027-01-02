@@ -28,8 +28,13 @@ struct StorefrontItem: Hashable, Identifiable {
     var soldAt: [String]?
     /// "Only at Downtown, Camas".
     var onlyAt: String?
+    /// "Ships too", "Pickup only": where the shop has more ways than pickup.
+    var waysText: String?
     /// Its pickup window and last moment to order, where it is offered as a batch.
     var batch: ItemBatchDTO?
+    /// What it costs brought, and when it can come first; nil unless the shop brings it.
+    var delivery: ItemDeliveryDTO?
+    var shipping: ItemShippingDTO?
 
     var id: String {
         service.id
@@ -92,6 +97,15 @@ extension StorefrontItem {
         }
     }
 
+    /// Its delivery as its page says it: nothing while the shop takes no orders, or while this can't be had.
+    func shownDelivery(isPaused: Bool) -> ItemDeliveryDTO? {
+        isPaused || !canOrder || whyNot != nil ? nil : delivery
+    }
+
+    func shownShipping(isPaused: Bool) -> ItemShippingDTO? {
+        isPaused || !canOrder || whyNot != nil ? nil : shipping
+    }
+
     /// `fields`: what the catalog row says about being ordered. `places`: where the business sells.
     init(
         _ item: BusinessCatalogItemDTO,
@@ -113,7 +127,10 @@ extension StorefrontItem {
             options: fields?.modifiers.filter { !$0.options.isEmpty } ?? [],
             soldAt: fields?.soldAt,
             onlyAt: SoldAt.words(fields?.soldAt, of: places),
-            batch: fields?.batch
+            waysText: fields?.waysText,
+            batch: fields?.batch,
+            delivery: fields?.delivery,
+            shipping: fields?.shipping
         )
     }
 }
@@ -125,6 +142,10 @@ struct Storefront: Hashable {
         let address: String?
         /// Where its clock is, when it says so.
         var timezone: String?
+        /// Where an order goes that names no location.
+        var isMain = true
+        /// Where to come and to park there, where one of the shop's locations has words of its own.
+        var words: LocationWordsDTO?
     }
 
     let commerce: StorefrontCommerceDTO
@@ -212,6 +233,10 @@ struct Storefront: Hashable {
         categories = items.compactMap(\.category).filter { seen.insert($0).inserted }
         let visited = page.locations.filter { !$0.isApproximateHome && $0.streetLine != nil }
         // The main one first: an order goes there unless another is chosen.
-        places = (visited.filter { $0.isPrimary == true } + visited.filter { $0.isPrimary != true }).map(Place.init)
+        places = (visited.filter { $0.isPrimary == true } + visited.filter { $0.isPrimary != true }).map { location in
+            var place = Place(location)
+            place.words = commerce.locationWords.first { $0.locationId == place.id }
+            return place
+        }
     }
 }
