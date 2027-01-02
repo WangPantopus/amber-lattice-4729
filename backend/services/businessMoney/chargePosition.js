@@ -86,8 +86,11 @@ function splitAt(payment, back, processing) {
       return null;
     }
   }
-  const line = lineOf(row);
-  return block({ gross: kept, tip: line.tip, other: line.fulfillment || 0, tax: line.tax, held: line.taxHeld || 0, commission: line.fee, processing: processing.cents, card: line.card, payee: line.share });
+  let line;
+  try { line = lineOf(row); } catch { return null; }
+  // Refunds take the sale first, then the tax and the tip last, as on the statement.
+  const tip = Math.min(line.tip, kept);
+  return block({ gross: kept, tip, other: line.fulfillment || 0, tax: Math.min(line.tax, kept - tip), held: line.taxHeld || 0, commission: line.fee, processing: processing.cents, card: line.card, payee: line.share });
 }
 
 const nothing = (processing) => block({ gross: 0, tax: 0, held: 0, commission: 0, processing, card: 0, payee: 0 });
@@ -131,8 +134,11 @@ function stepsOf(payment, receipts, dispute, processing) {
   return back === (payment.refunded_amount || 0) ? steps : null;
 }
 
-/** Pure, over the rows read: the payment, its PaymentRefundRecovery, its PaymentRefundRequests and its PaymentRefundReceipts. */
-function positionOf({ payment, recovery = null, requests = [], receipts = [] }) {
+/**
+ * Pure, over the rows read: the payment, its PaymentRefundRecovery, its PaymentRefundRequests, its PaymentRefundReceipts and, for a task, its
+ * PaymentWalletSettlement: only there stands what had gone back when a task was paid out.
+ */
+function positionOf({ payment, recovery = null, requests = [], receipts = [], settlement = null }) {
   const meta = payment.metadata || {};
   const visit = refunds.hasVisitTerms(meta);
   const back = payment.refunded_amount || 0;
@@ -147,7 +153,8 @@ function positionOf({ payment, recovery = null, requests = [], receipts = [] }) 
   if (!cents(processing.cents) && !gone) unknown.add(UNKNOWN.fee);
   if (!original || !remaining) unknown.add(UNKNOWN.settle);
   // The payment's own share has to be the one these terms give for what had gone back when it was written. Otherwise a person looks.
-  const basis = Number(meta.repriced_refunded_amount ?? 0);
+  const task = Boolean(payment.gig_id);
+  const basis = Number((task ? settlement?.refund_basis_cents : meta.repriced_refunded_amount) ?? 0);
   const stored = visit && original ? splitAt(payment, basis, processing) : null;
   if (visit && (!stored || stored.payee_cents !== payment.amount_to_payee || stored.commission_cents !== payment.amount_platform_fee)) { unknown.add(UNKNOWN.settle); remaining = null; }
 
@@ -160,12 +167,14 @@ function positionOf({ payment, recovery = null, requests = [], receipts = [] }) 
   if (!steps) unknown.add(UNKNOWN.history);
 
   // What the payee gives back of a share it has had. A debt isn't money that came back.
-  const wanted = released && remaining && (visit ? stored : true) ? Math.max(0, payment.amount_to_payee - remaining.payee_cents) : null;
+  const partOf = (sum) => Math.floor((sum * payment.amount_to_payee) / payment.amount_total);
+  const wanted = !released || !remaining || (visit && !stored) ? null : !task ? Math.max(0, payment.amount_to_payee - remaining.payee_cents) : settlement || !back ? partOf(back) - partOf(basis) : null;
+  if (released && task && back && !settlement && !recovery) unknown.add(UNKNOWN.history);
   const payeeOwed = payment.dispute ? Number(payment.dispute.owed_cents || 0) : 0;
   const due = recovery ? recovery.target_amount : wanted;
   if (recovery && wanted !== null && !payment.dispute && recovery.target_amount !== wanted) { unknown.add(UNKNOWN.settle); remaining = null; }
-  const taken = { state: payeeOwed ? 'payee_owed' : !released || (!recovery && !(back > basis)) ? 'not_needed' : !recovery ? 'pending' : recovery.debt_amount > 0 ? 'owed' : 'recovered', target_cents: !released ? 0 : recovery || wanted !== null ? due : back > basis ? null : 0,
-    recovered_cents: recovery?.recovered_amount ?? 0, owed_cents: recovery?.debt_amount ?? (released && back > basis ? wanted : 0), payee_owed_cents: payeeOwed };
+  const taken = { state: payeeOwed ? 'payee_owed' : !released || (!recovery && !(wanted > 0)) ? 'not_needed' : !recovery ? 'pending' : recovery.debt_amount > 0 ? 'owed' : 'recovered', target_cents: !released ? 0 : recovery || wanted !== null ? due : back ? null : 0,
+    recovered_cents: recovery?.recovered_amount ?? 0, owed_cents: recovery?.debt_amount ?? (released && back ? wanted : 0), payee_owed_cents: payeeOwed };
 
   const undecided = dispute.state === 'open';
   if (undecided) unknown.add(UNKNOWN.dispute);
@@ -223,7 +232,7 @@ function afterReduction(payment, workCents, { requests = [], receipts = [] } = {
 /** The positions of these payments: Map(payment id => position). Throws when any of it can't be read: a part would look like all of it. */
 async function ofPayments(ids) {
   const read = (table, columns = '*', key = 'payment_id') => shared.readByIds(ids, (some) => supabaseAdmin.from(table).select(columns).in(key, some).limit(1000), 50);
-  const [payments, recoveries, requests, receipts] = await Promise.all([read('Payment', '*', 'id'), read('PaymentRefundRecovery'),
+  const [payments, recoveries, settlements, requests, receipts] = await Promise.all([read('Payment', '*', 'id'), read('PaymentRefundRecovery'), read('PaymentWalletSettlement', 'payment_id, refund_basis_cents'),
     read('PaymentRefundRequest', 'id, payment_id, amount_cents, operation, status, provider_status'), read('PaymentRefundReceipt', 'payment_id, request_id, amount_cents, status, provider_created_at')]);
   const { markInWallet } = require('../businessStatement');
   await Promise.all([...new Set(payments.map((one) => one.payee_id).filter(Boolean))].map(async (payee) => {
@@ -233,7 +242,7 @@ async function ofPayments(ids) {
     for (const one of mine) one.in_wallet = Boolean(one.in_wallet);
   }));
   const of = (rows, id) => rows.filter((one) => one.payment_id === id);
-  return new Map(payments.map((payment) => [payment.id, positionOf({ payment, recovery: of(recoveries, payment.id)[0] || null, requests: of(requests, payment.id), receipts: of(receipts, payment.id) })]));
+  return new Map(payments.map((payment) => [payment.id, positionOf({ payment, recovery: of(recoveries, payment.id)[0] || null, settlement: of(settlements, payment.id)[0] || null, requests: of(requests, payment.id), receipts: of(receipts, payment.id) })]));
 }
 
 module.exports = { VERSION, UNKNOWN, ofPayments, positionOf, ofQuote, afterReduction };
