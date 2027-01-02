@@ -147,7 +147,7 @@ export default function QuoteActions({ card, termsShown = false }: {
             </button>
           )}
           {actions.add_to_calendar && (
-            <button type="button" onClick={() => void addToCalendar()} data-testid="quote-calendar" className={QUIET}>
+            <button type="button" onClick={() => void addToCalendar()} data-testid="quote-calendar" className={`${QUIET} whitespace-nowrap`}>
               <CalendarPlus className="h-4 w-4" aria-hidden /> Add to calendar
             </button>
           )}

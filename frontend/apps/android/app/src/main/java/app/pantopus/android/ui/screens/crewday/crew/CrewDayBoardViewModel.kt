@@ -89,6 +89,9 @@ class CrewDayBoardViewModel
         private val crews: CrewTeamsRepository,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayDetailDto>() {
+        /** It names teammates: never asked of whoever is here for the money alone, also where the refusal comes late. */
+        internal val calendarReview = CrewCalendarReview { mayStep() && !moneyAlone }
+
         val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
         val dayId: String = kept.get<String>(DAY_ID_KEY).orEmpty()
 
@@ -225,10 +228,12 @@ class CrewDayBoardViewModel
         }
 
         private fun clearRoute() {
+            _needsCount.value = false
             _team.value = null
             _past.value = null
             _outOfReach.value = null
             reach = CrewDayReachDto()
+            calendarReview.drop()
         }
 
         override suspend fun read(): NetworkResult<CrewDayDetailDto> {
@@ -247,11 +252,80 @@ class CrewDayBoardViewModel
         }
 
         fun openDay(notTaxed: Boolean = false) =
-            act(OPEN, { "Your Crew Day is open. Share the link." }) { repository.open(dayId, notTaxed) }
+            act(OPEN, { "Your Crew Day is open. Share the link." }) {
+                calendarReview.submit { repository.open(dayId, notTaxed, it) }
+            }
 
-        fun confirm() = act(CONFIRM, { "Confirmed. We told every home." }) { repository.confirm(dayId) }
+        // Clearing or closing the sheet must never restore a count that may already have been used.
+        private val _needsCount = MutableStateFlow(false)
+        internal val needsCount: StateFlow<Boolean> = _needsCount.asStateFlow()
 
-        fun move(dates: CrewDayDatesBody) = act(MOVE, { "Sent. Each home answers for itself." }) { repository.move(dayId, dates) }
+        /** Check the displayed count once more in case a read arrived between composition and the tap. */
+        fun confirm(shown: CrewDayDetailDto) {
+            if (!stillReading() || busy.value != null || _needsCount.value) return
+            val now = state.value.loaded ?: return
+            val count = shown.confirmHomes
+            val sameDay = shown.id == dayId && now.id == dayId
+            val changed = !sameDay || count != now.confirmHomes || shown.confirmWith != now.confirmWith
+            if (count == null || changed || shown.money?.projectedNetCents != now.money?.projectedNetCents) {
+                return say("The day changed. Check it again before confirming.")
+            }
+            clearProblem()
+            working(CONFIRM)
+            viewModelScope.launch {
+                val asked = reports.beforeReading()
+                val answer = repository.confirm(dayId, count)
+                val refusal = (answer as? NetworkResult.Failure)?.error
+                refusal?.let { refusedStep(it, asked) }
+                if (!stillReading()) return@launch
+                val day = (answer as? NetworkResult.Success)?.data?.day?.takeIf { it.id == dayId && it.confirmed }
+                val seen = day?.let { observeDay(it, asked) }
+                // A home lost while this was on its way doesn't come back with the answer.
+                val left = seen?.takeUnless { accessLost }?.asOf(asked) as? NetworkResult.Success
+                if (accessLost) return@launch
+                if (left?.data?.confirmed == true) return@launch confirmed(left.data)
+                // A lost reply and a refusal both require a new read. Keep the step busy until that read finishes.
+                checkConfirmation(refusal?.crewDayMessage)
+            }
+        }
+
+        fun readCount() {
+            if (!stillReading() || !_needsCount.value || busy.value != null) return
+            working(COUNT)
+            viewModelScope.launch { checkConfirmation() }
+        }
+
+        private suspend fun checkConfirmation(refusal: String? = null) {
+            val answer = read()
+            if (accessLost) return
+            val day = (answer as? NetworkResult.Success)?.data?.takeIf { it.id == dayId }
+            if (day == null) {
+                _needsCount.value = true
+                say(refusal ?: (answer as? NetworkResult.Failure)?.error?.crewDayMessage)
+                working(null)
+                return
+            }
+            if (day.confirmed) return confirmed(day)
+            show(day)
+            _needsCount.value = false
+            working(null)
+            say(refusal)
+            // A read alone closes the old review. A new confirmation always starts from the current day.
+            if (refusal == null) finish(COUNT)
+        }
+
+        private fun confirmed(day: CrewDayDetailDto) {
+            show(day)
+            _needsCount.value = false
+            working(null)
+            clearProblem()
+            finish(CONFIRM, "Day confirmed.")
+        }
+
+        fun move(dates: CrewDayDatesBody) =
+            act(MOVE, { "Sent. Each home answers for itself." }) {
+                calendarReview.submit { repository.move(dayId, dates.copy(calendarChecked = it)) }
+            }
 
         fun messageAll(text: String) = act(MESSAGE, { "Sent to ${homes(it.sent)}." }) { repository.messageAll(dayId, text.trim()) }
 
@@ -286,7 +360,7 @@ class CrewDayBoardViewModel
 
         /** Read anew each time the sheet opens: a colleague may have invited some, or a home taken its yes back. */
         fun loadPast() {
-            if (accessLost) return
+            if (!stillReading()) return
             _past.value = null
             clearProblem()
             val asked = reports.beforeReading()
@@ -308,11 +382,14 @@ class CrewDayBoardViewModel
 
         fun setOrder(homeIds: List<String>) = act(ORDER, { null }) { repository.setOrder(dayId, homeIds) }
 
-        fun setTeam(userIds: List<String>) = act(TEAM, { "Saved." }) { repository.setTeam(dayId, userIds) }
+        fun setTeam(userIds: List<String>) =
+            act(TEAM, { "Saved." }) {
+                calendarReview.submit { repository.setTeam(dayId, userIds, it) }
+            }
 
         /** [asked]: the sheet asked for the people; the page reads them quietly, only to say who works the route. */
         fun loadTeam(asked: Boolean = true) {
-            if (accessLost || _team.value != null) return
+            if (_team.value != null || !stillReading()) return
             if (asked) clearProblem()
             viewModelScope.launch {
                 when (val result = teams.members(businessId)) {
@@ -414,6 +491,7 @@ class CrewDayBoardViewModel
             const val DAY_ID_KEY = "dayId"
             const val OPEN = "open"
             const val CONFIRM = "confirm"
+            internal const val COUNT = "read_count"
             const val MOVE = "move"
             const val MESSAGE = "message"
             const val LATE = "late"
