@@ -2,7 +2,7 @@
 
 /**
  * Everything that is stored sealed for a home's sake, looked at as a whole (P35): the address of an order, the place a delivery photo was
- * taken, and the note on how to get in that a request on Dispatch has. What seals them is dispatch/sealing.js, one key for each purpose.
+ * taken, the note on how to get in that a request on Dispatch has, and that of a Crew Day visit. What seals them is dispatch/sealing.js, one key for each purpose.
  *
  * For changing a key, and for the staff page that says how it stands. Counts and record ids come out of here, never what a text says.
  */
@@ -15,6 +15,7 @@ const KINDS = [
   { kind: 'order_address', name: 'Addresses of orders', table: 'BusinessOrder', column: 'address_sealed', seal: ORDERS },
   { kind: 'delivery_place', name: 'Places of delivery photos', table: 'BusinessOrder', column: 'delivery_proof->>place', seal: ORDERS },
   { kind: 'access_note', name: 'Access notes', table: 'Dispatch', column: 'access_grant_encrypted', seal: sealing },
+  { kind: 'crew_day_access', name: 'Access instructions of Crew Day visits', table: 'CrewDayBooking', column: 'access_note_sealed', seal: sealing.forPurpose('crew_day_access') },
 ];
 const PAGE = 200;
 

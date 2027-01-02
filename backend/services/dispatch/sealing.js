@@ -126,9 +126,13 @@ const orderAddress = scoped({
   missing: () => fail(503, 'ORDER_ADDRESS_KEY_MISSING', "We can't save a delivery address right now. Try again later."),
 });
 
+// The access instructions of a Crew Day visit: the key of the other access notes, and bound to their own purpose, so that neither opens as the other.
+const crewDayAccess = scoped({ keyName: KEY_NAME, purpose: 'crew_day_access', missing: keyMissing });
+
 // Only server-defined purposes can select a key. Never fall back to Dispatch.
 function forPurpose(purpose) {
   if (purpose === 'order_address') return orderAddress;
+  if (purpose === 'crew_day_access') return crewDayAccess;
   throw new Error('sealing: unknown purpose');
 }
 

@@ -213,7 +213,7 @@ async function undo(given, { ended = null, unsure = false, turns = 5 } = {}) {
   const { walk_up: _gone, ...rest } = booking.proposal || {};
   // Its room is free only once the bank says that nothing is held (./claims.js): until then it counts, also after the visit ended.
   const proposal = unsure || booking.invoice_id ? { ...rest, walk_unsure: rest.walk_unsure || { since: nowIso() } } : rest;
-  const fields = ended ? { status: 'cancelled', cancelled_by: 'system', cancelled_at: nowIso(), cancel_reason: ended, access_note: null } : { status: 'price_offered', quote_accepted_at: null, consent_at: null, payment_method_id: null, card_brand: null, card_last4: null };
+  const fields = ended ? { status: 'cancelled', cancelled_by: 'system', cancelled_at: nowIso(), cancel_reason: ended, ...require('./accessNote').NONE } : { status: 'price_offered', quote_accepted_at: null, consent_at: null, payment_method_id: null, card_brand: null, card_last4: null };
   const back = await money.patch(booking.id, { ...fields, proposal: Object.keys(proposal).length ? proposal : null, route_position: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, hold_claimed_at: null, invoice_id: null }, (q) => money.asRead(booking)(thisTry(booking)(q)));
   if (!back) return turns > 1 && booking !== given ? undo(given, { ended, unsure, turns: turns - 1 }) : false;
   if (booking.invoice_id) await money.closeInvoice(booking.invoice_id).catch((err) => logger.warn('crewDay.hold_left_for_sweep', { bookingId: booking.id, error: err.message }));

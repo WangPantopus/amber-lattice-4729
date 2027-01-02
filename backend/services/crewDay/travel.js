@@ -13,10 +13,12 @@ function meets(a, b, c, d) {
   if (one !== two && three !== four) return true;
   return (one === 0 && within(a, b, c)) || (two === 0 && within(a, b, d)) || (three === 0 && within(c, d, a)) || (four === 0 && within(c, d, b));
 }
-const at = (point) => [Number(point.latitude), Number(point.longitude)];
-/** Whether the straight way from one point to the other goes over this line: [[latitude, longitude], …]. */
-const crosses = (line, from, to) => line.some((point, i) => i > 0 && meets(at(from), at(to), line[i - 1], point));
-/** The barriers between two points, each counted once. None while one of the points isn't known. */
-const between = (barriers, from, to) => ([...at(from), ...at(to)].every(Number.isFinite) ? barriers : []).filter((one) => crosses(one.line, from, to));
+// One without a place has none, and never 0, 0.
+const at = (point) => [Number(point.latitude ?? NaN), Number(point.longitude ?? NaN)];
+const known = (...points) => points.every((point) => at(point).every(Number.isFinite));
+/** Whether the straight way from one point to the other goes over this line: [[latitude, longitude], …]. Not while one of the points isn't known. */
+const crosses = (line, from, to) => known(from, to) && line.some((point, i) => i > 0 && meets(at(from), at(to), line[i - 1], point));
+/** The barriers between two points, each counted once. */
+const between = (barriers, from, to) => barriers.filter((one) => crosses(one.line, from, to));
 
 module.exports = { crosses, between };
