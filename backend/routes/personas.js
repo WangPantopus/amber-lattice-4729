@@ -734,6 +734,7 @@ router.patch('/me/audience/:membershipId', verifyToken, validate(audienceMemberA
     }
 
     const action = req.body.action;
+    if (action === 'mute' && wasPaidPersonaMembership(membership)) return endedMembershipConflict(res);
     // Refused for good: they are let go all the same, and the row stays with its id.
     let earlier = null;
     if (['remove', 'decline'].includes(action)) {
@@ -951,6 +952,7 @@ router.patch('/:id/followers/:followId', verifyToken, validate(ownerFollowerUpda
     if (req.body.status && req.body.status !== existing.status && isPaidPersonaMembership(existing)) {
       return paidMembershipConflict(res);
     }
+    if (['pending', 'active', 'muted'].includes(req.body.status) && wasPaidPersonaMembership(existing)) return endedMembershipConflict(res);
     let earlier = null;
     if (['removed', 'blocked'].includes(req.body.status) && req.body.status !== existing.status) {
       earlier = await endEarlierSubscription(res, existing, req.user.id, 'their');
@@ -1193,6 +1195,15 @@ function isPaidPersonaMembership(membership) {
   }
   const rank = Number(membership.tier?.rank || 0);
   return rank > 1 || (rank !== 1 && Boolean(membership.stripe_subscription_id));
+}
+
+// An ended one that was paid for keeps its level on the row. Made active or muted again by the creator, it would give that level for nothing.
+function wasPaidPersonaMembership(membership) {
+  return ['expired', 'canceled', 'removed'].includes(membership.status) && isPaidPersonaMembership({ ...membership, status: 'active' });
+}
+
+function endedMembershipConflict(res) {
+  return res.status(409).json({ code: 'membership_ended', error: 'This membership has ended. Only they can start it again.' });
 }
 
 function paidMembershipConflict(res) {
