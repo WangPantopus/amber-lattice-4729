@@ -12,7 +12,7 @@ const logger = require('../../utils/logger');
 const notificationService = require('../notificationService');
 const emailService = require('../emailService');
 const { buildIcs } = require('./icsService');
-const { isEmailSuppressed, schedulingOn } = require('./schedulingShared');
+const { customerZone, isEmailSuppressed, schedulingOn } = require('./schedulingShared');
 const notifyPrefs = require('./schedulingNotifyPrefs');
 const { placeForGuest, placeForHost, serviceNameOf } = require('./bookingPlace');
 const { BUSINESS_ROLE_RANK, getBusinessMemberIdsByRole } = require('../../utils/businessPermissions');
@@ -43,7 +43,7 @@ async function hostZone(booking, page) {
   if (page && page.timezone) return page.timezone;
   const { data } = booking.page_id
     ? await supabaseAdmin.from('BookingPage').select('timezone').eq('id', booking.page_id).maybeSingle() : { data: null };
-  return (data && data.timezone) || booking.invitee_timezone || 'UTC';
+  return (data && data.timezone) || await customerZone(booking) || 'UTC';
 }
 
 // The address our own emails come from (SMTP_FROM, "Name <address>").
@@ -294,7 +294,7 @@ function customerWords({ kind, name, service, when, proposed, by, back, nothing,
 async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null, nothing = null }) {
   try {
     const { booking, onTeam } = await withCurrentTeam(given, { orOwners: true });
-    const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
+    const inviteeTz = await customerZone(booking) || (page && page.timezone) || 'UTC';
     const whenInvitee = formatWhen(booking.start_at, booking.end_at, inviteeTz);
     const whenHost = formatWhen(booking.start_at, booking.end_at, await hostZone(booking, page));
     const eventName = serviceNameOf(booking, eventType) || 'Appointment';
@@ -592,7 +592,7 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
   // Nothing is sent yet, so a team that can't be read is a reminder for the worker's next run.
   const { booking } = await withCurrentTeam(given);
   const eventName = serviceNameOf(booking, eventType) || 'Appointment';
-  const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
+  const inviteeTz = await customerZone(booking) || (page && page.timezone) || 'UTC';
   const whenInvitee = formatWhen(booking.start_at, booking.end_at, inviteeTz);
   const whenHost = formatWhen(booking.start_at, booking.end_at, await hostZone(booking, page));
   const label = Number.isFinite(offsetMinutes) ? formatLead(offsetMinutes) : (kind === 'reminder_1h' ? 'in about an hour' : 'tomorrow');
