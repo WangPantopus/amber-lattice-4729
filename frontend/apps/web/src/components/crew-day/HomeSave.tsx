@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { House } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
@@ -24,6 +24,13 @@ function SaveCard({ bookingId }: { bookingId: string }) {
   const [problem, setProblem] = useState('');
   const body = useRef<HTMLDivElement>(null);
   const follow = () => setTimeout(() => body.current?.focus(), 0);
+  const gone = useRef(false);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
+  /** A refusal counts whenever it arrives, also when something newer was asked since: names, work and price go at once. */
+  const notTheirs = useCallback((error: unknown) => {
+    if (gone.current || ![401, 403, 404, 410].includes(apiError(error).status ?? 0)) return;
+    setNow(refused(error)); setPrice(false); setOpen(false); setProblem('');
+  }, []);
   // A server from before this has nothing to save to: the card stays away.
   useEffect(() => { crewDays.homeSave(bookingId).then(setNow).catch(() => {}); }, [bookingId]);
   // Back on the page: who lives in this home, and who may read its record, can be another by now. Nothing is looked up while a save is on its way.
@@ -40,14 +47,13 @@ function SaveCard({ bookingId }: { bookingId: string }) {
         if (next.shown !== shown) setPrice(false);
         setNow(next);
         if (!next.can_save) { setOpen(false); setProblem(''); }
-      }).catch((error) => {
-        if (!live || ![401, 403, 404, 410].includes(apiError(error).status ?? 0)) return;
-        setNow(refused(error)); setPrice(false); setOpen(false); setProblem('');
-      });
+      }).catch(notTheirs);
     };
+    // Opened just now: what is about to be read is looked up once more.
+    if (open) back();
     document.addEventListener('visibilitychange', back);
     return () => { live = false; document.removeEventListener('visibilitychange', back); };
-  }, [bookingId, there, shown, busy]);
+  }, [bookingId, there, shown, busy, open, notTheirs]);
   if (!now || (!now.can_save && !now.saved && !now.why)) return null;
   const save = async () => {
     setBusy(true);

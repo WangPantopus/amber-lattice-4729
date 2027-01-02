@@ -13,6 +13,8 @@ export const chargeOk = (pay: crewDays.CrewDayPay): crewDays.CrewDayChargeOk => 
 export class BankRefused extends Error {}
 /** Whether a try to pay ended without anybody knowing how: no answer at all, or a server that couldn't say. */
 export const nobodyKnows = (error: unknown) => { const { status } = apiError(error); return !(error instanceof BankRefused || error instanceof NotStarted) && (error instanceof NotKnown || !status || status >= 500); };
+/** The same, with a server that had no time for the press, or had too many: what became of it isn't known either. */
+export const noAnswer = (error: unknown) => nobodyKnows(error) || [408, 429].includes(Number(apiError(error).status));
 const NO_ANSWER: Record<SentTap['about'], string> = {
   pay: "We don't know yet whether your payment went through. Please don't pay again. Check again in a moment.",
   hold: "We didn't hear back, so we can't say yet whether this card was taken. Please don't try another one yet.",
@@ -47,7 +49,7 @@ export function BankAsks({ pay = null, note = '', busy, problem, onAsk, onOther 
 }
 
 /** A payment that waits for its household: what the tap does, in the server's words, and the way to another card. */
-export function PayAgain({ pay, busy, onPay, onOther, children }: { pay: crewDays.CrewDayPay; busy: string; onPay: () => void; /** Left out where no other card is offered. */ onOther?: () => void; children?: ReactNode }) {
+export function PayAgain({ pay, busy, onPay, onOther, children }: { pay: crewDays.CrewDayPay; busy: string; onPay: () => void; /** Left out where no other card is offered. */ onOther?: () => void; /** Right above the button. */ children?: ReactNode }) {
   return (
     <Card title="Review and pay"><div className="space-y-3">
       <p className="text-sm font-medium leading-5 text-app-text">{pay.text}</p>

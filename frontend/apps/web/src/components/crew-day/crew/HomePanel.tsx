@@ -8,6 +8,7 @@ import { crewDays } from '@pantopus/api';
 import MapsButton from '@/components/map/MapsMenu';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError, parseDollars } from '@/components/money/money';
+import { noAnswer } from '../PayAgain';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { AskEnded, openDateAsk } from '../Asks';
@@ -18,7 +19,7 @@ import PackageWork, { NameProof, proofFor } from './PackageWork';
 import PhotoPicker, { type PickedPhoto } from '../PhotoPicker';
 import Thread from '../Thread';
 import { useShown } from '../newest';
-import { Busy, Card, Checks, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, crewButton, dollars, quietButton, secondaryButton } from '../parts';
+import { Busy, Card, Checks, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, crewButton, dollars, quietButton, secondaryButton, TAX_WITHHELD } from '../parts';
 import { NamedDays } from '../AnotherDay';
 import AgreeToDay, { type AgreeTyped } from './AgreeToDay';
 import DatesForm from './DatesForm';
@@ -96,6 +97,27 @@ export function AddressOpens({ home }: { home: crewDays.CrewDayHome }) {
   return words ? <p className="flex items-center gap-2 text-sm leading-5 text-app-text-secondary"><MapPin className="h-4 w-4 flex-none" aria-hidden />{words}</p> : null;
 }
 
+/** What went out with a press, as its form had it. */
+interface Sent { text: string; cents: number | null; date: string }
+const plain = (words: string | null | undefined) => (words ?? '').replace(/\s+/g, ' ').trim();
+/** An offer that wasn't there before, with the very words that were sent from here. */
+const ownOffer = (before: Home, now: Home, sent: Sent, kind: 'finish' | 'lower_price') => { const offer = now.problem?.offer; return offer && offer.id !== before.problem?.offer?.id && offer.kind === kind && plain(offer.note) === plain(sent.text) ? offer : null; };
+/** A new line of the business in "What happened" that ends with the very words that were sent from here. */
+const ownLine = (before: Home, now: Home, sent: Sent) => {
+  const count = (home: Home) => (home.problem?.history ?? []).filter((line) => ['you', 'crew'].includes(line.who) && plain(line.text).endsWith(plain(sent.text))).length;
+  return Boolean(plain(sent.text)) && count(now) > count(before);
+};
+const shortDate = (iso: string) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
+/**
+ * What shows, after a press without an answer, that this very press arrived. It is compared with what was sent from here: another member of the crew can offer, write or ask at the same time, and
+ * then this draft stays.
+ */
+const ARRIVED: Partial<Record<string, (before: Home, now: Home, sent: Sent) => boolean>> = {
+  finish: (before, now, sent) => Boolean(ownOffer(before, now, sent, 'finish')?.visit_text?.includes(`${shortDate(sent.date)},`)),
+  lower_price: (before, now, sent) => ownOffer(before, now, sent, 'lower_price')?.total_cents === sent.cents,
+  explain: ownLine, appeal: ownLine, returned: ownLine,
+  ask_photo: (before, now, sent) => Boolean(now.asks?.some((one) => one.kind === 'photo' && one.by === 'crew' && plain(one.note) === plain(sent.text) && !before.asks?.some((was) => was.id === one.id))),
+};
 const OUTSIDE = "We're outside and can't get in. Can you open the gate or tell us how?";
 export const DayPrices = createContext<crewDays.CrewDayPriceInput[]>([]);
 const MINUTES = [10, 15, 30, 45, 60];
@@ -166,6 +188,8 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
   // Focus left on the page itself goes to the home's name, not to the top.
   useEffect(() => { if (acted && (!document.activeElement || document.activeElement === document.body)) heading.current?.focus({ preventScroll: true }); }, [acted]);
   const run = async (key: string, call: () => Promise<{ home: Home }>, done?: string, then?: () => void) => {
+    const before = home;
+    const sent: Sent = { text, cents, date: when.date };
     if (busy) return;
     setBusy(key);
     setProblem('');
@@ -188,6 +212,23 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
       // Nothing went wrong: the new time is outside the hours this home agreed to, so it was asked first.
       if (apiError(error).code === 'HOME_ASKED') { toast.info(apiError(error).message, 8000); setStep(null); load(); onChanged(); setBusy(''); return; }
       if (key === 'quote' && (error as { data?: { field?: string } })?.data?.field === 'minutes') setAskMinutes(true);
+      // No answer: the step closes only where the home as it stands now shows that this very press arrived. Otherwise it stays open with what was typed.
+      const arrived = before && ARRIVED[key];
+      if (arrived && noAnswer(error)) {
+        const now = await read().catch(() => null);
+        if (!current()) return;
+        if (now) {
+          if (arrived(before, now, sent)) {
+            if (step) drafts.current.delete(step);
+            setStep(null);
+            setActed((count) => count + 1);
+            if (done) toast.success(done);
+          } else setProblem(apiError(error).message);
+          onChanged();
+          setBusy('');
+          return;
+        }
+      }
       setProblem(key === 'stop' && !apiError(error).status ? "We couldn't confirm the stop. Stay stopped and try again." : apiError(error).message);
       if (['agree_date', 'date_no', 'new_time', 'finish'].includes(key) && apiError(error).code !== 'INVALID') {
         // The home and the day may both have changed, including after a lost reply.
@@ -279,6 +320,13 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
   /** Not one of the usual times: somebody at Pantopus says first that they are there. */
   const back = returnOn(when.date);
   const checked = Boolean(step === 'finish' && back && (!back.at_once || when.from < back.window_start || when.to > back.window_end));
+  // Pantopus keeps it back, so it isn't inside what the crew keeps.
+  const taxWithheld = home.fee?.tax_withheld_cents ?? 0;
+  const taxInside = home.fee?.tax_inside ?? (home.day.tax_included && taxWithheld <= 0);
+  const feeNote = home.fee ? null : home.fee_note || null;
+  // No extra work can be proposed now: the sentence stands in place of the form. What somebody had begun stays below it, without the button to send it.
+  const noExtra = step === 'extra' ? home.extra_not_now_text || null : null;
+  const begun = Boolean(text.trim() || cents || minutes || photos.length);
   const words = (label: string, hint: string | undefined, placeholder = '') => <Field label={label} hint={hint}>{(p) => <TextArea {...p} maxLength={500} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} />}</Field>;
   /** `missing`: what has to be there first, said when it is pressed without it. */
   const submit = (label: string, key: string, call: () => Promise<{ home: Home }>, missing: string | false = false, done?: string) => <><Problem>{problem && problem === asked ? missing || '' : problem}</Problem><button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => { setAsked(missing || ''); if (missing) setProblem(missing); else void run(key, call, done); }}><Busy on={busy === key}>{label}</Busy></button></>;
@@ -378,7 +426,7 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
       {home.photos.length > 0 && <ProofLabels report={home} />}
       {home.price_cents !== null && home.state.group !== 'ended' && <Card title="Price"><Rows rows={[{ label: <>Home pays{home.day.tax_included && <span className="block text-[0.8125rem]">Tax included</span>}</>, value: dollars(home.price_cents) },
         ...(home.extras ?? []).filter((one) => one.amount_cents !== null).map((one) => ({ label: <>{one.state === 'released' ? '' : 'Of that, '}{one.label}<span className="block text-[0.8125rem]">{one.state_text}</span></>, value: dollars(one.amount_cents ?? 0) })),
-        ...(home.refunded_cents && typeof home.pays_now_cents === 'number' ? [{ label: 'Went back to them', value: `−${dollars(home.refunded_cents)}` }, { label: 'They pay now', value: dollars(home.pays_now_cents) }] : []), ...(home.fee ? [{ label: 'Pantopus fee', value: `−${dollars(home.fee.commission_cents ?? home.fee.fee_cents - home.fee.card_fee_cents)}` }, ...(home.fee.card_fee_cents > 0 ? [{ label: 'Card fee', value: `−${dollars(home.fee.card_fee_cents)}` }] : [])] : []), ...(home.net_cents !== null ? [{ label: <>You keep{home.fee && <span className="block text-[0.8125rem] font-normal leading-5">{home.fee.text}</span>}{home.day.tax_included && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Sales tax is still inside. You report and pay it.</span>}</>, value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
+        ...(home.refunded_cents && typeof home.pays_now_cents === 'number' ? [{ label: 'Went back to them', value: `−${dollars(home.refunded_cents)}` }, { label: 'They pay now', value: dollars(home.pays_now_cents) }] : []), ...(home.fee ? [{ label: 'Pantopus fee', value: `−${dollars(home.fee.commission_cents ?? home.fee.fee_cents - home.fee.card_fee_cents)}` }, ...(home.fee.card_fee_cents > 0 ? [{ label: 'Card fee', value: `−${dollars(home.fee.card_fee_cents)}` }] : []), ...(taxWithheld > 0 ? [{ label: TAX_WITHHELD, value: `−${dollars(taxWithheld)}` }] : [])] : []), ...(feeNote ? [{ label: 'You keep', value: feeNote }] : home.net_cents !== null ? [{ label: <>You keep{home.fee && <span className="block text-[0.8125rem] font-normal leading-5">{home.fee.text}</span>}{taxInside && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Sales tax is still inside.{home.tax_note ? ` ${home.tax_note}` : ''}</span>}</>, value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
       {home.photos.length > 0 && <Card title="Your report"><div className="space-y-3"><SentPhotos photos={home.photos} label="Photo of the finished work" takeOut={takeOut} /><p className="text-sm leading-5 text-app-text-strong">{home.summary}</p></div></Card>}
       <Card title={`Messages with ${home.label}`}><Thread items={home.thread} side="crew" other="the household" canWrite={home.can_message} onSend={async (words2) => { const next = await ask(() => crewDays.messageHome(home.id, words2)); if (next.home?.id !== homeId || next.home.day?.id !== dayId) { revoke(); return; } setHome(next.home); onChanged(); }} /></Card>
       {changes.length > 0 && <div className="space-y-1">{changes.map(button)}</div>}
@@ -395,15 +443,16 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
             {step === 'ask_photo' && <>{words('What should it show?', 'They read this. Never ask anyone to climb.', 'Could you send the front gutter? From the ground is fine.')}{submit('Ask for a photo', 'ask_photo', () => crewDays.askHome(home.id, { kind: 'photo', note: text.trim() }), !text.trim() && 'Say what the photo should show.', 'Asked. You can still send a quote without it.')}</>}
             {step === 'decline' && <>{words('A short note (optional)', undefined, "We don't do three-story homes.")}{submit('Tell them', 'decline', () => crewDays.declineHome(home.id, text.trim()))}</>}
             {step === 'release' && <><p className="text-sm leading-5 text-app-text-strong">It&apos;s free for them. Any hold still on their card is let go, and the spot opens for the next home. Other prices stay the same.</p>{words('A short note (optional)', undefined)}{submit('Release at no charge', 'release', () => crewDays.releaseHome(home.id, text.trim()))}</>}
-            {(step === 'extra' || step === 'extra_note') && <>
+            {noExtra && <p role="status" className="rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text">{noExtra}</p>}
+            {((step === 'extra' && (!noExtra || begun)) || step === 'extra_note') && <>
               <Field label="Photo of what you found">{() => <PhotoPicker label="Add photos" max={4} photos={photos} onPhotos={setPhotos} send={(file) => ask(() => crewDays.uploadWorkPhoto(home.id, file, 'extra'))} forget={(path) => ask(() => crewDays.leaveOutWorkPhoto(home.id, path))} />}</Field>
               {words('What is it?', step === 'extra_note' ? 'Only your team sees this.' : undefined, 'Flush the detached garage downspout')}
               <fieldset><legend className="mb-1.5 text-sm font-semibold text-app-text">Extra time</legend><div className="flex flex-wrap gap-2">{(minutes && !MINUTES.includes(minutes) ? [...MINUTES, minutes].sort((a, b) => a - b) : MINUTES).map((n) => <label key={n} className={`flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm font-semibold focus-within:outline focus-within:outline-2 focus-within:outline-app-business ${minutes === n ? 'border-app-business bg-app-business-bg text-app-business' : 'border-app-border-strong bg-app-surface text-app-text'}`}><input type="radio" name="crew-day-extra-minutes" className="sr-only" checked={minutes === n} onChange={() => setMinutes(n)} />{n} min</label>)}</div></fieldset>
               {step === 'extra' ? <>
                 <Field label="Added price, tax included">{(p) => <DollarInput {...p} cents={cents} parse={parseDollars} onCents={setCents} />}</Field>
                 <Rows rows={[{ label: 'Agreed total', value: dollars(home.price_cents ?? 0) }, { label: 'Added', value: cents ? `+${dollars(cents)}` : '' }, { label: 'New total', value: dollars((home.price_cents ?? 0) + (cents ?? 0)), strong: true }]} />
-                <p className="text-sm leading-5 text-app-text-secondary">Their first hold stays. Only the added price is held, once they say yes. They have up to 10 minutes; no answer means no.</p>
-                {submit(cents ? `Ask for ${dollars(cents)} more` : 'Send for approval', 'extra', () => crewDays.proposeExtra(home.id, { description: text.trim(), amount_cents: cents ?? 0, ...(minutes ? { minutes } : {}), ...(photos.length ? { photo_paths: photos.map((p) => p.path) } : {}) }), !text.trim() ? 'Say what the extra work is.' : !minutes ? 'Pick how long it takes.' : !cents && 'Enter the added price.', 'Sent. The original agreement stands until they approve.')}</>
+                {!noExtra && <><p className="text-sm leading-5 text-app-text-secondary">Their first hold stays. Only the added price is held, once they say yes. They have up to 10 minutes; no answer means no.</p>
+                {submit(cents ? `Ask for ${dollars(cents)} more` : 'Send for approval', 'extra', () => crewDays.proposeExtra(home.id, { description: text.trim(), amount_cents: cents ?? 0, ...(minutes ? { minutes } : {}), ...(photos.length ? { photo_paths: photos.map((p) => p.path) } : {}) }), !text.trim() ? 'Say what the extra work is.' : !minutes ? 'Pick how long it takes.' : !cents && 'Enter the added price.', 'Sent. The original agreement stands until they approve.')}</>}</>
                 : <><p className="text-sm leading-5 text-app-text-secondary">Your manager checks the time and sends a price. Don&apos;t start it until the household says yes.</p>
                   {submit('Send to my manager', 'extra_note', () => crewDays.noteExtra(home.id, { description: text.trim(), ...(minutes ? { minutes } : {}), ...(photos.length ? { photo_paths: photos.map((p) => p.path) } : {}) }), !text.trim() && 'Say what you found.', 'Your manager has it.')}</>}</>}
             {(replaces || waiting) && (step === 'finish' || step === 'lower_price') && <p className="rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text">{replaces ? 'The household is still deciding on an offer from your business.' : 'Pantopus is still looking at your other time.'} Sending this one replaces it.</p>}

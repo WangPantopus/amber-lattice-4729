@@ -22,7 +22,7 @@ export default function RouteTime({ time, dateText }: { time: Time; /** Said whe
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-app-text-secondary">{kinds.map((kind) => <span key={kind} className="inline-flex items-center gap-1.5"><span className={`h-3 w-3 rounded ${LOOK[kind]}`} />{NAME[kind]}</span>)}</div>
       </div>
       <ul className="sr-only">{time.spans.map((span, i) => <li key={i}>{span.label ?? NAME[span.kind]}, from {span.from_text}, {minutes(span.minutes)}</li>)}</ul>
-      <div className="mt-2"><Rows rows={[{ label: 'Cards held', value: time.cards_text }, ...(time.new_homes_text ? [{ label: 'New homes', value: time.new_homes_text }] : [])]} /></div>
+      {(time.cards_text || time.new_homes_text) && <div className="mt-2"><Rows rows={[...(time.cards_text ? [{ label: 'Cards held', value: time.cards_text }] : []), ...(time.new_homes_text ? [{ label: 'New homes', value: time.new_homes_text }] : [])]} /></div>}
       {time.note && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{time.note}</p>}
     </Card>
   );

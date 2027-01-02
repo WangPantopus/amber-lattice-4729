@@ -92,6 +92,8 @@ export function noteTap(visit: crewDays.CrewDayVisit, who: crewDays.CrewDayHouse
   } catch { /* This browser keeps nothing. */ }
   return null;
 }
+/** A yes that took this note's place never went out, or was turned away unread: the note stands again. Not over a newer one. */
+export function putBackTap(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap) { if (!stored(place(visitId, tap.session))) write(visitId, who, tap); }
 /** The bank said yes: written onto the note before the word goes out. */
 export function approvedTap(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap, cents: number) {
   tap.approved = cents;

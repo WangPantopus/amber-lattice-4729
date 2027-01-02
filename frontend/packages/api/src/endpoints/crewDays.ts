@@ -100,9 +100,12 @@ export interface CrewDayAsk { id: string; kind: 'photo' | 'address' | 'date'; by
   dates?: { date: string; part: 'morning' | 'afternoon' | 'any'; date_text: string; part_text: string }[]; crew_note?: string | null; offer?: { date: string; window_start: string; window_end: string; text: string } | null; card?: { total_cents: number; card_last4: string | null; text: string } | null }
 /** What a day cost the crew, by its own word: for whoever sees its money. */
 export interface CrewDayOwnCosts { work_cents: number | null; trip_cents: number | null; minutes: number | null; note: string | null }
+/** Homes whose share nobody can say yet, outside the sums it stands beside. `all`: no share there is known, so those sums are 0 and mean nothing. It speaks only for the page it came with. */
+export interface CrewDayWorking { homes: number; text: string; all?: boolean }
 export interface CrewDayResult {
+  /** Left out by an older server. */ working?: CrewDayWorking | null;
   id: string; /** Whose day it is. */ business_user_id?: string; title: string; street_text: string; date: string; date_text: string; homes: number; homes_text: string; /** Nobody has paid yet. */ estimate: boolean; /** False while anything can still change. */ settled: boolean;
-  net_cents: number; tax_cents: number; before_costs_cents: number; own_costs: CrewDayOwnCosts & { text: string }; /** Null without costs. */ left_cents: number | null; result_cents: number; result_text: string; result_line: string;
+  net_cents: number; /** What the crew itself pays on; what Pantopus collected is in no sum here. */ tax_cents: number; /** Who reports and pays it, in words. Left out by an older server. */ tax_note?: string | null; before_costs_cents: number; own_costs: CrewDayOwnCosts & { text: string }; /** Null without costs. */ left_cents: number | null; result_cents: number; result_text: string; result_line: string;
   crew_minutes: number | null; minutes_text: string | null; per_hour_cents: number | null; notes: string[];
   /** What else the day was worth; all left out by an older server. Null or missing: nobody said or measured it. */ tries?: { homes: number; returns: number; text: string } | null; between?: { minutes: number; text: string } | null;
   given?: { key: string; cents: number; homes: number; text: string }[]; fees?: { text: string; homes: number }[];
@@ -113,11 +116,12 @@ export interface CrewDayResult {
 export interface CrewDaySeason { key: string; label: string; days: number; homes: number; result_cents: number; per_hour_cents: number | null; text: string }
 export interface CrewDayStatementHome {
   /** "Moved to Tue, Jan 12", or null. */ moved_text?: string | null;
-  /** A stand-in that opens nothing where `homes_open` is false; may be left out there, as `visit_text` is. */ id?: string; /** "Home A": never a name or an address. */ label: string; visit_text?: string; state?: string | null; basis_text: string | null; paid_cents: number | null; refunded_cents: number; fee_cents: number | null; card_fee_cents: number | null; net_cents: number | null; tax_cents: number | null;
-  /** False: an estimate. */ final: boolean; /** Whether it is in the lines. */ counted: boolean; payout: { key: 'none' | 'waiting' | 'paused' | 'disputed' | 'sent'; text: string; at: string | null };
+  /** A stand-in that opens nothing where `homes_open` is false; may be left out there, as `visit_text` is. */ id?: string; /** "Home A": never a name or an address. */ label: string; visit_text?: string; state?: string | null; basis_text: string | null; paid_cents: number | null; refunded_cents: number; fee_cents: number | null; card_fee_cents: number | null; net_cents: number | null; tax_cents: number | null; /** Sales tax Pantopus keeps back and sends on itself, in neither fee nor `net_cents`. Left out by an older server. */ tax_withheld_cents?: number | null;
+  /** False: an estimate. */ final: boolean; /** Whether it is in the lines. */ counted: boolean; /** What it leaves is still being worked out: `state` says so, and there are no amounts. */ working?: boolean; payout: { key: 'none' | 'waiting' | 'paused' | 'disputed' | 'sent'; text: string; at: string | null };
 }
 /** The lines add up to `net` to the cent; nothing is added up by a client. What is taken off is negative. */
 export interface CrewDayStatement {
+  /** Left out by an older server. `state.text` or `open.text` says its sentence already. */ working?: CrewDayWorking | null;
   /** False: this reader may see the day's money and not its homes, so nothing leads to a home. Left out by an older server: they open. */ homes_open?: boolean;
   /** Why the crew's money takes longer than usual; null or left out when it doesn't. */ payout_note?: string | null;
   title: string; visit_text: string; state: { key: 'estimate' | 'waiting' | 'on_its_way' | 'paid_out' | 'delayed'; title: string; amount_cents: number; text: string }; lines: { key: string; label: string; amount_cents: number }[];
@@ -131,12 +135,14 @@ export interface CrewDayCase {
   offer?: {
     id: string; kind: 'finish' | 'lower_price' | 'explain'; /** `checking`: outside the usual hours, so Pantopus first says whether somebody is on duty. `no_cover`: nobody is. The household sees neither. */ status: 'open' | 'accepted' | 'declined' | 'replaced' | 'checking' | 'no_cover'; total_cents: number | null; tax_cents: number | null; /** Taken off, or given back where it was paid. */ back_cents: number | null;
     visit_text: string | null; note: string | null; photos: CrewDayPhoto[]; answer_by_text: string | null; /** What Pantopus wrote when nobody is on duty then. */ cover_note?: string | null; you_keep_cents?: number; /** Beside a yes that also pays. */ pay?: CrewDayPay | null;
+    /** For the home, and only while the offer is open: whether its yes and its no can be given now. Left out by an older server. */ can_accept?: boolean; can_decline?: boolean;
   } | null;
   /** An agreed visit to put it right. */
   return?: { /** Nobody at Pantopus is on duty for it yet. */ unsure_text?: string | null; status: 'booked' | 'reported'; visit_text: string; note: string | null; photos: CrewDayPhoto[] } | null;
   history?: { at: string; at_text: string; who: 'you' | 'crew' | 'household' | 'pantopus'; text: string }[];
   can?: { answer: boolean; help: boolean; appeal: boolean; propose: boolean; lower_price: boolean; finish_done: boolean; /** Whether a day to finish may be offered; left out by an older server. */ finish?: boolean; /** The report was a mistake, and nobody has added or decided anything yet. */ withdraw?: boolean; /** For staff: nobody has it yet, or it can go to somebody else. */ take?: boolean; hand_over?: boolean; /** For staff: say whether somebody is on duty for a return visit. */ cover?: boolean };
   /** For the crew: when it may offer to come back, and the hours it begins with, null without any. Left out by an older server. */ return_days?: { first: string; /** The last day itself. */ until: string; window_start: string | null; window_end: string | null; text: string | null; /** What each day begins with, and whether the household is asked at once. */ dates?: { date: string; window_start: string; window_end: string; hours_text: string; at_once: boolean }[] | null };
+  /** True, and there only then: the reader's own side has appealed. Left out by an older server. */ my_appeal?: boolean;
   with_support?: boolean; money_text?: string | null; original_total_cents?: number | null;
 }
 export interface CrewDayThreadItem {
@@ -194,7 +200,7 @@ export interface CrewDayVisit {
   steps?: CrewDayStep[] | null; who_sees?: CrewDaySees[] | null;
   agreement: { total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; accepted_at: string | null; consent_text: string | null; card_text: string; card_status: string; card_change_text: string;
     /** The first hold and each extra's own. `card_text`: the card this very hold is on. Null where there is none to name, and left out by an older server: then no card is named, never the agreement's `card_text`, which can be another card, or two. */ holds?: { label: string; amount_cents: number; state_text: string; card_text?: string | null }[] } | null;
-  extra: (CrewDayExtra & { hold_text: string }) | null; extra_last?: CrewDayExtraLast | null;
+  extra: (CrewDayExtra & { hold_text: string; /** Whether the no can be given now. Left out by an older server. */ can_decline?: boolean }) | null; extra_last?: CrewDayExtraLast | null;
   /** The taps that take a number of the app's own. Left out by an older server, and until numbers are switched on. */ tries?: string[];
   /** For each way that is offered now. Left out by an older server. */ yes?: (Partial<Record<CrewDayYesWay, CrewDayYesTerms>> & { /** Picking one of the crew's dates: one for each, by its date. */ new_date?: Record<string, CrewDayYesTerms> }) | null;
   /** Another date for the same visit, at the same total. */
@@ -213,7 +219,7 @@ export interface CrewDayVisit {
   /** A guest's receipt opens with its own token (guestCheckout.receiptPdf); an account's at `path`. */
   receipt: { path: string | null; invoice_id: string; token?: string } | null;
   /** Every payment of the visit, the first one included. */
-  receipts?: { label: string; amount_cents: number; path: string | null; invoice_id: string; token?: string }[];
+  receipts?: { label: string; amount_cents: number; path: string | null; invoice_id: string; token?: string; /** The document has a credit memo for what went back. Left out by an older server, or where it can't be read now. */ credit_memos?: boolean }[];
   refunded_cents: number; remind_next_season: boolean; /** The same switch with its date; null once it went out, left out by an older server. */ reminder?: CrewDayReminder | null; /** Whether this crew may write when it is back near; null while anything on the visit waits. */ hear_again?: { on: boolean; title: string; text: string } | null; thread: CrewDayThreadItem[]; unread: boolean; can_message: boolean;
   calendar: { title: string; location: string; notes: string } | null; created_at: string;
   paid_routes?: CrewDayPaidRoutes;
@@ -258,9 +264,14 @@ export interface CrewDayOffered extends CrewDayOfferTerms {
   status: 'pending' | 'chosen' | 'expired'; crew: CrewDayCrew | null; fits_my_home: boolean; recommended_text: string | null; recommended_by_me: boolean; choose_text: string | null; asked_again: boolean;
   can: { /** In a pool: this home may say whether the offer works for it. */ works?: boolean; /** It may reserve this one before the crew has said yes. */ reserve?: boolean; choose: boolean; recommend: boolean; change_mind: boolean; ask_again: boolean };
 }
+/** A crew's yes to its own offer before the homes are there. `version` goes back as it came. */
+export interface CrewDayYesAhead {
+  version: string; least_homes: number; most_homes: number; /** `stands: false`: it doesn't count any more, and the crew is asked. */ given: { by_name: string; at_text: string; most_homes: number; stands: boolean } | null;
+  text: string; can: { say: boolean; take_back: boolean };
+}
 /** An offer as its own crew reads it. */
 export interface CrewDayMyOffer extends CrewDayOfferTerms, CrewDayPooled {
-  team_id?: string | null;
+  team_id?: string | null; /** Only in a pool, and only while that part is on or such a yes is there. */ yes_ahead?: CrewDayYesAhead | null;
   /** How many homes that want this work fit the offer, as a band; null for one or none. */ fits_text?: string | null;
   request_id: string; status: 'pending' | 'chosen' | 'expired' | 'opened' | 'declined' | 'withdrawn' | 'closed'; title: string; text: string; crew_day_id: string | null; can: { withdraw: boolean; confirm: boolean; decline: boolean };
 }
@@ -294,7 +305,8 @@ const visit = (bookingId: string) => `${base}/visits/${id(bookingId)}`;
 /** The taps that take money or hold it, each the last part of its address. */
 export type CrewDayTapWay = 'pay' | 'looks-good' | 'problem-answer' | 'extra-answer' | 'card' | 'card-check' | 'ask-answer' | 'new-date' | 'instead';
 /** What became of a tap, by the number it was sent with. Go by `known` and `again`: `outcome` is only for words, and one you don't know is no error. */
-export interface CrewDayTry { id: string; outcome: string; /** How it ended is known. */ known: boolean; /** A new tap may be offered now, with the terms read anew and a new number. */ again: boolean; /** For the home, as it is; null where the page says it all. */ text: string | null }
+export interface CrewDayTry { id: string; outcome: string; /** How it ended is known. */ known: boolean; /** A new tap may be offered now, with the terms read anew and a new number. */ again: boolean; /** For the home, as it is; null where the page says it all. */ text: string | null;
+  /** True, and there only then: this tap hasn't ended, but its bank said that nothing was taken for it, so the home may say yes to another price meanwhile. Left out by an older server. */ bank_answered?: boolean }
 type Page = { booking: CrewDayVisit; /** Only for a tap with a number. */ try?: CrewDayTry };
 const numbered = (tryId?: string) => (tryId ? { try_id: tryId } : {});
 
@@ -475,10 +487,11 @@ export interface CrewDayCard {
 /** How a route's time is used, by the crew's own minutes for a home. For the crew alone; the spans add up to `total_minutes`. */
 export interface CrewDayRouteTime {
   from_text: string; to_text: string; total_minutes: number; spans: { kind: 'stop' | 'busy' | 'free'; home_id: string | null; label: string | null; minutes: number; from_text: string }[];
-  /** Only time still ahead. */ free_minutes: number; free_text: string; /** Said instead when the homes don't fit. */ short_text: string | null; cards_text: string; /** What booking does for a home that comes now; null on a date other than the day's own. */ new_homes_text: string | null; note: string | null;
+  /** Only time still ahead. */ free_minutes: number; free_text: string; /** Said instead when the homes don't fit. */ short_text: string | null; /** Null where how many cards hold isn't said. */ cards_text: string | null; /** What booking does for a home that comes now; null on a date other than the day's own. */ new_homes_text: string | null; note: string | null;
 }
 export interface CrewDayHome {
   /** "Moved to Tue, Jan 12": this home left the day. Null or left out otherwise. */ moved_text?: string | null;
+  /** Until when it agreed to be reached, as 16:00. Left out by an older server. */ agreed_until?: string | null;
   /** On a route, where the crew said how long a home takes. */ minutes?: number | null; about_text?: string | null;
   id: string; label: string; status: string; state: { group: string; label: string; tone: Tone; line: string | null; deadline_at: string | null }; actions: CrewDayAction[];
   details: string | null; note: string | null; price_cents: number | null; scope: string | null; service_date: string; visit_text: string; needs_reply: boolean; unread: boolean;
@@ -497,10 +510,12 @@ export interface CrewDayHome {
   /** What the household pays after what already went back; null for somebody who sees no amounts. */ pays_now_cents?: number | null;
   asks?: CrewDayAsk[] | null; stop?: CrewDayStop | null; existing_damage?: { note: string; photos: CrewDayPhoto[] } | null; skipped?: boolean; here_at?: string | null; /** That the day is getting short, in words. */ time_text?: string | null;
   can_edit?: boolean; started_at?: string | null; started_text?: string | null; /** Until when the report is due, in words; and that it is late. */ report_by_at?: string | null; report_by_text?: string | null; report_late?: boolean;
-  sees_money?: boolean; /** Null for whoever sees no amounts, and without a price. */ fee?: CrewDayFee | null; proposal: CrewDayDates | null; new_date_choice: string | null; route_position: number | null;
+  sees_money?: boolean; /** Null for whoever sees no amounts, and without a price. */ fee?: CrewDayFee | null; /** Why nobody can say yet what the crew keeps: then `fee` is null, and no amount stands beside it. */ fee_note?: string | null; proposal: CrewDayDates | null; new_date_choice: string | null; route_position: number | null;
   problem: ({ status: string; kind_label: string; note: string | null } & CrewDayCase) | null;
 }
 export interface CrewDayHomePage extends CrewDayHome {
+  /** Who collects the sales tax of this very home, in words. Left out by an older server. */ tax_note?: string | null;
+  /** Why no extra work can be proposed now, for whoever may set its price; null or left out: it can. */ extra_not_now_text?: string | null;
   /** Given to whoever may take a photo out of the report: which ones, and which need another in their place. */ photo_out?: CrewDayPhotoOut | null;
   day: { id: string; title: string; timezone: string; window_start: string; window_end: string; tax_included: boolean };
   proof?: CrewDayProof['proof'];
@@ -508,13 +523,14 @@ export interface CrewDayHomePage extends CrewDayHome {
   thread: CrewDayThreadItem[]; request_photos: CrewDayPhoto[]; photos: CrewDayPhoto[]; summary: string | null; problem_photos: CrewDayPhoto[]; net_cents: number | null; included: string[]; can_message: boolean;
 }
 /** What of one home's total isn't the crew's, and why it is that much. */
-export interface CrewDayFee { basis: 'own' | 'pantopus'; fee_pct: number; /** Both together. */ fee_cents: number; /** What Pantopus takes, without the card's fee. Left out by a server that doesn't send it apart yet. */ commission_cents?: number; /** The card's own fee, when the crew bears it. */ card_fee_cents: number; net_cents: number; text: string; /** It paid: no forecast any more. */ final: boolean }
+export interface CrewDayFee { basis: 'own' | 'pantopus'; fee_pct: number; /** Both together. */ fee_cents: number; /** What Pantopus takes, without the card's fee. Left out by a server that doesn't send it apart yet. */ commission_cents?: number; /** The card's own fee, when the crew bears it. */ card_fee_cents: number; /** Sales tax Pantopus keeps back and sends on itself, in neither fee nor `net_cents`. Left out by an older server. */ tax_withheld_cents?: number; /** Whether `net_cents` still has sales tax in it that the crew reports and pays. Left out by an older server. */ tax_inside?: boolean; net_cents: number; text: string; /** It paid: no forecast any more. */ final: boolean }
 export interface CrewDayMoney {
   /** Homes that moved to another date, outside the sums until their work is done. */ moved?: { homes: number; text: string } | null;
   /** One line for each rate its homes pay, adding up to the sums below. */ rates?: { basis: 'own' | 'pantopus'; fee_pct: number; text: string; homes: number; customer_total_cents: number; fee_cents: number; net_cents: number }[];
   homes: number; /** One rate among them: true for all only without `fee_mixed`. */ fee_pct: number | null; /** Homes pay different rates. */ fee_mixed?: boolean; customer_total_cents: number; fee_cents: number;
-  /** The same sum apart: what Pantopus takes, and the card's fee where the crew bears it. Left out by an older server. */ commission_cents?: number; card_fee_cents?: number; projected_net_cents: number; collected_cents: number; awaiting_payout_cents: number; paid_out_cents: number;
-  in_review_cents: number; paused_cents: number; refunded_cents: number; card_problem_cents: number; /** Homes whose work stopped: outside these sums until they have a price. */ stopped_homes?: number;
+  /** The same sum apart: what Pantopus takes, and the card's fee where the crew bears it. Left out by an older server. */ commission_cents?: number; card_fee_cents?: number; /** Sales tax Pantopus keeps back and sends on itself, in no fee and not in the crew's sum. */ tax_withheld_cents?: number; projected_net_cents: number; collected_cents: number; awaiting_payout_cents: number; paid_out_cents: number;
+  in_review_cents: number; paused_cents: number; refunded_cents: number; card_problem_cents: number; /** What homes pay that aren't on the route yet, outside the sums above. Left out by an older server, which has it in `card_problem_cents`. */ off_route_cents?: number; /** Homes whose work stopped: outside these sums until they have a price. */ stopped_homes?: number; /** Left out by an older server. */ working?: CrewDayWorking | null;
+  /** What a bank still decides about: among the homes, and in no sum above. Left out by an older server. */ waiting?: { homes: number; amount_cents: number; text: string } | null;
 }
 /** Package prices come from the same forms as the crew's own prices. The service supplies the labels, questions and proof. */
 export type CrewDayPackageName = 'standard' | 'extended' | 'other';
@@ -556,10 +572,11 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
   show_count: boolean; discoverable: boolean; minutes_per_home: number | null; busy: { start: string; end: string }[]; tax_rate_bp: number; /** The crew's own word that this work isn't taxed. */ not_taxed?: boolean; /** What was said of the tax, or that it still has to be. */ tax_text?: string; assigned_user_ids: string[];
   price_options: CrewDayPriceInput[]; add_ons: CrewDayPriceInput[]; money: CrewDayMoney | null; groups: { key: string; label: string; homes: CrewDayHome[] }[];
   /** Left out by an older server. */ walk_ups?: CrewDayWalkUps | null; pilot?: CrewDayPilot | null; /** What each choice of "running late" would do; null when no home waits. */ running_late?: { choices: { minutes: number; told: number; asked: number; cannot: number; text: string }[] } | null; /** That Pantopus keeps a note of who opened an address: said to everybody who may open one, before they do. */ address_note_text?: string | null;
-  routes: { date: string; date_text: string; /** Null or left out where nobody said how long a home takes. */ time?: CrewDayRouteTime | null; stops: CrewDayHome[]; off_route: CrewDayHome[]; done: number; total: number }[];
+  routes: { date: string; date_text: string; /** Null or left out where nobody said how long a home takes. */ time?: CrewDayRouteTime | null; stops: CrewDayHome[]; off_route: CrewDayHome[]; /** Homes that aren't on the route yet, never why. Left out by an older server; a newer one may send the same homes in `off_route` too. */ not_on_route?: CrewDayHome[]; done: number; total: number }[];
   rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
   /** Another open day of this crew that has room for homes that need one. Nobody is moved by it. Left out by an older server. */ could_go?: { homes: number; date: string; text: string } | null;
   /** Whom a worker on the route calls. Null for anybody else, and without a number on the business's page. */ manager_phone?: CrewDayPhone | null;
+  /** This server does `client_request_id` once, so the same press may be sent again. Left out by an older server. */ once_numbers?: boolean; /** As in the crew's list. */ tax_note?: string | null;
   can: { confirm_early: boolean; open: boolean; move: boolean; message_all: boolean; cancel: boolean; repeat: boolean; share: boolean }; cancel_text: string | null; past_customers: number; invitations_opened: number;
   paid_routes?: CrewDayPaidRoutes;
   /** Whether the crew is free on the rain date, read now. It is never held. */
@@ -582,7 +599,8 @@ export interface CrewDayList {
   requests_note: string | null;
   /** The same for the form, by how the day goes ahead; only for who may set one up. */
   hold_texts?: { guaranteed: string; conditional: string } | null;
-  usual_prices: { id: string; name: string; price_cents: number }[]; services: { key: string; label: string; /** Why no day of it can open now. */ closed_text?: string; day_title: string; included: string[] }[];
+  /** Who reports and pays the sales tax, in words, for whoever may edit. Left out by an older server. */ tax_note?: string | null;
+  usual_prices: { id: string; name: string; price_cents: number }[]; services: { key: string; label: string; /** For the list in the crew's form alone, never for homes: says too that no such day can open now. */ form_label?: string; day_title: string; included: string[]; /** Why no day of this kind can open now, in words. Left out where one can, and by an older server. */ closed_text?: string }[];
   limits: { capacity: number; horizon_days: number; decide_before_hours: number };
   paid_routes?: CrewDayPaidRoutes;
 }
@@ -639,6 +657,9 @@ export const sendOffer = (requestId: string, data: Omit<CrewDayForm, 'service' |
 export const checkOffer = (offerId: string) => get<CrewDayOfferCheck>(`${offer(offerId)}/calendar`);
 export const confirmOffer = (offerId: string, discoverable: boolean, group?: CrewCalendarCheck & { /** Another team than the offer's. */ team_id?: string; stops: number; total_cents?: number; version?: string; guarantee?: true }) => post<{ crew_day: CrewDayDetail }>(`${offer(offerId)}/confirm`, { discoverable, ...group });
 export const declineOffer = (offerId: string, note: string) => post<{ offer: CrewDayMyOffer }>(`${offer(offerId)}/decline`, note ? { note } : {});
+/** The day may open in that very moment: then the offer is `opened` and names its day. */
+export const sayYesAhead = (offerId: string, version: string, mostHomes: number) => post<{ offer: CrewDayMyOffer }>(`${offer(offerId)}/yes-ahead`, { version, most_homes: mostHomes });
+export const takeBackYesAhead = (offerId: string) => post<{ offer: CrewDayMyOffer }>(`${offer(offerId)}/yes-ahead/take-back`, {});
 export const withdrawOffer = (offerId: string) => post<{ offer: CrewDayMyOffer }>(`${offer(offerId)}/withdraw`, {});
 export const crewList = (businessId: string) => get<CrewDayList>(`${base}/business/${id(businessId)}`);
 /** Whether a date can be a pilot day, its hours, and why not, in words. A hint: the server decides when the day opens. */
@@ -732,14 +753,15 @@ export const crewJobs = (businessId: string, date: string, about: CrewJobQuery =
 };
 export const createDay = (data: CrewDayForm & CrewCalendarCheck & { business_id: string; open?: boolean; repeat_of?: string; request_id?: string }) => post<CrewDayDetail>(base, data);
 export const readDay = (dayId: string) => get<CrewDayDetail>(`${day(dayId)}/crew`);
-export const editDay = (dayId: string, data: Partial<CrewDayForm> & CrewCalendarCheck & { assigned_user_ids?: string[] }) => patch<Day>(day(dayId), data);
+export const editDay = (dayId: string, data: Partial<CrewDayForm> & CrewCalendarCheck & { assigned_user_ids?: string[]; /** As it was read: refused (CHANGED) when somebody changed the day since. */ form_version?: string }) => patch<Day>(day(dayId), data);
 export const openDay = (dayId: string, data: CrewCalendarCheck & { not_taxed?: true } = {}) => post<Day>(`${day(dayId)}/open`, data);
 export const setWalkUps = (dayId: string, data: { on: boolean; spare_minutes?: number }) => put<Day>(`${day(dayId)}/walk-ups`, data);
 /** `homes`: `confirm_with.homes` as it was shown; refused (HOMES_CHANGED) when fewer are sure by now. */
 export const confirmDay = (dayId: string, homes?: number) => post<Day>(`${day(dayId)}/confirm`, homes === undefined ? {} : { homes });
 export const cancelDay = (dayId: string, reason: string) => post<Day>(`${day(dayId)}/cancel`, { reason });
 export const moveDay = (dayId: string, data: CrewDayDatesInput) => post<Day>(`${day(dayId)}/propose-dates`, data);
-export const messageAll = (dayId: string, text: string) => post<Day & { result: { sent: number } }>(`${day(dayId)}/message-all`, { text });
+/** `tryId`: the app's own number for this press. The server sends a number only once, and answers a repeat with what the first press did. An older server leaves it aside. */
+export const messageAll = (dayId: string, text: string, tryId?: string) => post<Day & { result: { sent: number } }>(`${day(dayId)}/message-all`, { text, ...(tryId ? { client_request_id: tryId } : {}) });
 /** Past customers near a day who said they want to hear: a street, the work and a date, never a name or an address. */
 export interface CrewDayPastCustomers { homes: { id: string; street_text: string; service_text: string; last_text: string }[]; empty_title: string | null; empty_text: string | null }
 export const pastCustomers = (dayId: string) => get<CrewDayPastCustomers>(`${day(dayId)}/past-customers`);
@@ -750,7 +772,7 @@ export const setRouteOrder = (dayId: string, bookingIds: string[]) => post<Day>(
 export type CrewDayLateKind = 'told' | 'asked' | 'cannot';
 /** An older server, or a day from before the pilot, sends `moved` alone. */
 export interface CrewDayLateResult { moved: number; told?: number; asked?: number; cannot?: number; text?: string | null; homes?: { id: string; label: string; kind: CrewDayLateKind; text: string; window_text?: string }[] }
-export const runningLate = (dayId: string, minutes: number, date: string) => post<Day & { result: CrewDayLateResult }>(`${day(dayId)}/running-late`, { minutes, date });
+export const runningLate = (dayId: string, minutes: number, date: string, /** As in `messageAll`. */ tryId?: string) => post<Day & { result: CrewDayLateResult }>(`${day(dayId)}/running-late`, { minutes, date, ...(tryId ? { client_request_id: tryId } : {}) });
 /** The crew asked by name can't come (the household hears), or this business passes on an open request (nobody does). */
 export const declineRequest = (requestId: string, businessId: string, note: string) => post<{ declined: boolean }>(`${base}/requests/${id(requestId)}/decline`, { note, business_id: businessId });
 
@@ -887,7 +909,11 @@ export interface AdminCrewDayPilotSteps {
   money: { outstanding_cents: number; loss_cents: number; funding_cents: number; ceiling_cents: number; protected_cents: number | null } | null;
 }
 /** Each part of Crew Day that can be on or off. To read only: the founder sets them on the server. */
-export interface AdminCrewDaySwitch { key: string; name: string; set: boolean; on: boolean; in_pilot: boolean; text: string | null; why: string | null }
+export interface AdminCrewDaySwitch { key: string; name: string; set: boolean; on: boolean; in_pilot: boolean; text: string | null; why: string | null;
+  // From here on: left out by an older server. Each as if the part's own switch were on.
+  can_work?: boolean; /** Why it does nothing yet, however it is set. */ missing?: string[]; /** It works, and this of it doesn't yet. */ partly?: string[]; /** The parts it works together with. */ with_parts?: { key: string; name: string; on: boolean }[] }
+/** A setting above the parts. Only the founder sets it, on the server. */
+export interface AdminCrewDayFounderSetting { key: string; name: string; text: string; set: boolean; partly?: string[]; /** How many open days keep the pilot's limits and how many don't; null where that isn't known. */ open_days?: { with_limits: number; without_limits: number } | null }
 export interface AdminCrewDayExposure {
   /** What each crew has at risk, and the most it may. */ businesses?: { business_user_id: string; name: string | null; outstanding_cents: number; share_pct: number; limit_cents: number; own_limit: boolean; room_cents: number; charges: number }[];
   /** Empty while the founder hasn't opened paid days at all. Left out by an older server. */ gates?: AdminCrewDayGate[]; /** What was shown for the product, by its date. */ product_shown?: Record<string, string> | null;
@@ -991,7 +1017,7 @@ export const adminReveal = (visitId: string, tryId: string, why: string) => post
 export const adminLinkAgain = (email: string) => post<{ title: string; text: string }>(`${admin}/links/again`, { email });
 export const adminPilotSteps = () => get<AdminCrewDayPilotSteps>(`${admin}/pilot-steps`);
 export const adminWriteStep = (data: { key: AdminCrewDayCheckpoint; crew_day_id: string; payments?: number; charged_cents?: number } & Record<string, unknown>) => post<AdminCrewDayPilotSteps>(`${admin}/pilot-steps`, data);
-export const adminSwitches = () => get<{ parts: AdminCrewDaySwitch[] }>(`${admin}/switches`);
+export const adminSwitches = () => get<{ parts: AdminCrewDaySwitch[]; /** Left out by an older server. */ founder?: AdminCrewDayFounderSetting[] }>(`${admin}/switches`);
 /** One line of what days leave Pantopus. `cents` can have parts of a cent: show `amount_text`. `allowance`: planned, not measured. */
 export interface AdminCrewDayLeft { key: string; cents: number; amount_text: string; source: 'real' | 'allowance'; text: string }
 /** For staff alone. No crew and no home ever reads any of it. */

@@ -10,11 +10,13 @@ import { crewDays } from '@pantopus/api';
 import MapsButton from '@/components/map/MapsMenu';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
+import { noAnswer } from '../PayAgain';
+import { markOf, useRepeatNumber } from '../repeatNumber';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { toast } from '@/components/ui/toast-store';
 import AskLine from '../AskLine';
 import { useShown } from '../newest';
-import { Busy, Card, Chip, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton, toFirstMissing, CreditLine } from '../parts';
+import { Busy, Card, Chip, Field, Problem, Progress, Rows, StateCard, TAX_WITHHELD, TextArea, When, besideRound, crewButton, dollars, longSheet, noSums, quietButton, secondaryButton, toFirstMissing, CreditLine } from '../parts';
 import DatesForm from './DatesForm';
 import HomePanel, { DayPrices, AccessNote, AddressOpens, DoHere, EtaPicker, ExtraPending, mapsPlaceOf, sayOnTheWay, sureToStart, type Step } from './HomePanel';
 import { boundBy } from './pilot';
@@ -80,6 +82,26 @@ function HomeRow({ home, chosen, onOpen, order, time }: { home: crewDays.CrewDay
 }
 
 /** Somebody of the business who neither works the route nor edits the day opens no home of it. */
+/** Only a server that does a number once may be pressed again without looking: another one would move every home a second time. `asked`: homes with a newer question, which another step can have asked as well. */
+const lateUnheardText = (minutes: number, once: boolean, asked: number) => `We didn't hear back after you pressed ${minutes} minutes, so ${once ? 'some homes may not know yet' : "we don't know whether the homes were told"}.${
+  asked ? ` ${asked === 1 ? '1 home was' : `${asked} homes were`} asked about another time and ${asked === 1 ? "hasn't" : "haven't"} moved yet.` : ''} ${once ? `You can press ${minutes} minutes again.` : "Check the homes' times below before you press again."}`;
+/** Until when each home that waits on a date agreed to be reached, and the crew's open question about another time. */
+type Times = Record<string, { until: string | null; ask: string | null }>;
+/** The day's routes, each with the homes that aren't on it yet in `off_route`: a newer server names them in a list of their own, and may send them in both. */
+const routesOf = (day: Day) => day.routes.map((route) => ({ ...route, off_route: route.not_on_route ?? route.off_route }));
+const timesOn = (day: Day, date: string): Times => Object.fromEntries(routesOf(day).filter((route) => route.date === date).flatMap((route) => [...route.stops, ...route.off_route])
+  .filter((home) => home.id && ['booked', 'on_the_way'].includes(home.status) && !home.started_at)
+  .map((home) => [home.id, { until: home.agreed_until ?? null, ask: home.asks?.find((one) => one.kind === 'date' && one.by === 'crew' && one.state === 'offered')?.id ?? null }]));
+const clockOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+/** Whether every home that still waits was moved by exactly these minutes since. A home that was only asked keeps its hours until it says yes. Where it can't be seen of one of them, it isn't said. */
+const movedBy = (before: Times | null, now: Times, minutes: number) => {
+  const both = Object.keys(before ?? {}).filter((home) => now[home]);
+  return both.length > 0 && both.every((home) => { const [was, is] = [before?.[home].until, now[home].until]; return Boolean(was && is) && clockOf(is ?? '') - clockOf(was ?? '') === minutes; });
+};
+/** How many homes have a question about another time that wasn't there before. "On my way" outside a home's hours asks one too. */
+const askedSince = (before: Times | null, now: Times) => Object.keys(before ?? {}).filter((home) => now[home]?.ask && now[home].ask !== before?.[home].ask).length;
+/** What a "running late" was about, as its number keeps it. */
+const lateOf = (about: string) => { const [minutes, date] = about.split(' '); return { minutes: Number(minutes), date }; };
 const opensHomesOf = (day: Day) => day.homes_open !== false && (day.can_edit || day.on_route !== false);
 
 // What moves a stop on. A stopped home asks one more thing of the crew, what was done, and then lets the route go on.
@@ -167,29 +189,35 @@ const watchWide = (changed: () => void) => { const query = window.matchMedia(WID
 
 /** Projected, collected and paid out are three different things, and are never shown as one. */
 function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
-  const real = money.collected_cents || money.awaiting_payout_cents || money.paid_out_cents || money.in_review_cents || money.paused_cents || money.refunded_cents || money.card_problem_cents;
-  // The server counts a stopped home among the homes and leaves its money out.
-  const counted = money.homes - (money.stopped_homes ?? 0);
+  const real = money.collected_cents || money.awaiting_payout_cents || money.paid_out_cents || money.in_review_cents || money.paused_cents || money.refunded_cents || money.card_problem_cents || money.off_route_cents;
+  // The server counts a stopped home, one whose share is being worked out and one that a bank decides about among the homes, and leaves their money out.
+  const counted = money.homes - (money.stopped_homes ?? 0) - (money.working?.homes ?? 0) - (money.waiting?.homes ?? 0);
+  const apart = Boolean(money.working || money.waiting);
   const rates = money.rates ?? [];
+  // No home's share is known: the server's sentence stands alone.
+  const unknown = noSums(money);
   // Two different things, each from the server: what Pantopus takes, and the card's fee where the crew bears it.
   const fees: [string, number][] = money.commission_cents === undefined || money.card_fee_cents === undefined ? [['Pantopus fee and card fees', money.fee_cents]]
     : [['Pantopus fee', money.commission_cents], ...(money.card_fee_cents > 0 ? [['Card fees', money.card_fee_cents] as [string, number]] : [])];
+  if (money.tax_withheld_cents && money.tax_withheld_cents > 0) fees.push([TAX_WITHHELD, money.tax_withheld_cents]);
   // Every home paid: nothing about the amount is a projection any more. What went back is out of both sums already; added
   // here, it could stand in for a home that still has to pay.
-  const settled = money.collected_cents > 0 && money.collected_cents >= money.customer_total_cents && !money.stopped_homes && !money.in_review_cents && !money.paused_cents && !money.card_problem_cents;
+  const settled = money.collected_cents > 0 && money.collected_cents >= money.customer_total_cents && !money.stopped_homes && !apart && !money.in_review_cents && !money.paused_cents && !money.card_problem_cents && !money.off_route_cents;
   return (
     <section className="rounded-2xl bg-gradient-to-br from-[#143a45] to-[#1d5c4f] p-5 text-white">
-      <p className="text-sm font-semibold text-white/85">{settled ? 'Your payout' : 'Projected for you'}</p><p className="mt-0.5 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{dollars(money.projected_net_cents)}</p>
+      <p className="text-sm font-semibold text-white/85">{settled ? 'Your payout' : 'Projected for you'}</p>{!unknown && <><p className="mt-0.5 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{dollars(money.projected_net_cents)}</p>
       <p className="mt-1.5 text-sm text-white/85">{counted} {counted === 1 ? 'home' : 'homes'} at agreed prices{day.confirmed ? '' : ', if the day goes ahead'}</p>
       <dl className="mt-4 space-y-1.5 border-t border-white/20 pt-3 text-sm tabular-nums">
         {([['Homes pay', money.customer_total_cents], ...fees.map(([label, cents]) => [label, -cents] as [string, number])] as [string, number][]).map(([label, cents]) => <div key={label} className="flex justify-between gap-3"><dt className="text-white/85">{label}</dt><dd className="font-semibold">{dollars(cents)}</dd></div>)}
-      </dl>
+      </dl></>}
       {rates.length > 0 && <ul className="mt-2 space-y-1.5 border-l-2 border-white/25 pl-3 text-[0.8125rem] leading-5 text-white/85">{rates.map((rate) => <li key={`${rate.basis}-${rate.fee_pct}`} className="flex justify-between gap-3 tabular-nums"><span>{rates.length > 1 && `${rate.homes} ${rate.homes === 1 ? 'home' : 'homes'}. `}{rate.text}</span>{rates.length > 1 && <span className="flex-none">{dollars(-rate.fee_cents)}</span>}</li>)}</ul>}
       {money.stopped_homes ? <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">{money.stopped_homes} stopped {money.stopped_homes === 1 ? 'home isn\'t' : 'homes aren\'t'} counted until {money.stopped_homes === 1 ? 'it has' : 'they have'} a price.</p> : null}
+      {money.working?.text && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">{money.working.text}</p>}
+      {money.waiting?.text && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">{money.waiting.text}</p>}
       {money.moved?.text && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">{money.moved.text}</p>}
-      {day.tax_rate_bp > 0 && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">Sales tax of {day.tax_rate_bp / 100}% is inside these amounts. You report and pay it.{rates.length > 0 && (rates.length > 1 ? ' The percents are taken of the price before tax.' : ' The percent is taken of the price before tax.')}</p>}
-      {real ? <dl className="mt-3 space-y-1.5 border-t border-white/20 pt-3 text-sm tabular-nums">{([['Collected from homes', money.collected_cents], ['On its way to you', money.awaiting_payout_cents], ['Paid out to you', money.paid_out_cents], ['In review, not charged yet', money.in_review_cents], ['Paused with support', money.paused_cents], ['Card needs attention', money.card_problem_cents], ['Refunded', money.refunded_cents]] as const)
-        .filter(([label, cents]) => cents > 0 || label === 'Collected from homes').map(([label, cents]) => <div key={label} className="flex justify-between gap-3"><dt className="text-white/85">{label}</dt><dd className="font-semibold">{dollars(cents)}</dd></div>)}</dl> : <p className="mt-3 border-t border-white/20 pt-3 text-sm text-white/85">Nothing is collected until the work is done and reviewed.</p>}
+      {!unknown && day.tax_rate_bp > 0 && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">Sales tax of {day.tax_rate_bp / 100}% is inside these amounts.{day.tax_note ? ` ${day.tax_note}` : ''}{rates.length > 0 && (rates.length > 1 ? ' The percents are taken of the price before tax.' : ' The percent is taken of the price before tax.')}</p>}
+      {real ? <dl className="mt-3 space-y-1.5 border-t border-white/20 pt-3 text-sm tabular-nums">{([['Collected from homes', money.collected_cents], ['On its way to you', money.awaiting_payout_cents], ['Paid out to you', money.paid_out_cents], ['In review, not charged yet', money.in_review_cents], ['Paused with support', money.paused_cents], ['Card needs attention', money.card_problem_cents], ['Not on the route yet', money.off_route_cents ?? 0], ['Refunded', money.refunded_cents]] as const)
+        .filter(([label, cents]) => cents > 0 || (!apart && label === 'Collected from homes')).map(([label, cents]) => <div key={label} className="flex justify-between gap-3"><dt className="text-white/85">{label}</dt><dd className="font-semibold">{dollars(cents)}</dd></div>)}</dl> : !apart && <p className="mt-3 border-t border-white/20 pt-3 text-sm text-white/85">Nothing is collected until the work is done and reviewed.</p>}
     </section>
   );
 }
@@ -200,7 +228,7 @@ function ByHome({ day, businessId }: { day: Day; businessId: string }) {
   if (!homes.length) return null;
   return (
     <Card title="By home">
-      <Rows rows={homes.map((home) => ({ label: <>{home.address?.line ?? home.label}<span className="block text-[0.8125rem]">{home.state.label}</span>{home.fee && <span className="block text-[0.8125rem]">{home.fee.final ? 'You keep' : "You'd keep"} {dollars(home.fee.net_cents)}. {home.fee.text}</span>}</>, value: dollars(home.pays_now_cents ?? home.price_cents ?? 0), wide: true }))} />
+      <Rows rows={homes.map((home) => ({ label: <>{home.address?.line ?? home.label}<span className="block text-[0.8125rem]">{home.state.label}</span>{home.fee && <span className="block text-[0.8125rem]">{home.fee.final ? 'You keep' : "You'd keep"} {dollars(home.fee.net_cents)}. {home.fee.text}</span>}{!home.fee && home.fee_note && <span className="block text-[0.8125rem]">{home.fee_note}</span>}</>, value: dollars(home.pays_now_cents ?? home.price_cents ?? 0), wide: true }))} />
       <div className="mt-2 flex flex-wrap gap-x-5"><Link href={`/app/businesses/${businessId}/crew-days/d/${day.id}/statement`} className="inline-flex min-h-11 items-center text-sm font-semibold text-app-business hover:underline">See every dollar</Link>
         <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className="inline-flex min-h-11 items-center text-sm font-semibold text-app-business hover:underline">Fees and payouts</Link></div>
     </Card>
@@ -260,6 +288,19 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
   const [homeId, setHomeId] = useState<string | null>(wanted);
   const [heard, setHeard] = useState('');
   const [lateSaid, setLateSaid] = useState<{ text: string; cannot: string[] } | null>(null);
+  // Whoever presses again after a lost answer sends the same number. Half an hour later the same words can be meant once more, and a quarter of an hour later the same delay.
+  const { send: messageOnce } = useRepeatNumber(`message.${dayId}`, 30);
+  const { send: lateOnce, end: lateSeen, unheard: latePress } = useRepeatNumber<Times>(`late.${dayId}`, 15);
+  /** "Running late" without an answer, while none is on its way: said until one comes, the new times are seen, or the time or the date is another. */
+  const lateUnheard = latePress && !busy.startsWith('late') ? lateOf(latePress.about) : null;
+  // The homes' times as they are read now show that it arrived: then the next press is a new delay.
+  useEffect(() => {
+    if (!day || !latePress || busy.startsWith('late')) return;
+    const { minutes, date } = lateOf(latePress.about);
+    if (!movedBy(latePress.before, timesOn(day, date), minutes)) return;
+    lateSeen();
+    toast.success(`The homes have the new time, ${minutes} minutes later.`);
+  }, [day, latePress, busy, lateSeen]);
   const [firstStep, setFirstStep] = useState<Step>(null);
   const [ordering, setOrdering] = useState(false);
   const [route, setRoute] = useState<string | null>(null);
@@ -352,7 +393,7 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
     router.replace(window.location.pathname, { scroll: false });
   }, [opens, shareable, past, router]);
 
-  const run = async (key: string, call: () => Promise<{ crew_day: Day; result?: Result }>, said?: (result: Result) => string | null) => {
+  const run = async (key: string, call: () => Promise<{ crew_day: Day; result?: Result }>, said?: (result: Result) => string | null, /** Without an answer: whether the day as it stands now shows that this very press arrived. */ arrived?: (now: Day) => boolean) => {
     if (busy) return;
     setBusy(key);
     setProblem('');
@@ -383,8 +424,12 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
         if (key === 'confirm' && fresh?.confirmed) toast.success('This Crew Day is confirmed.');
         else if (fresh) setProblem(message);
       } else {
-        if (code === 'HOMES_CHANGED' || code === 'CHANGED') await load();
-        if (code === 'NEEDS_DUTY' && day && !['open', 'in_progress'].includes(day.status)) setHeard(message); else setProblem(message);
+        if (['HOMES_CHANGED', 'CHANGED', 'PRESS_CHANGED', 'PRESS_OLD'].includes(String(code))) await load();
+        if (arrived && noAnswer(error)) {
+          const fresh = await read();
+          if (fresh && arrived(fresh)) { setSheet(null); setBusy(''); return; }
+        }
+        if (code === 'NEEDS_DUTY' && day && !['open', 'in_progress'].includes(day.status)) setHeard(message); else if (!(key.startsWith('late') && noAnswer(error))) setProblem(message);
       }
     }
     setBusy('');
@@ -404,12 +449,15 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
       return calendar.check((checked) => ask(() => crewDays.openDay(day.id, { ...checked, ...(askTax && tax.none ? { not_taxed: true } : {}) })));
     }, () => 'Your Crew Day is open. Share the link.');
   };
-  const late = (minutes: number, date: string) => void run(`late${minutes}`, () => crewDays.runningLate(dayId, minutes, date), ({ moved = 0, text, homes = [] }) => {
-    // Homes that were asked, or need another day: it stays on the page, not in a toast.
-    const cannot = homes.filter((home) => home.kind === 'cannot').map((home) => home.id);
-    setLateSaid(text && homes.some((home) => home.kind !== 'told') ? { text, cannot } : null);
-    return text ? (homes.every((home) => home.kind === 'told') ? text : null) : `${moved} ${moved === 1 ? 'home' : 'homes'} told.`;
-  });
+  const late = (minutes: number, date: string) => {
+    const before = day ? timesOn(day, date) : null;
+    void run(`late${minutes}`, () => lateOnce(`${minutes} ${date}`, (tryId) => crewDays.runningLate(dayId, minutes, date, tryId), before), ({ moved = 0, text, homes = [] }) => {
+      // Homes that were asked, or need another day: it stays on the page, not in a toast.
+      const cannot = homes.filter((home) => home.kind === 'cannot').map((home) => home.id);
+      setLateSaid(text && homes.some((home) => home.kind !== 'told') ? { text, cannot } : null);
+      return text ? (homes.every((home) => home.kind === 'told') ? text : null) : `${moved} ${moved === 1 ? 'home' : 'homes'} told.`;
+    }, (now) => movedBy(before, timesOn(now, date), minutes));
+  };
   const open = (next: Sheet) => { setProblem(''); setText(next === 'message' ? "We'll be on your street that day. We'll send an arrival time before we come." : ''); setSheet(next); };
   const openTeam = () => {
     team.setPicked(null);
@@ -423,7 +471,8 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
   const opensHomes = opensHomesOf(day);
   const keyOf = (home: crewDays.CrewDayHome) => (opensHomes ? home.id : home.label);
   const bound = boundBy(day.pilot);
-  const shownRoute = day.routes.find((r) => r.date === route) ?? day.routes.find((r) => r.done < r.total) ?? day.routes[0];
+  const routes = routesOf(day);
+  const shownRoute = routes.find((r) => r.date === route) ?? routes.find((r) => r.done < r.total) ?? routes[0];
   const onDay = day.status === 'in_progress' || day.routes.some((r) => r.stops.some((s) => s.address));
   // When each stop is likely to be reached, by the crew's own minutes for a home. It is for the crew alone.
   const times = new Map(day.routes.flatMap((r) => r.stops).filter((home) => home.about_text && home.minutes).map((home) => [keyOf(home), `${home.about_text}, ${home.minutes} minutes`]));
@@ -501,10 +550,11 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
           </Card>}
           {day.places && ['open', 'in_progress'].includes(day.status) && <StateCard tone="warn" title="Fewer homes fit now" body={day.places.text} />}
           {day.mix?.text && ['open', 'in_progress'].includes(day.status) && <p className="text-sm leading-5 text-app-text-secondary">{day.mix.text}</p>}
+          {opensHomes && lateUnheard && lateUnheard.date === (shownRoute?.date ?? day.service_date) && <div role="status"><StateCard tone="warn" title="We don't know yet whether every home was told" body={lateUnheardText(lateUnheard.minutes, day.once_numbers === true, askedSince(latePress?.before ?? null, timesOn(day, lateUnheard.date)))} /></div>}
           {opensHomes && lateSaid && <div role="status"><StateCard tone={lateSaid.cannot.length ? 'warn' : 'info'} title="You're running late" body={lateSaid.text}><div className="mt-3 flex flex-wrap gap-2">{day.groups.flatMap((group) => group.homes).filter((home) => lateSaid.cannot.includes(home.id)).map((home) => <button key={home.id} type="button" className={`${secondaryButton} !w-auto`} onClick={() => openHome(home.id, 'new_time')}>{home.address ? `${home.label}, ${home.address.line}` : home.label}</button>)}<button type="button" className={quietButton} onClick={() => setLateSaid(null)}>Hide this</button></div></StateCard></div>}
           {heard && !['open', 'in_progress'].includes(day.status) && <div role="status"><StateCard tone="info" title="Pantopus looks for somebody on duty" body={heard} /></div>}
           {day.paid_routes && !day.paid_routes.open && day.paid_routes.text && day.can_edit && !heard && !['done', 'cancelled'].includes(day.status) && state.key !== 'called_off' && !day.paid_routes.text.startsWith(state.title) && <StateCard tone="neutral" title={can.open ? 'Pantopus looks for somebody on duty' : ['open', 'in_progress'].includes(day.status) ? 'This day takes no new homes' : "Paid bookings aren't open right now"} body={day.paid_routes.text} />}
-          {askTax && <div ref={taxBox}><Card title="Before homes can book"><TaxSaid tax={tax} onTax={setTax} asked={taxPressed} /></Card></div>}
+          {askTax && <div ref={taxBox}><Card title="Before homes can book"><TaxSaid note={day.tax_note} tax={tax} onTax={setTax} asked={taxPressed} /></Card></div>}
           {can.open && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={openIt}><Busy on={busy === 'open'}>{day.status === 'awaiting_crew' ? 'Approve and open' : 'Open for booking'}</Busy></button>}
           {count && <div>
             <button type="button" disabled={Boolean(busy)} className={onlyWay ? crewButton : `${quietButton} -ml-3 text-left`} onClick={() => void review()}>
@@ -557,8 +607,8 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
         </div>
       </BottomSheet>
       <BottomSheet open={sheet === 'move'} onClose={() => setSheet(null)} title="Move for rain" subhead={bound && !day.rain_date ? undefined : 'The visit is off for every home until it picks a date or cancels free. Prices stay the same.'} tall>{bound ? <RainMove day={day} busy={busy === 'move'} problem={problem} onCancel={() => open('cancel')} onSubmit={(data) => void run('move', () => calendar.check((checked) => crewDays.moveDay(day.id, { ...data, ...checked })), () => 'Sent. Each home answers for itself.')} /> : <DatesForm min={2} first={day.rain_date ?? null} start={day.window_start} end={day.window_end} note="Rain is in the forecast." submitLabel="Send new dates" busy={busy === 'move'} problem={problem} onSubmit={(data) => void run('move', () => calendar.check((checked) => crewDays.moveDay(day.id, { ...data, ...checked })), () => 'Sent. Each home answers for itself.')} />}</BottomSheet>
-      <BottomSheet open={sheet === 'message'} onClose={() => setSheet(null)} title="Message every home" subhead="Each home gets its own private message. Replies come back one by one."><div className="space-y-4 pb-4"><Field label="Message">{(p) => <TextArea {...p} rows={4} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={crewButton} disabled={Boolean(busy) || !text.trim()} onClick={() => void run('message', () => crewDays.messageAll(day.id, text.trim()), (r) => `Sent to ${r.sent} ${r.sent === 1 ? 'home' : 'homes'}.`)}><Busy on={busy === 'message'}>Send</Busy></button></div></BottomSheet>
-      <BottomSheet open={opensHomes && sheet === 'late'} onClose={() => setSheet(null)} title="Running late" subhead={bound ? 'Every home still waiting hears it now. The hours a home agreed to never move without its yes.' : 'Every home still waiting on this route hears the new time.'}><div className={`grid gap-2.5 pb-4 ${day.running_late ? 'grid-cols-1' : 'grid-cols-2'}`}>{(day.running_late?.choices ?? [15, 30, 60, 90].map((minutes) => ({ minutes, text: null }))).map(({ minutes, text: what }) => <button key={minutes} type="button" className={`${secondaryButton} ${what ? '!block !text-left' : ''}`} disabled={Boolean(busy)} onClick={() => late(minutes, shownRoute?.date ?? day.service_date)}><Busy on={busy === `late${minutes}`}>{minutes} minutes{what && <span className="block text-sm font-normal leading-5 text-app-text-secondary">{what}</span>}</Busy></button>)}<div className="col-span-full"><Problem>{problem}</Problem></div></div></BottomSheet>
+      <BottomSheet open={sheet === 'message'} onClose={() => setSheet(null)} title="Message every home" subhead="Each home gets its own private message. Replies come back one by one."><div className="space-y-4 pb-4"><Field label="Message">{(p) => <TextArea {...p} rows={4} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={crewButton} disabled={Boolean(busy) || !text.trim()} onClick={() => void run('message', () => messageOnce(markOf(text.trim()), (tryId) => crewDays.messageAll(day.id, text.trim(), tryId)), (r) => `Sent to ${r.sent} ${r.sent === 1 ? 'home' : 'homes'}.`)}><Busy on={busy === 'message'}>Send</Busy></button></div></BottomSheet>
+      <BottomSheet open={opensHomes && sheet === 'late'} onClose={() => setSheet(null)} title="Running late" subhead={bound ? 'Every home still waiting hears it now. The hours a home agreed to never move without its yes.' : 'Every home still waiting on this route hears the new time.'}><div className={`grid gap-2.5 pb-4 ${day.running_late ? 'grid-cols-1' : 'grid-cols-2'}`}>{(day.running_late?.choices ?? [15, 30, 60, 90].map((minutes) => ({ minutes, text: null }))).map(({ minutes, text: what }) => <button key={minutes} type="button" className={`${secondaryButton} ${what ? '!block !text-left' : ''}`} disabled={Boolean(busy)} onClick={() => late(minutes, shownRoute?.date ?? day.service_date)}><Busy on={busy === `late${minutes}`}>{minutes} minutes{what && <span className="block text-sm font-normal leading-5 text-app-text-secondary">{what}</span>}</Busy></button>)}<div className="col-span-full"><Problem>{lateUnheard && lateUnheard.date === (shownRoute?.date ?? day.service_date) ? lateUnheardText(lateUnheard.minutes, day.once_numbers === true, askedSince(latePress?.before ?? null, timesOn(day, lateUnheard.date))) : problem}</Problem></div></div></BottomSheet>
       <BottomSheet open={sheet === 'team'} onClose={() => setSheet(null)} title="Who works this route" subhead="They see each address and its access instructions from 5 PM the evening before." tall>
         {day.can_edit && <div className="space-y-3 pb-4">
           <RouteTeam route={team} change={() => setProblem('')} pressed />
@@ -574,7 +624,7 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
           }), () => 'Saved.')}><Busy on={busy === 'team'}>Save</Busy></button>
         </div>}
       </BottomSheet>
-      <BottomSheet open={sheet === 'cancel'} onClose={() => setSheet(null)} title="Call off this day?"><div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">{day.cancel_text}</p><Field label="Why (optional)">{(p) => <TextArea {...p} rows={2} maxLength={300} value={text} onChange={(e) => setText(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={`${crewButton} !bg-app-error-solid`} disabled={Boolean(busy)} onClick={() => void run('cancel', () => crewDays.cancelDay(day.id, text.trim()))}><Busy on={busy === 'cancel'}>Call it off</Busy></button><button type="button" className={secondaryButton} onClick={() => setSheet(null)}>Keep the day</button></div></BottomSheet>
+      <BottomSheet open={sheet === 'cancel'} onClose={() => setSheet(null)} title="Call off this day?"><div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">{day.cancel_text}</p><Field label="Why (optional)">{(p) => <TextArea {...p} rows={2} maxLength={300} value={text} onChange={(e) => setText(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={`${crewButton} !bg-app-error-solid`} disabled={Boolean(busy)} onClick={() => void run('cancel', () => crewDays.cancelDay(day.id, text.trim()), undefined, (now) => now.status === 'cancelled')}><Busy on={busy === 'cancel'}>Call it off</Busy></button><button type="button" className={secondaryButton} onClick={() => setSheet(null)}>Keep the day</button></div></BottomSheet>
       {calendar.prompt}
     </div>
   );
