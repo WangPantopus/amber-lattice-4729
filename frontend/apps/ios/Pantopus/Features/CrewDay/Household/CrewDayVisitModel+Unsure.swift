@@ -275,12 +275,13 @@ extension CrewDayVisitModel {
         if visit.noPaymentOpen == true {
             answered(mark)
             let again = CrewDayUnsure.asks(visit) ? " You can try again." : ""
-            if mark.isPlainPay { problem = "That payment didn't go through.\(again)" }
+            if mark.isPlainPay { problem = "We see no open payment for this visit.\(again)" }
         } else if visit.status == "payment_failed", mark.isPlainPay || (mark.isApproval && !mark.isHold) {
             // That the visit asks for the payment, or doesn't, says nothing of this tap. Where the bank wants the home's approval,
             // or has it, the same "Pay" finishes it: the server looks for the bank's yes first.
             let isKnown = visit.paymentNeedsApproval == true || visit.paymentApproved == true
-            if mark.isPlainPay, isKnown, visit.payBeside("pay") != nil { answered(mark) }
+            let isOver = mark.isPlainPay ? isKnown : mark.isUnheardPay && visit.paymentNeedsApproval == true
+            if isOver, visit.payBeside("pay") != nil { answered(mark) }
         } else if !mark.isOffered(by: visit) {
             answered(mark)
         }

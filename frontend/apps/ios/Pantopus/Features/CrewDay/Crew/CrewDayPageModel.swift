@@ -171,13 +171,13 @@ final class CrewDayPageModel {
         _ endpoint: Endpoint,
         said: (@MainActor (CrewDayDetailAnswer.Result?) -> String?)? = nil
     ) async {
-        guard busy == nil, day?.hasRouteAccess == true, currentReader else { return }
+        guard busy == nil, let before = day, before.hasRouteAccess, currentReader else { return }
         readNumber += 1
         let number = readNumber
         busy = key
         problem = nil
         problemAt = nil
-        var isOutdated = false
+        var (isOutdated, isLost) = (false, false)
         do {
             let answer = try await send(endpoint, asksCalendar: key != "confirm")
             guard number == readNumber, currentReader else { throw CancellationError() }
@@ -207,10 +207,16 @@ final class CrewDayPageModel {
                 needsConfirmationRead = true
                 confirmationClosed = code == "DAY_NOT_OPEN"
             }
-            isOutdated = key == "confirm" || code == "TIME_TAKEN"
+            isLost = CrewDayErrors.leavesOpen(error)
+            isOutdated = key == "confirm" || code == "TIME_TAKEN" || isLost
         }
         busy = nil
         if isOutdated { await load() }
+        // It arrived, and only its answer was lost: its sheet closes, and the page says the rest.
+        guard isLost, busy == nil, problemKey == key, let day, CrewDayArrived.day(key, before, day) else { return }
+        problem = nil
+        sheet = nil
+        NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
     }
 
     /// A step at the next stop, straight from the route.

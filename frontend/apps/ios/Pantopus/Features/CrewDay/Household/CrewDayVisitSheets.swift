@@ -16,6 +16,7 @@ extension CrewDayVisitModel.Sheet {
         switch self {
         case .reserve: !visit.canReserve
         case .dates, .dropDates: visit.proposal == nil
+        case .leave: !visit.actions.contains { $0.key == "leave" }
         default: false
         }
     }
@@ -427,9 +428,11 @@ private struct CrewDayLeaveSheet: View {
     let model: CrewDayVisitModel
     /// Leaving, or taking none of the new dates.
     let leaves: Endpoint
+    /// It asked about a reserved visit: while it closes over a canceled one it doesn't turn into the other question.
+    @State private var wasReserved = false
 
     var body: some View {
-        let reserved = visit.agreement != nil
+        let reserved = visit.agreement != nil || wasReserved
         CrewDaySheet(
             title: reserved ? "Cancel your visit?" : "Close your request?",
             closes: "Close",
@@ -446,6 +449,7 @@ private struct CrewDayLeaveSheet: View {
             .accessibilityIdentifier("crewDay.leave.yes")
             GhostButton(title: reserved ? "Keep my visit" : "Keep it open", isEnabled: model.busy == nil) { model.sheet = nil }
         }
+        .onAppear { wasReserved = visit.agreement != nil }
     }
 }
 

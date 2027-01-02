@@ -141,6 +141,12 @@ struct CrewDayUnsure: Codable, Equatable {
         !isNumbered && !isApproval && (key == "pay" || key == "card")
     }
 
+    /// The bank's page for such a "Pay", cut off before the bank said yes. While the bank still waits for the approval, the same
+    /// "Pay" opens its page again for the same payment.
+    var isUnheardPay: Bool {
+        !isNumbered && isApproval && key == "pay" && !bankSaidYes
+    }
+
     /// Nothing of the visit's price is taken by it: the card is held, for a date too.
     var isHold: Bool {
         ["hold", "approve_extra", "yes", "dates", "instead"].contains(key)

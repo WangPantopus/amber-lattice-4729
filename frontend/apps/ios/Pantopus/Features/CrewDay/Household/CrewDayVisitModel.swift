@@ -157,7 +157,7 @@ final class CrewDayVisitModel {
         bankIsOld = false
         termsAreOld = false
         // Somebody else in the home answered meanwhile: a sheet with nothing left to ask closes, and the page says the rest.
-        if sheet?.isAnswered(in: visit) == true { sheet = nil }
+        if let sheet, sheet.isAnswered(in: visit) { settled(sheet, in: visit) }
         clearUnsure(visit)
         // Another window may have a tap of its own on its way.
         if pending == nil, noted == nil { pending = CrewDayUnsure.kept(for: id) }
@@ -213,6 +213,7 @@ final class CrewDayVisitModel {
     func run(_ key: String, _ endpoint: Endpoint, done: String? = nil, isFree costsNothing: Bool = false) async -> Bool {
         let pays = !costsNothing && CrewDayUnsure.notes(key, visit)
         guard mayRun(key), !pays || unsure == nil else { return false }
+        let before = visit
         turn += 1
         busy = key
         (problem, caseProblem) = (nil, nil)
@@ -251,16 +252,14 @@ final class CrewDayVisitModel {
             let code = CrewDayErrors.code(error) ?? ""
             extraNeedsCard = code == "EXTRA_CARD_FAILED"
             askNeedsCard = code == "CARD_DECLINED" && key == "yes"
-            if Self.changed.contains(code) || (pays && pending != nil) {
-                termsAreOld = await !readAgain()
-            }
+            let hasArrived = await lookAfter(key, error, pays: pays, since: before)
             if pays, unsure != nil { sheet = nil }
-            return false
+            return hasArrived
         }
     }
 
     /// What the page showed isn't so any more: it reads again under the reason.
-    private static let changed: Set<String> = [
+    static let changed: Set<String> = [
         "CHANGED", "QUOTE_CHANGED", "DEADLINE_PASSED", "QUOTE_EXPIRED", "EXTRA_EXPIRED", "EXTRA_NO_TIME", "EXTRA_CLOSED",
         "ASK_CLOSED", "TIME_TAKEN", "NOT_ASKABLE", "ALREADY_ASKED", "OFFER_CLOSED", "NO_OPEN_PROBLEM", "NOTHING_DECIDED",
         "NO_PROPOSAL",

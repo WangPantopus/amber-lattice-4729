@@ -189,11 +189,14 @@ final class CrewDayCalendarCheckModel {
         } catch {
             busy = nil
             problem = CrewDayErrors.message(error)
-            if CrewDayErrors.deniesAccess(error) {
-                isDoubted = true
-                await load()
-            }
-            return false
+            if CrewDayErrors.deniesAccess(error) { isDoubted = true }
+            let isLost = CrewDayErrors.leavesOpen(error)
+            if isDoubted || isLost { await load() }
+            // It arrived, and only its answer was lost.
+            guard isLost, let offer = phase.value?.offer, offer.can?.decline != true, offer.group?.can?.decline != true else { return false }
+            problem = nil
+            NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+            return true
         }
     }
 }
