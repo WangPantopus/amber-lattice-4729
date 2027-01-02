@@ -337,6 +337,14 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     setSheet(null);
     setProblem((now) => now || "These dates aren't open any more. This page shows where your visit stands.");
   }, [noDates]);
+  // Canceled, by this press or elsewhere, or it can't be canceled free any more: the question is over.
+  const noLeave = sheet === 'leave' && !asksToLeave && !busy;
+  const isOff = visit.status === 'cancelled';
+  useEffect(() => {
+    if (!noLeave) return;
+    setSheet(null);
+    setProblem(isOff ? '' : 'Your visit changed while this was open. This page shows where it stands.');
+  }, [noLeave, isOff]);
   // Paid, by whatever tap: what was said about one that didn't go through is over.
   const isPaid = visit.status === 'paid';
   useEffect(() => { if (isPaid) setProblem(''); }, [isPaid]);
@@ -364,6 +372,14 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       const gone = who ? goneLink(error) : null;
       if (gone && gone.why !== 'unknown') { onGone?.(gone); return false; }
       if (key === 'dates') setChoice('');
+      // No answer to "cancel": the visit itself says at once what became of it.
+      if (key === 'leave' && noAnswer(error) && !(error instanceof NotMine)) {
+        const now = await ours(() => readPage(id, who)).then((r) => r.booking).catch(() => null);
+        if (now) { setVisit(now); wasRead(now); }
+        if (now && !now.actions.some((action) => action.key === 'leave')) { setSheet(null); setNews(newsOf(visit, now)); return true; }
+        setProblem(now ? "We didn't hear back. Your visit still stands, as this page shows. You can try again." : "We didn't hear back, so we don't know yet whether this is canceled. This page looks again by itself.");
+        return false;
+      }
       if (pays) {
         await notPaid(error, pays.about === 'date');
         // Its end is known and nothing new may be tapped yet, or the visit couldn't be read: the page says so where the sheet was.
