@@ -16,6 +16,7 @@ const logger = require('../../utils/logger');
 const settingsOf = require('./settings');
 const { soldAtOf, pickupAt } = require('./soldAt');
 const batches = require('./batch');
+const returnRules = require('./returnRules');
 const itemDelivery = require('./itemDelivery');
 const stockSplit = require('./stockSplit');
 const { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, publicModes } = require('./orderableItems');
@@ -147,6 +148,10 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
       itemDelivery.forItems({ businessUserId, read, rows, asksFirst: looksFirst }).catch(unread),
       itemDelivery.shippedItems({ businessUserId, read, rows }).catch(unread),
     ]);
+    // What the shop says about sending something back (returnRules.js), and of each item whether it can be.
+    const returning = returnRules.resolve(read.profile.commerce_settings);
+    const sends = rows.some((item) => (item.fulfillment_modes || []).some((way) => ['local_delivery', 'shipping'].includes(way)));
+    const rule = returnRules.words(returning, { sent: sends });
     const decorated = rows.map((item) => {
       // How many are left stays here: the page gets in stock and running low.
       const { category_id: _c, is_orderable: _o, fulfillment_modes: _f, modifiers: _m, track_inventory: _t, stock_quantity: _q, in_stock: _s,
@@ -177,6 +182,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
         ...(batch ? { batch } : {}),
         ...(delivery ? { delivery } : {}),
         ...(shipping ? { shipping } : {}),
+        ...(rule && ORDERABLE_KINDS.includes(item.kind) ? { returns: returnRules.itemWords(returning, item, rule) } : {}),
       };
     });
     // Open or closed is said of the place an order without a place of its own goes to.

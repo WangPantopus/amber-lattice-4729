@@ -110,10 +110,10 @@ async function cleaned(buffer) {
  * Stores a cleaned photo in the private bucket and answers its path: `folder` and a name that says nothing, as it stands in the link. It is
  * written down as due to be deleted first, so that whatever goes wrong from here it goes. Null when the order takes none any more.
  */
-async function store(orderId, folder, clean) {
+async function store(orderId, folder, clean, note = 'note_delivery_photo') {
   const path = `${folder}/${crypto.randomUUID()}.${clean.ending}`;
   const target = await bucket();
-  const { data: noted, error: notNoted } = await supabaseAdmin.rpc('note_delivery_photo', { p_order_id: orderId, p_path: path });
+  const { data: noted, error: notNoted } = await supabaseAdmin.rpc(note, { p_order_id: orderId, p_path: path });
   if (notNoted) throw unavailable();
   if (!noted) return null;
   const { error: notStored } = await target.upload(path, clean.buffer, { contentType: clean.mimetype, cacheControl: '0', upsert: false });

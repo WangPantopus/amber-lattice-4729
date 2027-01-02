@@ -79,6 +79,17 @@ async function refunds(read) {
   }));
 }
 
+/** A return to answer, or one that was sent and may be there. */
+async function returns(read) {
+  const service = require('./businessCommerce/orderReturns');
+  const waiting = (await service.waitingAt(read.businessId, read.now.toMillis())).filter(({ state }) => service.NEEDS_SHOP.includes(state));
+  const names = await personNames(waiting.map(({ order }) => order.customer_user_id));
+  return waiting.map(({ order, request, state }) => item(`order_return:${order.id}`, 'order_return', {
+    title: `${names.get(String(order.customer_user_id))?.short || 'A customer'} ${state === 'asked' ? 'wants to send something back' : 'sent something back'}`,
+    line: state === 'asked' ? `Answer ${by(request.due_at, read)}` : 'Say when you have it, then refund', deadline: state === 'asked' ? request.due_at : null, link: tab(read.businessId, 'orders', `&order=${order.id}`),
+  }));
+}
+
 // ─── Tables, streets, quotes ───────────────────────────────────────────────
 
 async function tables(read) {
@@ -218,6 +229,7 @@ const SOURCES = [
   ['new orders', (can) => can('orders.manage'), orders],
   ['pickups', (can) => can('orders.manage'), pickups],
   ['refund requests', (can) => can('orders.manage') && can('finance.manage'), refunds],
+  ['returns', (can) => can('orders.manage') && can('finance.manage'), returns],
   ['table requests', (can) => can('orders.manage') || can('bookings.manage'), tables],
   ['Crew Day requests', (can) => can('profile.edit'), streets],
   ['appointment requests', (can) => can('bookings.manage'), appointments, 'bookings'],

@@ -6454,6 +6454,10 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
         openOrderCount: openOrders,
       });
     }
+    // A shop has something of theirs back and its money is going to them: gone now, it would reach nobody.
+    if (await require('../services/businessCommerce/orderReturns').refundsOpen(userId)) {
+      return res.status(409).json({ error: 'Cannot delete account while a return is being refunded to you. Please wait until the money is back.', code: 'RETURN_BEING_REFUNDED' });
+    }
 
     // Block if user has payments held in escrow. Payment has payment_status
     // (not status): money that is authorized, captured and held, moving,
@@ -6658,6 +6662,13 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       await require('../services/businessCommerce/orderAddress').forget(userId);
     } catch (error) {
       return stopDeletion('orderAddresses', 'BusinessOrder', error);
+    }
+
+    // What they sent back to a shop goes with their words and its photo; an open one ends. What was refunded stays on the order without them.
+    try {
+      await require('../services/businessCommerce/orderReturns').forget(userId);
+    } catch (error) {
+      return stopDeletion('orderReturns', 'AgentRequest', error);
     }
 
     // The notes they wrote on past storefront orders are their own words: blanked before the account goes. The order

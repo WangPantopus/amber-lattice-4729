@@ -639,9 +639,12 @@ class WalletService {
     // Mail rewards that wait for a tax ID stay there the same way; everything else can leave.
     const hold = await this.getDisputeHold(userId);
     const rewards = await require('./campaignMoney/earn').rewardHold(userId, { fresh: true });
-    const keptCents = hold.cents + rewards.cents;
+    // What a returned order is to be refunded from stays too, until it is refunded.
+    const returns = await require('./businessMoney/afterPayout').heldForReturns(userId);
+    const keptCents = hold.cents + rewards.cents + returns.cents;
     const onHold = (availableCents) => (hold.cents > 0
-      ? Object.assign(new Error('Funds are on hold for a payment dispute'), { code: 'FUNDS_ON_HOLD', holdCents: hold.cents, waitingCents: rewards.cents, availableCents })
+      ? Object.assign(new Error('Funds are on hold for a payment dispute'), { code: 'FUNDS_ON_HOLD', holdCents: hold.cents, waitingCents: rewards.cents, returnCents: returns.cents, availableCents })
+      : returns.cents > 0 ? Object.assign(new Error('Funds are kept for a return'), { code: 'RETURN_ON_HOLD', returnCents: returns.cents, holdCents: 0, waitingCents: rewards.cents, availableCents })
       : Object.assign(new Error('Mail rewards wait for a tax ID'), { code: 'TAX_INFO_REQUIRED', waitingCents: rewards.cents, availableCents }));
     if (keptCents > 0) {
       const wallet = await this.getWallet(userId);

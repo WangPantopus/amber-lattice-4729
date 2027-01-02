@@ -21,6 +21,7 @@ const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const shared = require('./shared');
+const paidOut = require('./afterPayout');
 
 const stripeService = () => require('../../stripe/stripeService');
 
@@ -183,7 +184,8 @@ async function repriceAfterPartialRefund(paymentId) {
   // A payment may have moved on since the refund was requested. Recovery
   // needs the original paid share, even if only the transfer ID is known.
   const visit = hasVisitTerms(payment.metadata);
-  if (visit && (payment.transfer_completed_at || payment.stripe_transfer_id)) return payment;
+  // So does an order's: a share that was paid out is never priced anew, or its wallet would refuse this refund and every later one.
+  if ((visit || kindOf(payment) === 'catalog_order') && (payment.transfer_completed_at || payment.stripe_transfer_id)) return payment;
   if (String(payment.metadata?.repriced_refunded_amount ?? '') === String(payment.refunded_amount)) return payment;
   if ((visit || cardFeeOwedByBusiness(payment)) && !payment.metadata?.card_fee_reported_at) {
     payment = (await stripeService().settleCardFeeShare(paymentId)) || payment;
@@ -237,9 +239,9 @@ function revokedSessions(payment) {
 
 /**
  * What the business may refund now: { can_refund, closed_reason?, left_cents, tip_cents, max_partial_cents,
- * can_partial, full_allowed, package? }. Pure over the rows read.
+ * can_partial, full_allowed, package? }. Pure over the rows read. `afterPayout`: for a return the shop has back, also once it was paid out (afterPayout.js).
  */
-function refundableOf(payment, credit = null) {
+function refundableOf(payment, credit = null, { afterPayout = false } = {}) {
   const kind = kindOf(payment);
   const left = payment.amount_total - (payment.refunded_amount || 0);
   const tip = payment.tip_cents || 0;
@@ -254,7 +256,7 @@ function refundableOf(payment, credit = null) {
   if (payment.payment_status === 'refund_pending') {
     return closed('refund_in_progress', 'A refund of this payment is still going through. Check again in a moment.');
   }
-  if (payment.transfer_completed_at || !OPEN_STATES.includes(payment.payment_status)) {
+  if ((payment.transfer_completed_at || !OPEN_STATES.includes(payment.payment_status)) && !(afterPayout && paidOut.isPaidOut(payment))) {
     return closed('refund_window_closed', 'This payment has already been paid out. Contact Pantopus support to issue a post-payout refund.');
   }
   // A part needs a re-priceable row (one made with what it sold).
@@ -396,7 +398,7 @@ const refundedSince = () => fail(409, 'REFUND_STATE_CHANGED', 'This payment chan
  * refundable }. Throws errors with statusCode/code/message safe to show.
  */
 async function refundBusinessPayment({ businessId, paymentId, amountCents = null, reason = 'requested_by_customer', note = null,
-  clientRequestId, actorId, expectedRefundedCents = null, rewardBack = false, small = false, pressed = null }) {
+  clientRequestId, actorId, expectedRefundedCents = null, rewardBack = false, small = false, pressed = null, afterPayout = false }) {
   let payment = await readPayment(paymentId);
   if (!payment || String(businessOf(payment)).toLowerCase() !== String(businessId).toLowerCase()) {
     throw fail(404, 'NOT_FOUND', 'Payment not found.');
@@ -415,7 +417,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   const refundedBefore = priorRequest || expectedRefundedCents === null || expectedRefundedCents === undefined ? null : Number(expectedRefundedCents);
   if (refundedBefore !== null && refundedBefore !== (payment.refunded_amount || 0)) throw refundedSince();
   const credit = await packageCreditOf(payment);
-  const refundable = refundableOf(payment, credit);
+  const refundable = refundableOf(payment, credit, { afterPayout });
   if (!priorRequest && !refundable.can_refund) throw closedRefund(refundable);
 
   const left = refundable.left_cents;
@@ -455,16 +457,27 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   const refunds = require('../paymentRefundService');
   // Only with all that is left (no amount): a part never brings a reward back.
   const words = rewardBack && amount === null ? WITH_REWARD : BUSINESS_REFUND;
-  let result;
-  try {
-    result = await refunds.create({
+  // The same refund, as a payment that waits for its payout or as one that was paid out.
+  const create = (beforePayout) => refunds.create({
       paymentId: payment.id, amount,
       reason: priorRequest ? priorRequest.reason : (['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer'),
       description: priorRequest ? priorRequest.description : (note ? `${words}: ${String(note).slice(0, 200)}` : words),
       // The same refund is finished as it was started, also when a colleague sends it again: it stays the first person's.
-      actorId: priorRequest ? priorRequest.actor_id : actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true, refundedBefore, pressed,
+      actorId: priorRequest ? priorRequest.actor_id : actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout, refundedBefore, pressed,
+    });
+  let result;
+  try {
+    result = await create(true).catch(async (err) => {
+      if (!afterPayout || err.code !== 'PAID_OUT') throw err;
+      // Paid out, perhaps this very second: only from money the shop's wallet has, and never without saying what was refunded before.
+      const now = await readPayment(payment.id);
+      if (!paidOut.isPaidOut(now)) throw err;
+      await paidOut.assertCovered(now, amount ?? left);
+      if (refundedBefore === null) throw refundedSince();
+      return create(false);
     });
   } catch (err) {
+    if (err.code === 'RETURN_WAITS' || err.code === 'REFUND_NEEDS_PANTOPUS') throw err;
     // The held sessions follow this request's own row: given back when it failed, kept held while it is still going
     // through (a reply lost after it was reserved included), and given back at once when it was refused outright (a
     // 4xx) and no row was made. After an error that says nothing either way (a 5xx, a timeout) they stay held until
@@ -664,13 +677,13 @@ async function rewardRefundsSince(since) {
  * Throws the refusal refundBusinessPayment would give this request before any money moves (its window closed, a dispute,
  * nothing left), for a caller with something of its own to do first. Says nothing for a request already made.
  */
-async function assertRefundable(paymentId, clientRequestId) {
+async function assertRefundable(paymentId, clientRequestId, { afterPayout = false } = {}) {
   const payment = await readPayment(paymentId);
   if (!payment) throw fail(404, 'NOT_FOUND', 'Payment not found.');
   const { data: prior } = await supabaseAdmin.from('PaymentRefundRequest').select('id')
     .eq('id', requestIdFor(payment.id, clientRequestId)).maybeSingle();
   if (prior) return;
-  const refundable = refundableOf(payment, await packageCreditOf(payment));
+  const refundable = refundableOf(payment, await packageCreditOf(payment), { afterPayout });
   if (!refundable.can_refund) throw closedRefund(refundable);
 }
 
