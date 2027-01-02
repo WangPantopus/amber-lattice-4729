@@ -81,13 +81,16 @@ async function reckon(days) {
   const [now, rowsOf] = await Promise.all([paidRoutes.standing(), store.bookingsByDay([...ids])]);
   const byVisit = new Map();
   for (const c of now.charges.filter((one) => one.booking_id && ids.has(String(one.day_id)))) byVisit.set(String(c.booking_id), [...(byVisit.get(String(c.booking_id)) || []), c]);
-  const visits = [...byVisit].map(([id, charges]) => ({ id, day_id: String(charges[0].day_id), ...visitOf(charges, dayOf.get(String(charges[0].day_id)).tax_rate_bp) }));
-  const ran = new Set(visits.map((v) => v.day_id));
+  // One whose crew's share nobody can say yet is in no sum, and said.
+  const working = [...byVisit.values()].filter((charges) => charges.some((c) => c.crew_cents === null)).length;
+  const visits = [...byVisit].filter(([, charges]) => charges.every((c) => c.crew_cents !== null)).map(([id, charges]) => ({ id, day_id: String(charges[0].day_id), ...visitOf(charges, dayOf.get(String(charges[0].day_id)).tax_rate_bp) }));
+  const ran = new Set([...byVisit.values()].map(([first]) => String(first.day_id)));
   const failed = days.filter((day) => !ran.has(String(day.id)) && fellThrough(day, rowsOf.get(String(day.id)) || [])).length;
   const all = [...rowsOf.values()].flat();
   const [records, minutes] = await Promise.all([require('./brought').of(all), minutesOf(all.map((b) => b.id))]);
   const atRisk = now.counted.filter((one) => ids.has(String(one.day_id)));
-  return { ...linesOf(visits, { routes: ran.size, failed }), visits: visits.length, introduced: visits.filter((v) => !v.own).length, own: visits.filter((v) => v.own).length, routes: ran.size, failed_routes: failed,
+  const said = linesOf(visits, { routes: ran.size, failed });
+  return { ...said, text: `${said.text}${working ? ` ${count(working, 'visit')} ${working === 1 ? 'is' : 'are'} still being worked out, and in no sum.` : ''}`, working, visits: visits.length, introduced: visits.filter((v) => !v.own).length, own: visits.filter((v) => v.own).length, routes: ran.size, failed_routes: failed,
     at_risk: { cents: atRisk.reduce((total, one) => total + one.risk_cents, 0), charges: atRisk.length, text: 'At risk, in none of the sums' },
     minutes: { total: minutes.reduce((total, one) => total + one.minutes, 0), visits: new Set(minutes.map((one) => one.booking_id)).size, text: 'Minutes staff wrote down. Nobody has said what one costs, so they are in no sum.' },
     compared: await comparedTo(visits, records, dayOf) };
