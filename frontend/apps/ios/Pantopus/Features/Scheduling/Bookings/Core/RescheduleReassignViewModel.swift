@@ -413,15 +413,16 @@ private extension RescheduleReassignViewModel {
     /// one picked is asked for by name, from the booking as it is now. Answers what to say when that failed: it has moved.
     func handOver(_ moved: BookingDTO, to picked: String) async -> String? {
         let name = team.first { $0.id == picked }?.name ?? "them"
+        let end = name.hasSuffix(".") ? "" : "."
         do {
             _ = try await actions.reassign(id: booking.id, hostUserId: picked, reviewed: ReviewedBooking(moved))
             return nil
         } catch SchedulingError.transport, SchedulingError.server {
             // No answer, or a fault on the way: it may have gone through.
-            return "Moved, but we couldn't check that it went to \(name)."
+            return "Moved, but we couldn't check that it went to \(name)\(end)"
         } catch {
             let why = (error as? SchedulingError)?.userMessage
-            return ["Moved, but it couldn't go to \(name).", why].compactMap { $0 }.joined(separator: " ")
+            return ["Moved, but it couldn't go to \(name)\(end)", why].compactMap { $0 }.joined(separator: " ")
         }
     }
 }
