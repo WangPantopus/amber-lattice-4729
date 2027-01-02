@@ -2382,8 +2382,8 @@ async function tellStaffUnknownMembership(invoice, subscriptionId, stripeAccount
   logger.error('persona.invoice_paid.membership_unknown', { invoiceId: invoice.id, subscriptionId });
   await require('../services/personaSubscriptionLifecycleService').tellStaff(`membership-unknown:${subscriptionId}`, {
     type: 'membership_unknown',
-    title: 'Somebody paid for a membership we don’t have',
-    body: `Nothing was ended or given back. Look at Stripe: subscription ${subscriptionId}, account ${stripeAccountId}.`,
+    title: 'A member paid and has no membership',
+    body: `They paid $${(invoice.amount_paid / 100).toFixed(2)} and nothing was given back. If the membership still isn't there, give the payment back at Stripe and end the subscription, or set the membership right: subscription ${subscriptionId}, account ${stripeAccountId}.`,
     metadata: { invoice_id: invoice.id },
   });
 }
