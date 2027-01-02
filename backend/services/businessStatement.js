@@ -23,6 +23,10 @@
  * business's as seller; Pantopus takes nothing on it, nor on what customers paid to have an order brought or sent (`fulfillment_cents`, and
  * in it `item_charges_cents`, what big items cost on top): those two are there only in a month that has any. `deal_cents` is what the plans' deals took off.
  *
+ * What the business recorded as paid to it at the counter (`recorded_by_you`, recordedSales) never went through Pantopus: it is a
+ * group of its own with no fee, and in none of the figures above. `by_location` (only for a business that has had more than one
+ * location) parts every figure by the location each sale's own record names; what names none is "No location", never guessed.
+ *
  * What the business paid for its mail campaigns is a section of its own (`marketing_spend`): it is money the business
  * spent, never part of a sale, so it is in none of the figures above.
  */
@@ -42,6 +46,9 @@ const FEATURE_LABELS = {
   invoice: 'Invoices', pay_link: 'Pay-links & QR', plan_spot: 'Plans · Spots', plan_bill: 'Plans · Bills', booking: 'Bookings',
   package: 'Packages', catalog_order: 'Storefront orders', gift_card: 'Gift cards', tip: 'Tips', task: 'Tasks', sale: 'Other sales',
 };
+
+const RECORDED_LABEL = 'Recorded by you, not paid through Pantopus';
+const NO_LOCATION = 'No location';
 
 /** The month `month` (YYYY-MM; this one when none is given) where the business is: { month, time_zone, from, to }. */
 function monthRange(month, timeZone = 'UTC') {
@@ -320,6 +327,68 @@ function shareDrift(p, line) {
   return { payment_id: p.id, statement_cents: line.share, payout_cents: p.amount_to_payee };
 }
 
+/**
+ * The month's sales the business recorded as paid to it directly, in cash or its own way: shop orders paid at pickup, by the order's
+ * own page's rule (orderViews.paymentState). Where the counter's payment was recorded, they count on the day it was; an order
+ * without a pickup code counts on the day it was marked picked up, which says both. One the clock closed says neither and is left
+ * out. No order with a card payment is here, so no charge is in the statement twice. The day's order: oldest first.
+ */
+async function recordedSales(businessId, range) {
+  const views = require('./businessCommerce/orderViews');
+  const read = (whose) => readAllRows((from, to) => whose(supabaseAdmin.from('BusinessOrder')
+    .select('id, order_number, customer_user_id, location_id, status, payment_mode, total_cents, tax_cents, accepted_at, completed_at, '
+      + 'pickup_window_end_at, pickup_code_required, pickup_proof, handed_over_by_user_id, counter_paid_at', { count: 'exact' }))
+    .eq('business_user_id', businessId).eq('payment_mode', 'pay_at_pickup').is('payment_id', null).gt('total_cents', 0)
+    .order('id').range(from, to));
+  let orders;
+  try {
+    orders = (await Promise.all([
+      read((q) => q.in('status', [...views.OPEN, 'completed']).gte('counter_paid_at', range.from).lt('counter_paid_at', range.to)),
+      read((q) => q.eq('status', 'completed').is('counter_paid_at', null).gte('completed_at', range.from).lt('completed_at', range.to)),
+    ])).flat();
+  } catch (err) {
+    throw new Error(`Failed to read the month's recorded sales: ${err.message}`);
+  }
+  return orders.filter((o) => o.counter_paid_at || (views.paymentState(o, null) === 'collected_at_pickup' && !views.unconfirmed(o)))
+    .map((o) => ({ ...o, at: o.counter_paid_at || o.completed_at }))
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || String(a.id).localeCompare(String(b.id)));
+}
+
+/**
+ * The month by location: { rows, nameOf(sale) }, or null for a business that never had a second one. Each payment and each recorded
+ * sale is in exactly one row, so every column adds up to the statement's own total.
+ */
+async function byLocation(businessId, payments, lines, recorded) {
+  const places = require('./businessPlans/comparison');
+  const locations = await places.locationsOf(businessId);
+  if (locations.length < 2) return null;
+  const origin = await places.origins(businessId, payments, null);
+  const known = new Map(locations.map((l) => [l.id, l]));
+  const placeOf = (sale) => {
+    const id = origin.has(sale.id) ? origin.get(sale.id).location_id : sale.location_id;
+    return known.has(id) ? id : null;
+  };
+  const rows = new Map([...known.keys(), null].map((id) => [id, { location_id: id, name: id ? places.nameOf(known.get(id)) : NO_LOCATION,
+    closed: id ? known.get(id).is_active !== true : false, sales: 0, paid_cents: 0, refunded_cents: 0, pantopus_fee_cents: 0, card_fee_cents: 0,
+    yours_cents: 0, paid_out_cents: 0, waiting_cents: 0, disputed_held_cents: 0, recorded_sales: 0, recorded_cents: 0 }]));
+  for (const p of payments) {
+    const [row, l] = [rows.get(placeOf(p)), lines.get(p.id)];
+    row.sales += 1;
+    row.paid_cents += p.amount_total;
+    row.refunded_cents += l.refunded;
+    row.pantopus_fee_cents += l.fee;
+    row.card_fee_cents += l.card;
+    row.yours_cents += l.share;
+    row[`${l.bucket}_cents`] += l.share;
+  }
+  for (const o of recorded) {
+    const row = rows.get(placeOf(o));
+    row.recorded_sales += 1;
+    row.recorded_cents += o.total_cents;
+  }
+  return { rows: [...rows.values()].filter((row) => row.sales || row.recorded_sales), nameOf: (sale) => rows.get(placeOf(sale)).name };
+}
+
 async function alertOff(businessId, month, totals, gap, drift = []) {
   logger.error('businessStatement.identity_off', { businessId, month, gap });
   try {
@@ -427,7 +496,9 @@ async function statementFor(businessId, monthParam) {
   const payerKey = (p) => p.payer_id || p.id;
   const pantopusPayers = new Set(payments.filter((p) => (p.payer_id ? p.fee_basis || customerOf.get(p.payer_id)?.first_basis : p.fee_basis || 'pantopus') === 'pantopus').map(payerKey));
   const newIds = [...pantopusPayers].filter((id) => isNew(customerOf.get(id)));
-  const names = await require('./businessMoney/shared').personNames([...payers]);
+  const recorded = await recordedSales(businessId, range);
+  const split = await byLocation(businessId, payments, lines, recorded);
+  const names = await require('./businessMoney/shared').personNames([...payers, ...recorded.map((o) => o.customer_user_id)]);
   const planIds = [...new Set(payments.map((p) => p.metadata?.plan_id).filter(Boolean))];
   const posts = await readByIds(planIds, (ids) => supabaseAdmin.from('Post').select('id, title').in('id', ids));
   const titleOf = new Map(posts.map((x) => [x.id, x.title]));
@@ -476,6 +547,15 @@ async function statementFor(businessId, monthParam) {
     // What gift cards paid of its orders (Phase C1): money it was paid when the gift cards were sold, so in none of the
     // totals above; the sales tax in it is the business's to report. Absent when there were none.
     ...(giftCardOrders ? { gift_card_orders: giftCardOrders } : {}),
+    // Paid to the business directly: in none of the totals above. Absent when there were none.
+    ...(recorded.length ? { recorded_by_you: {
+      label: RECORDED_LABEL, sales: recorded.length, paid_cents: recorded.reduce((sum, o) => sum + o.total_cents, 0),
+      tax_cents: recorded.reduce((sum, o) => sum + (o.tax_cents || 0), 0),
+      list: recorded.map((o) => ({ order_id: o.id, on: dayIn(o.at, range.time_zone), what: `Order ${o.order_number}`,
+        customer: o.customer_user_id ? names.get(String(o.customer_user_id))?.first || 'Customer' : 'Guest',
+        paid_cents: o.total_cents, tax_cents: o.tax_cents || 0, ...(split ? { location: split.nameOf(o) } : {}) })),
+    } } : {}),
+    ...(split ? { by_location: split.rows } : {}),
     sales: payments.map((p) => {
       const l = lines.get(p.id);
       return {
@@ -483,7 +563,7 @@ async function statementFor(businessId, monthParam) {
         customer: p.payer_id ? names.get(String(p.payer_id))?.first || 'Customer' : 'Guest', brought_by: p.fee_basis === 'own' ? 'own' : 'pantopus',
         rate_pct: p.fee_pct !== null && p.fee_pct !== undefined ? Number(p.fee_pct) : null,
         paid_cents: p.amount_total, refunded_cents: l.refunded, tip_cents: l.tip, tax_cents: l.tax, ...(l.fulfillment ? { fulfillment_cents: l.fulfillment, item_charges_cents: l.itemCharges } : {}), pantopus_fee_cents: l.fee,
-        card_fee_cents: l.card, yours_cents: l.share, payout: l.bucket,
+        card_fee_cents: l.card, yours_cents: l.share, payout: l.bucket, ...(split ? { location: split.nameOf(p) } : {}),
       };
     }),
   };
@@ -509,12 +589,15 @@ function statementCsv(statement) {
   // At the end, and only in a month with such orders: every other month's file stays as it was.
   const { fulfillment_cents: sent = 0, item_charges_cents: charges = 0 } = statement.totals;
   if (sent) rows[0].push('Delivery and shipping fee', 'Big item charges');
+  // And where each was sold, only for a business with more than one location.
+  const places = statement.by_location || null;
+  if (places) rows[0].push('Location');
   for (const s of statement.sales) {
     rows.push([s.on, s.what, FEATURE_LABELS[s.feature] || s.feature, s.customer, s.brought_by === 'own' ? 'You' : 'Pantopus',
       s.rate_pct ?? '', dollars(s.paid_cents), dollars(s.refunded_cents), dollars(s.tip_cents), dollars(s.tax_cents),
       dollars(s.pantopus_fee_cents), dollars(s.card_fee_cents), dollars(s.yours_cents),
       { paid_out: 'Paid out', waiting: 'On its way', disputed_held: 'Held (dispute)' }[s.payout],
-      ...(sent ? [dollars((s.fulfillment_cents || 0) - (s.item_charges_cents || 0)), dollars(s.item_charges_cents)] : [])]);
+      ...(sent ? [dollars((s.fulfillment_cents || 0) - (s.item_charges_cents || 0)), dollars(s.item_charges_cents)] : []), ...(places ? [s.location] : [])]);
   }
   const t = statement.totals;
   rows.push([]);
@@ -529,6 +612,24 @@ function statementCsv(statement) {
     rows.push(['Sales tax in those orders', dollars(g.tax_cents)]);
     rows.push(['Tips in those orders', dollars(g.tips_cents)]);
     if (g.fulfillment_cents) rows.push(['Delivery and shipping in those orders', dollars(g.fulfillment_cents)]);
+  }
+  if (statement.recorded_by_you) {
+    const own = statement.recorded_by_you;
+    rows.push([]);
+    rows.push([`${own.label} (not in the totals above)`]);
+    rows.push(['Date', 'What', 'Customer', 'Paid to you', 'Sales tax in it', ...(places ? ['Location'] : [])]);
+    for (const o of own.list) rows.push([o.on, o.what, o.customer, dollars(o.paid_cents), dollars(o.tax_cents), ...(places ? [o.location] : [])]);
+    rows.push(['All of them', '', '', dollars(own.paid_cents), dollars(own.tax_cents)]);
+  }
+  if (places?.length) {
+    const columns = [['Sales', 'sales'], ['Paid by customers', 'paid_cents'], ['Refunded', 'refunded_cents'], ['Pantopus fee', 'pantopus_fee_cents'],
+      ['Card fees', 'card_fee_cents'], ['Yours', 'yours_cents'], ['Paid out', 'paid_out_cents'], ['On its way', 'waiting_cents'],
+      ['Held in disputes', 'disputed_held_cents'], [RECORDED_LABEL, 'recorded_cents']];
+    const cell = (key, n) => (key === 'sales' ? n : dollars(n));
+    rows.push([]);
+    rows.push(['By location', ...columns.map(([label]) => label)]);
+    for (const l of places) rows.push([l.closed ? `${l.name} (closed)` : l.name, ...columns.map(([, key]) => cell(key, l[key]))]);
+    rows.push(['All locations', ...columns.map(([, key]) => cell(key, places.reduce((sum, l) => sum + l[key], 0)))]);
   }
   rows.push([]);
   rows.push(['Payouts', 'Sent on', 'To']);
