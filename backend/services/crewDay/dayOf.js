@@ -118,7 +118,7 @@ async function onTheWay(bookingId, userId, body = {}) {
   if (!moved) booking = await require('./bankCheck').mustStand(booking);
   if (!moved && booking.started_at) return booking;
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', eta_start: start.toISO(), eta_end: end.toISO(), eta_updated_at: nowIso(),
-    ...(bound && (booking.proposal?.cant_reach || booking.proposal?.late_ask) ? { proposal: require('./late').inTime(booking) } : {}) }, holdStays);
+    ...(bound && (booking.proposal?.cant_reach || booking.proposal?.late_ask) ? { proposal: require('./late').inTime(booking) } : {}) }, (q) => holdStays(bound && (booking.proposal?.cant_reach || booking.proposal?.late_ask) ? asRead(booking)(q) : q));
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: moved ? 'eta_changed' : 'on_the_way',
     data: { eta_start: updated.eta_start, eta_end: updated.eta_end }, visibleTo: 'both' });
@@ -252,7 +252,7 @@ async function gateReady(bookingId, who) {
   if (!ON_ROUTE.includes(booking.status)) throw new CrewDayError(409, 'NOT_ON_ROUTE', "The crew isn't coming to your home right now.");
   if (!nearVisit(booking, day)) throw new CrewDayError(409, 'TOO_EARLY', 'You can say so from the evening before your visit.');
   if (booking.gate_ready_at) return booking;
-  const updated = await bookings.transition(booking, ON_ROUTE, { gate_ready_at: nowIso(), cant_get_in_at: null, ...(rules.skipped(booking) ? onRoute(booking, { restored_at: nowIso() }) : {}) });
+  const updated = await bookings.transition(booking, ON_ROUTE, { gate_ready_at: nowIso(), cant_get_in_at: null, ...(rules.skipped(booking) ? onRoute(booking, { restored_at: nowIso() }) : {}) }, (q) => (rules.skipped(booking) ? asRead(booking)(q) : q));
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'gate_ready', visibleTo: 'both' });
   await notices.gateReady(day, updated).catch(() => {});
   return updated;

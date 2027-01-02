@@ -666,10 +666,12 @@ async function place(booking, day, { card: savedCard, body = {}, who, walking = 
 
 /** Ends a home that hasn't been worked on: its hold is let go, and the next home in line hears of the spot. */
 async function end(day, booking, { by, reason, note = null, actorUserId = null, status = 'cancelled', guard, fields = {} }) {
-  const ended = await transition(booking, rules.LEAVABLE, { ...fields, status, cancelled_by: by, cancelled_at: nowIso(), access_note: null,
+  const over = await transition(booking, rules.LEAVABLE, { ...fields, status, cancelled_by: by, cancelled_at: nowIso(), access_note: null,
     // The reason's key, then the words that came with it.
     cancel_reason: note ? `${reason}|${note}` : reason }, guard);
-  await money.letGo(ended);
+  await money.letGo(over);
+  // Read again: letting go may have found that its bank took the money, or hasn't said. Whoever is told now hears that.
+  const ended = await loadBooking(over.id) || over;
   await store.addEvent({ day, booking: ended, actorUserId, actorRole: by, kind: 'home_ended', data: { reason, ...(note ? { note } : {}) }, visibleTo: 'both' });
   if (ended.reservation_id) await require('./reservations').visitEnded(ended, day).catch((err) => logger.warn('crewDay.reservation_later', { bookingId: ended.id, error: err.message }));
   // A home that reserved this very day goes before whoever waits on its list: it has agreed to everything already.

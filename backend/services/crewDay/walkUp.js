@@ -265,10 +265,19 @@ async function mustBeKnown(booking) {
     /* eslint-enable no-await-in-loop */
   }
 }
-const cleared = (booking) => {
-  const { walk_unsure: _known, ...proposal } = booking.proposal;
-  return money.patch(booking.id, { proposal: Object.keys(proposal).length ? proposal : null }, (q) => q.eq('proposal->walk_unsure->>since', booking.proposal.walk_unsure.since));
-};
+/** Takes the open question off, on the visit as it is now: its bank was asked in between, and whatever was written meanwhile stays. */
+async function cleared(booking) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    /* eslint-disable no-await-in-loop -- the next try only when something else changed the visit in between */
+    const now = await money.readBooking(booking.id);
+    if (now?.proposal?.walk_unsure?.since !== booking.proposal.walk_unsure.since) return null;
+    const { walk_unsure: _known, ...proposal } = now.proposal;
+    const done = await money.patch(now.id, { proposal: Object.keys(proposal).length ? proposal : null }, money.asRead(now));
+    if (done) return done;
+    /* eslint-enable no-await-in-loop */
+  }
+  return null;
+}
 const TAKEN = () => new CrewDayError(409, 'TIME_TAKEN', 'Another home just took the last opening today. Nothing was charged.');
 
 /** The rest of a reservation, from its place to its hold: { booking, approve }. Every way out leaves both or neither. */

@@ -37,10 +37,10 @@ function tookText(b) {
   return `Your bank already took the ${m(cents)} for this visit. That's earlier than it should be. We're looking into it, and nothing more is charged for this visit meanwhile.${offItsDay(b) ? ' We give back what you don\'t owe.' : ''} `
     + `We'll write to you. Questions? Write to ${process.env.SUPPORT_EMAIL || 'support@pantopus.com'}.`;
 }
-/** The same for finished work whose report is open: its charge waits, and its bank has the money already. */
+/** The same for finished work: its charge waits, for an open report or for somebody here, and its bank has the money already. */
 function tookInCase(b) {
   const cents = require('./lostHolds').remembered(b.proposal).reduce((sum, one) => sum + (one.taken_cents || 0), 0);
-  return `Your bank already took the ${m(cents)} for this visit. We're looking into it, and nothing more is charged until your report is settled. We'll write to you. Questions? Write to ${process.env.SUPPORT_EMAIL || 'support@pantopus.com'}.`;
+  return `Your bank already took the ${m(cents)} for this visit. We're looking into it, and nothing more is charged ${b.problem_status === 'open' ? 'until your report is settled' : 'for this visit meanwhile'}. We'll write to you. Questions? Write to ${process.env.SUPPORT_EMAIL || 'support@pantopus.com'}.`;
 }
 /** What its bank took too early went back to it, all of it. Kept for as long as the visit is: from then on nobody says that nothing was ever charged. */
 const gaveBack = (b) => Boolean(b?.proposal?.gave_back);
@@ -49,22 +49,40 @@ const BACK = 'The money that your bank took for this visit went back. Your bank 
 const owes = (b) => (tookEarly(b) ? tookText(b) : gaveBack(b) ? `You owe nothing. ${BACK}` : 'You owe nothing.');
 
 // Words that say that no money moved, or that none will: a sentence of their own up to its full stop, or the end of another one.
-const REST = '(?:[^.]|\\.(?=\\S))*?\\.(?=\\s|$)';
-const WAS = [new RegExp(`(?<=^|[.!?] )Nothing (?:was|has been|(?:is|was) held or) charged(${REST})`, 'g'), /,? and (?:that )?nothing was charged(?=[.,])/g];
-const IS = [new RegExp(`(?<=^|[.!?] )(?:Nothing is charged|Until then nothing is charged|You (?:pay|owe) nothing|The charge is paused)(${REST})`, 'g'), /,? and (?:that )?(?:nothing is charged|you pay nothing|nobody was charged)(?: [^.,]*)?(?=[.,])/g];
-const drop = (text, patterns) => patterns.reduce((left, one) => left.replace(one, (_all, rest) => {
+/**
+ * What a person wrote, inside a text of ours: a message, a note, a reason. It goes out as it was written, letter for letter. Only for a text that passes `truly`, which takes these marks
+ * off again. They are no characters: nobody can type them.
+ */
+const OPEN = '\uFDD0';
+const CLOSE = '\uFDD1';
+const NAME = '\uFDD2';
+const theirs = (text) => (text ? `${OPEN}${String(text).replace(/[\uFDD0-\uFDD2]/g, '')}${CLOSE}` : text);
+const REST = `(?:[^.${OPEN}]|\\.(?=\\S))*?\\.(?=\\s|$)`;
+const WAS = [new RegExp(`(?<=^|[.!?${CLOSE}] )Nothing (?:was|has been|(?:is|was) held or) charged(${REST})`, 'g'), /,? and (?:that )?nothing was charged(?=[.,])/g];
+const IS = [new RegExp(`(?<=^|[.!?${CLOSE}] )(?:Nothing is charged|Until then nothing is charged|You (?:pay|owe) nothing|The charge is paused)(${REST})`, 'g'), /,? and (?:that )?(?:nothing is charged|you pay nothing|nobody was charged)(?: [^.,\uFDD0]*)?(?=[.,])/g];
+const drop = (text, patterns) => (patterns.some((one) => text.search(one) >= 0) ? patterns.reduce((left, one) => left.replace(one, (_all, rest) => {
   // "Nothing was held or charged, and your card is forgotten.": what follows is still true.
   const more = typeof rest === 'string' && /^, and (your .*)$/.exec(rest);
   return more ? `${more[1][0].toUpperCase()}${more[1].slice(1)}` : '';
-}), text).replace(/ {2,}/g, ' ').trim();
+}), text).replace(/ {2,}/g, ' ').trim() : text);
 const SHORT = { took: 'Pantopus is looking into what your bank took.', asks: 'We\'re still asking your bank.', back: 'The money that your bank took went back.' };
 /**
  * The one place that every text about a visit passes, on its page, in its notices and for its crew: whatever it says of its own matter, it never says that nothing was
  * charged when its bank took the money, hasn't answered about an earlier hold, or gave money back. Those words go, and what is true takes their place.
  * `who`: household; short, for a line with little room; or crew, staff too, who read only what is left: what a home's bank did isn't the crew's to know.
+ * It looks at our own words alone. What a person wrote (`theirs`, and the `names` of the day and its crew) is set aside before, and put back as it was.
  */
-function truly(b, text, who = 'household') {
-  if (!text || !b?.proposal) return text;
+function truly(b, text, who = 'household', names = []) {
+  if (!text) return text;
+  const kept = [];
+  let ours = text.replace(new RegExp(`${OPEN}([^${CLOSE}]*)${CLOSE}`, 'g'), (_all, words) => `${OPEN}${kept.push(words) - 1}${CLOSE}`);
+  // Only a name with a dot or with words about money in it can be taken for a sentence of ours. It isn't marked where it stands: the same text names it in a title too. It may stand within a sentence of ours, and goes with it. Another sign than for what somebody wrote, and a sign
+  // for each, no number: a name that is a number is no part of the marks.
+  const known = b?.proposal ? [...new Set(names.filter((name) => name && /\.|nothing |nobody |you (?:pay|owe) |charge is /i.test(name) && ours.includes(name)))].sort((a, z) => z.length - a.length) : [];
+  known.forEach((name, at) => { ours = ours.split(new RegExp(`(${OPEN}\\d+${CLOSE}|${NAME}+${CLOSE})`)).map((part) => (part.startsWith(OPEN) || part.startsWith(NAME) ? part : part.split(name).join(`${NAME.repeat(at + 1)}${CLOSE}`))).join(''); });
+  return (b?.proposal ? checked(b, ours, who) : ours).replace(new RegExp(`(${NAME}+)${CLOSE}`, 'g'), (_all, signs) => known[signs.length - 1]).replace(new RegExp(`${OPEN}(\\d+)${CLOSE}`, 'g'), (_all, at) => kept[at]);
+}
+function checked(b, text, who) {
   const took = bankTook(b) && !['paid', 'refunded'].includes(b.status);
   const left = took ? drop(text, [...WAS, ...IS]) : asksBank(b) || gaveBack(b) ? drop(text, WAS) : text;
   if (left === text || who === 'crew') return left;
@@ -229,4 +247,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { truly, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

@@ -1774,7 +1774,10 @@ async function openPayment(booking) {
     // Refused before the bank had anything to name: nothing of it stands (as in endedAtBank).
     for (const payment of payments.filter((one) => !['canceled', 'refunded_full'].includes(one.payment_status) && !(one.payment_status === 'authorization_failed' && !one.stripe_payment_intent_id))) {
       if (payment.payment_status === 'authorized' && named.includes(payment.metadata?.invoice_id)) {
-        if (found === 'none') found = 'held';
+        // It is taken with the next yes only while it stands: for its bank to say.
+        const stands = await bankSays(payment.stripe_payment_intent_id); // eslint-disable-line no-await-in-loop -- one, as a rule
+        if (!['requires_capture', 'canceled'].includes(stands)) return null;
+        if (found === 'none' && stands === 'requires_capture') found = 'held';
         continue; // eslint-disable-line no-continue
       }
       // The very payment that this home was asked to approve, and its bank says that it did: nothing is unknown. Everything on the page stays as it was when the bank's page opened, because an app

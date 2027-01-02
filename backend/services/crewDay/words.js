@@ -114,14 +114,15 @@ const ENDED_WORDS = {
 };
 
 /** Why a home's visit ended, for its household. */
-function endedText(b) {
+/** `mark`: what stands around a reason that a person wrote, for a text that passes again.truly. */
+function endedText(b, mark = (said) => said) {
   const [reason, ...rest] = String(b.cancel_reason || '').split('|');
-  return [ENDED_WORDS[reason] || 'This visit was cancelled.', rest.join('|')].filter(Boolean).join(' ');
+  return [ENDED_WORDS[reason] || 'This visit was cancelled.', mark(rest.join('|'))].filter(Boolean).join(' ');
 }
 
 /** Where a household stands on its own page. */
 function household(b, day, crewName, { closing = false, paid = null } = {}) {
-  const state = (key, tone, title, body, who = null, deadline = null, verb = 'By') => ({ key, tone, title, body: again.truly(b, body), who,
+  const state = (key, tone, title, body, who = null, deadline = null, verb = 'By') => ({ key, tone, title, body: again.truly(b, body, 'household', [day.title, crewName]), who,
     deadline_at: deadline || null, deadline_line: deadline ? `${verb} ${rules.formatDeadline(deadline, day.timezone)}` : null });
   if (b.bank_debit?.hidden && !['paid', 'refunded'].includes(b.status) && b.problem_status !== 'open') {
     return state('bank_pays', 'info', 'Payment is waiting', 'Pantopus needs to check the payment before it can go ahead.');
@@ -146,7 +147,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       const why = { rain: 'Rain moved your visit', missed: 'A new time for your missed visit', blocked: 'Let\'s find another time', crew: 'The crew needs another time', unsure: `Your ${pilot.weekday(b.service_date)} visit can't take place` }[b.proposal?.reason] || 'New dates for your visit';
       const took = again.bankTook(b) ? `${again.tookText(b)} ` : '';
       if (!b.proposal?.dates?.length) return state('new_dates', 'warn', why, `${took || 'Nothing is held or charged. '}${crewName} can offer you another day at the same ${m(b.price_cents)}, or you can end it free. Without a new day your spot is released${took ? '' : ', and you pay nothing'}.`, 'crew', b.proposal?.deadline_at, 'Another day by');
-      return state('new_dates', 'warn', why, `${b.proposal?.note ? `${b.proposal.note} ` : ''}${took}Pick a date at the same ${m(b.price_cents)}, or cancel free. Without an answer your spot is released${took ? '' : ' and you pay nothing'}.`, 'you', b.proposal?.deadline_at, 'Pick a date by');
+      return state('new_dates', 'warn', why, `${b.proposal?.note ? `${again.theirs(b.proposal.note)} ` : ''}${took}Pick a date at the same ${m(b.price_cents)}, or cancel free. Without an answer your spot is released${took ? '' : ' and you pay nothing'}.`, 'you', b.proposal?.deadline_at, 'Pick a date by');
     }
     case 'booked':
       if (rules.asking(b)) return state('walk_up_asking', 'info', ...require('./walkUp').askingWords(b), b.hold_state === 'failed' ? 'you' : null);
@@ -203,10 +204,10 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
     case 'refunded':
       return state('refunded', 'neutral', `Refunded ${rules.formatReceipt(b.refunded_cents)}`, `All of it went back to your ${rules.backTo(b)}. Your bank can take a few days to show it.`, null);
     case 'declined':
-      return state('declined', 'neutral', `${crewName} can't take your home this time`, `${b.cancel_reason ? `${b.cancel_reason} ` : ''}${again.owes(b)}`, null);
+      return state('declined', 'neutral', `${crewName} can't take your home this time`, `${b.cancel_reason ? `${again.theirs(b.cancel_reason)} ` : ''}${again.owes(b)}`, null);
     default:
-      if (rules.doneFree(b)) return state('refunded', 'good', 'The work is done. You pay nothing.', `${endedText(b)} ${again.nothing(b)}`, null);
-      return state('cancelled', 'neutral', 'Your visit was cancelled', `${endedText(b)} ${again.owes(b)}`, null);
+      if (rules.doneFree(b)) return state('refunded', 'good', 'The work is done. You pay nothing.', `${endedText(b, again.theirs)} ${again.nothing(b)}`, null);
+      return state('cancelled', 'neutral', 'Your visit was cancelled', `${endedText(b, again.theirs)} ${again.owes(b)}`, null);
   }
 }
 
@@ -224,7 +225,7 @@ const soFar = (b, day) => (again.asksBank(b) ? again.nothing(b)
 /** Before the work, a card that doesn't hold: [title, body]. Its bank may only be waiting for the home. Beside extra work that is held apart nobody says that nothing is held. */
 function refusedHold(b) {
   const sum = m(rules.basePart(b).price_cents);
-  if (b.hold_failure === 'authentication_required') return ['Your bank wants your approval', `Your bank only lets us hold ${sum} on ${cards.label(b)} once you approve it with them. Until then it isn't held, and nothing was charged. Approve it, or use another card, to keep your visit.`];
+  if (b.hold_failure === 'authentication_required') return ['Your bank wants your approval', `Your bank only lets us hold ${sum} on ${cards.label(b)} once you approve it with them. Until then it isn't held, and nothing was charged. Approve it, or use another card, to keep your visit. If you already approved it, give the same card once more. We check with your bank first.`];
   const none = rules.extraHolds(b).some((hold) => !hold.paid) ? '' : 'Nothing is held now. ';
   return ['Your card needs attention', `${none}Add a card to keep your visit. The ${sum} hold on ${cards.label(b)} didn't go through, and nothing was charged.`];
 }
@@ -261,7 +262,7 @@ const reportState = (crewName, state) => state('waiting_report', 'info', `Waitin
 const stopSeen = (b) => rules.stopped(b) && !(b.proposal.stop.reason === 'wrong_home' && !b.started_at);
 const stopState = (b, crewName, state) => state('stopped', 'warn', b.started_at ? `${crewName} stopped before finishing` : `${crewName} can't start yet`,
   `${require('./stops').REASONS[b.proposal.stop.reason].home} ${b.started_at ? 'Nothing is charged until you agree on what was done.' : 'Nothing is charged. They can start later, or offer you another time.'}`, 'crew');
-const extraState = (b, state) => state('extra', 'warn', 'Extra work proposed', `${rules.inLine(b.extra.description)}, ${m(b.extra.amount_cents)} more${b.extra.minutes ? ` and about ${b.extra.minutes} more minutes` : ''}. Your original ${m(b.price_cents)} agreement stands unless you approve.`, 'you', rules.extraExpiresAt(b.extra), 'Answer by');
+const extraState = (b, state) => state('extra', 'warn', 'Extra work proposed', `${again.theirs(rules.inLine(b.extra.description))}, ${m(b.extra.amount_cents)} more${b.extra.minutes ? ` and about ${b.extra.minutes} more minutes` : ''}. Your original ${m(b.price_cents)} agreement stands unless you approve.`, 'you', rules.extraExpiresAt(b.extra), 'Answer by');
 /** A reported problem, for its household: whose move it is now. */
 function problemState(b, day, state, paused) {
   const said = problemWords(b, day, state, paused);
@@ -344,7 +345,7 @@ const askedDay = (b) => { const { live, askOf } = require('./askDate'); return l
 /** A home on the crew's list: its group, its chip and one line. `money` false: whoever reads it may not see amounts. */
 function crewHome(b, day, { needsReply = false, money = true, canEdit = true } = {}) {
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
-  const state = (group, label, tone, line = null, deadline = null) => ({ group, label, tone, line: again.truly(b, line, 'crew'), deadline_at: deadline });
+  const state = (group, label, tone, line = null, deadline = null) => ({ group, label, tone, line: again.truly(b, line, 'crew', [day.title]), deadline_at: deadline });
   const asked = needsReply ? 'Wrote to you' : null;
   switch (b.status) {
     case 'question': return state(needsReply ? 'needs_reply' : 'waiting', needsReply ? 'Question' : 'Answered', needsReply ? 'warn' : 'neutral', needsReply ? 'Asked a question. No price or spot yet.' : 'Hasn\'t asked for a price.');
@@ -360,7 +361,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       if (b.proposal?.letting_go?.lost) return state('waiting', 'Card is being checked', 'warn', `${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);
       if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', `Off the route. Fixes its card by ${at(b.hold_fix_by)}`, b.hold_fix_by);
       if (rules.changingCard(b) || (rules.betweenCards(b) && !again.asking(b))) return state('waiting', 'Card is being checked', 'warn', `${again.bankTook(b) ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);
-      if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${rules.inLine(b.extra.description)}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
+      if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${again.theirs(rules.inLine(b.extra.description))}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
       if (rules.skipped(b)) return state('ready', 'Skipped for now', 'warn', 'At the end of today\'s route until there is a way in. The card hold stays.');
       if (!b.started_at && require('./late').live(b)) return state('waiting', `Asked about ${b.proposal.late_ask.offer?.early ? 'an earlier' : 'a later'} time`, 'warn', `Answers by ${at(b.proposal.late_ask.due_at)}`, b.proposal.late_ask.due_at);
       if (!b.started_at && b.proposal?.cant_reach) return state('needs_reply', 'Can\'t be reached today', 'warn', 'Offer another time. It stays as it is until it says yes.');
@@ -375,7 +376,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       if (rules.stopped(b)) return state('needs_reply', 'Stopped', 'warn', stoppedLine(b, canEdit));
       if (b.proposal?.letting_go?.lost) return state('waiting', 'Card is being checked', 'warn', `${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);
       if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', 'Off the route until it is fixed.', b.hold_fix_by);
-      if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${rules.inLine(b.extra.description)}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
+      if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${again.theirs(rules.inLine(b.extra.description))}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
       if (b.started_at) return state('ready', 'Working', 'good', null);
       if (rules.skipped(b)) return state('ready', 'Skipped for now', 'warn', 'At the end of today\'s route until there is a way in. The card hold stays.');
       if (!b.started_at && require('./late').live(b)) return state('waiting', `Asked about ${b.proposal.late_ask.offer?.early ? 'an earlier' : 'a later'} time`, 'warn', `Answers by ${at(b.proposal.late_ask.due_at)}`, b.proposal.late_ask.due_at);
