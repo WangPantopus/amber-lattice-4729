@@ -35,22 +35,17 @@ const takesLess = () => false;
 
 // The bank approves this one only together with the household: their page opens it again, however often it was closed.
 const BANK = 'authentication_required';
-const CHECKING_MS = 60 * 60 * 1000;
 
 const payOf = (b) => b.proposal?.pay || null;
 const withPay = (b, fields) => ({ ...(b.proposal || {}), pay: { ...payOf(b), ...fields } });
 /**
- * Another card is given while an earlier payment of finished work is still open (`invoice_id`): what the visit has to remember of that one. Its bank may have said yes meanwhile. Then it is the
- * one that is taken, and its card is the visit's again (./money.js, onInvoicePaid). Kept as `pay.first`; it counts for that very bill only.
+ * Another card is given while an earlier payment of finished work is still open (`invoice_id`). Its bank is asked about that one first, and the new card isn't written on the visit before it is gone
+ * (./money.js, charge). Until the bank has answered this stands as `pay.first`: { invoice_id, at }. It counts for that very bill only.
  */
-function firstOf(b, card) {
-  if (!b.invoice_id) return null;
-  const first = payOf(b)?.first?.invoice_id === b.invoice_id ? payOf(b).first : { invoice_id: b.invoice_id, payment_method_id: b.payment_method_id, card_brand: b.card_brand, card_last4: b.card_last4 };
-  return first.payment_method_id && first.payment_method_id !== card.payment_method_id ? first : null;
-}
+const firstOpen = (b) => Boolean(b.invoice_id) && payOf(b)?.first?.invoice_id === b.invoice_id;
 /** That earlier payment has paid the visit, and the card that was given after it wasn't used. */
-const firstPaid = (b) => b.status === 'paid' && Boolean(b.invoice_id) && payOf(b)?.first?.invoice_id === b.invoice_id;
-/** The same for the home's page: { card_brand, card_last4, text }. `b` has the card that paid. */
+const firstPaid = (b) => b.status === 'paid' && firstOpen(b);
+/** The same for the home's page: { card_brand, card_last4, text }. */
 const firstView = (b) => ({ card_brand: b.card_brand || null, card_last4: b.card_last4 || null,
   text: `Your first payment went through on ${b.card_last4 ? `your ${cards.label(b)}` : 'the card you gave first'}. The new card wasn't used.` });
 /** Waiting for the household to approve its payment. */
@@ -97,12 +92,14 @@ function approved(b) {
   return Boolean(yes) && yes.total_cents === rules.dueCents(b) && yes.payment_method_id === b.payment_method_id;
 }
 
-/** A yes is on record and the bank's answer isn't: nobody can say yet whether money moved, and nobody pays a second time. */
 /** Its bank is still being asked about an earlier hold: until it has answered nobody can say that nothing was charged, and no card is asked. */
 const asksBank = (b) => Boolean(b.proposal?.letting_go);
 /** Its card is being asked this very moment, before the work: nobody has refused it, and nothing is held yet. Whatever an earlier card did is no news now. */
 const asking = (b) => rules.ON_ROUTE.includes(b.status) && !b.started_at && b.hold_state !== 'placed' && !asksBank(b) && require('./money').claimLive(b.hold_claimed_at);
-const checking = (b, now = Date.now()) => (b.status === 'done' && asksBank(b)) || (b.status === 'payment_failed' && (asksBank(b) || (approved(b) && Date.parse(payOf(b).approved.at) > now - CHECKING_MS)));
+/** A yes is on record and the bank's answer isn't, or an earlier payment is being asked about: nobody can say yet whether money moved, and nobody pays a second time. No clock ends it, only the
+ * bank's answer: money.runCharges goes on asking. */
+const unanswered = (b) => b.status === 'payment_failed' && (approved(b) || firstOpen(b));
+const checking = (b) => (b.status === 'done' && asksBank(b)) || (b.status === 'payment_failed' && (asksBank(b) || unanswered(b)));
 
 /** Finished work that is charged by itself when its household's time is over: its hold stands until then, or was never needed. */
 const chargesItself = (b) => b.status === 'done' && !asks(b) && (neverHeld(b) || Date.parse(endsAt(b)) > Date.parse(b.charge_due_at || new Date().toISOString()));
@@ -156,7 +153,7 @@ function household(b, crewName, gone) {
   const due = m(rules.dueCents(b));
   const hold = !pay?.held_cents ? '' : gone ? ` The earlier hold of ${m(pay.held_cents)} is gone.` : ` The earlier hold of ${m(pay.held_cents)} is being let go.`;
   if (checking(b) && asksBank(b)) return { title: lookedInto(b) ? 'We\'re looking into your payment' : 'We\'re checking your payment', body: `${nothing(b)} Your card isn't asked meanwhile, so please don't pay in another way. This page says how it goes on.` };
-  if (checking(b)) return { title: 'We\'re checking your payment', body: `We couldn't reach your bank just now. We check what happened before your card is asked again, so please don't pay a second time. We'll tell you how it went.` };
+  if (checking(b)) return { title: 'We\'re still checking with your bank', body: `We find out what happened before any card is asked again, so please don't pay a second time. We'll tell you how it went. Questions? Write to ${process.env.SUPPORT_EMAIL || 'support@pantopus.com'}.` };
   if (bankAsks(b)) return { title: 'Your bank wants your approval', body: `${due} is due to ${crewName}. Your bank only lets this payment through once you approve it with them. ${nothing(b)} Pay with ${cards.label(b)}, or use another card.` };
   if (!waits(b)) return { title: 'Your card didn\'t go through', body: `${cards.label(b).replace(/^y/, 'Y')} was refused. ${nothing(b)}${hold} ${due} is still due to ${crewName}. Use another card to pay.` };
   const how = b.card_last4 ? `Pay with ${cards.label(b)}, or use another card.` : 'Add a card to pay.';
@@ -174,4 +171,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { firstOf, firstPaid, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

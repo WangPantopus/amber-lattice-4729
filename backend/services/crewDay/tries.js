@@ -140,7 +140,7 @@ const currentVisit = async (id, who) => (await require('./bookings').householdBo
 
 /** Whether something of this visit is still being asked, or will be by itself, besides the tap `id`. */
 const pending = (b, id = null, now = Date.now()) => Boolean(money().claimLive(b.hold_claimed_at) || money().claimLive(b.charge_claimed_at) || b.proposal?.letting_go || b.proposal?.late_holds || b.proposal?.claim || b.extra?.claim
-  || (b.proposal?.try && b.proposal.try.id !== id) || (b.status === 'payment_failed' && again.approved(b))
+  || (b.proposal?.try && b.proposal.try.id !== id) || again.unanswered(b)
   || (b.status === 'done' && b.problem_status !== 'open' && (b.household_confirmed_at || (b.charge_due_at && Date.parse(b.charge_due_at) <= now))));
 
 /**

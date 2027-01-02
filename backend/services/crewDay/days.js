@@ -680,6 +680,11 @@ async function confirmEarly(dayId, userId, body = {}) {
 async function decide(day) {
   // A home that completed the minimum a moment ago: the others' cards are asked before anything is decided.
   await require('./money').holdDay(day);
+  // One that is giving another card has let its first hold go for a moment: neither counted nor missing, it is waited for, as long as the database waits for a card that is being asked.
+  if (Date.now() < Date.parse(day.decide_by) + 30 * 60 * 1000) {
+    const homes = (await store.bookingsByDay([day.id])).get(String(day.id)) || [];
+    if (homes.some((b) => b.status === 'booked' && (rules.betweenCards(b) || (b.proposal?.letting_go && b.proposal.new_card)))) return false;
+  }
   const { data: outcome, error } = await supabaseAdmin.rpc('crew_day_decide_held', { p_day_id: day.id, p_review_hours: rules.CHARGE_DELAY_HOURS });
   // One of its homes is being changed this very moment: nothing was decided, and the next run asks again.
   if (error?.code === '55P03') {

@@ -103,6 +103,8 @@ const byHeldCards = (day) => day.commitment === 'conditional' && day.pilot?.mini
 /** How many hours before a visit its card is asked. A crew that chose to go anyway holds as for any trip that does. */
 const holdHours = (day) => (byHeldCards(day) && day.confirmed_by === 'crew' ? HOLD_HOURS.guaranteed : day.pilot?.hold_hours || HOLD_WITHIN_HOURS);
 /** Cards may be asked: the day goes ahead, or its minimum is counted in them. */
+/** Its earlier hold ended for another card, and that one doesn't hold yet: nobody has refused it, and nobody can say that it holds. `hold_fix_by` stands beside no hold at all only then (./money.js, swapped). */
+const betweenCards = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.hold_state && Boolean(b.hold_fix_by);
 const holdsCards = (day) => Boolean(day.confirmed_at) || byHeldCards(day);
 /** "24 hours", or as before the "24 to 48 hours", for a sentence that goes on with "before". */
 const holdWords = (day) => (day.pilot?.hold_hours ? `${holdHours(day)} hours` : '24 to 48 hours');
@@ -359,7 +361,7 @@ module.exports = { backTo, bankPaid,
   HOLD_WITHIN_HOURS,
   DECIDE_HELD_HOURS,
   holdRule,
-  byHeldCards,
+  byHeldCards, betweenCards,
   holdHours,
   holdsCards,
   holdWords,

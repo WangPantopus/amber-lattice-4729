@@ -287,6 +287,7 @@ async function householdPage(booking, given = null, who = null) {
   const holdsOf = (visit) => holdLines(visit, paidWith);
   // What was let go is only said once the payment company says so.
   if (again.payOf(booking) && booking.status === 'payment_failed') booking.holds_gone = await money.holdsGone(booking.id).catch(() => false); // eslint-disable-line no-param-reassign
+  const openNow = !hidden && booking.status === 'payment_failed' ? await money.openPayment(booking) : null;
   return {
     id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email, email_text: links.masked(booking.contact_email),
       verified_text: booking.contact_verified_at ? `Verified ${rules.formatDay(DateTime.fromISO(booking.contact_verified_at, { zone: day.timezone }).toISODate())}` : null,
@@ -323,7 +324,7 @@ async function householdPage(booking, given = null, who = null) {
     problem: booking.problem_kind && !stops.quiet(booking) ? { status: booking.problem_status, kind: booking.problem_kind, kind_label: problems.labelOf(booking), note: booking.problem_note, photos: problemPhotos, due_at: booking.problem_due_at, resolution: booking.problem_resolution,
       outcome_text: words.outcomeText(booking, outcomeNote), ...await cases.view(booking, day, 'household', events) } : null,
     // Beside a tap that pays when the card has to be asked anew: `with` pay, looks_good, or answer ("It's right now").
-    pay: bankWait ? null : payView(booking), ...(!hidden && again.firstPaid(booking) ? { first_payment: again.firstView(booking) } : {}), ...(!hidden && booking.status === 'payment_failed' && await money.noneOpen(booking) ? { no_payment_open: true } : {}), bank: await debits.view(booking, day, booking.bank_debit, who),
+    pay: bankWait ? null : payView(booking), ...(!hidden && again.firstPaid(booking) ? { first_payment: again.firstView(booking) } : {}), ...(openNow === 'none' ? { no_payment_open: true } : openNow === 'approval' ? { payment_needs_approval: true } : {}), bank: await debits.view(booking, day, booking.bank_debit, who),
     // For every tap that asks the card: what is shown beside it, and the code that comes back with it (./paymentYes.js).
     // While its card is asked no other one can be given.
     yes: bankWait || again.asking(booking) ? {} : await require('./paymentYes').page(booking, day),
