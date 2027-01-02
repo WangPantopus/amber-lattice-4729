@@ -131,7 +131,14 @@ internal fun LocalRequestChip(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (chosen) PantopusIconImage(PantopusIcon.Check, null, size = 15.dp, strokeWidth = 2.4f, tint = ink)
-        Text(label, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = ink, modifier = Modifier.weight(1f, false))
+        Text(
+            label,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Medium,
+            color = ink,
+            modifier = Modifier.weight(1f, fill = false),
+        )
         if (needsLicense) PantopusIconImage(PantopusIcon.Lock, null, size = 13.dp, tint = PantopusColors.appTextSecondary)
     }
 }
