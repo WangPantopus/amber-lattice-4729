@@ -4,7 +4,7 @@
  * "This was already my customer": a business says that a sale was charged as one that Pantopus brought, and a person at Pantopus answers with yes or no.
  *
  *  - The question is a row of GigIncident with the type 'fee_case', one for each payment (subject payment:<id>). After a no it can be asked once more, in
- *    new words; after a yes never again. The database decides who was first (fee_case_ask, fee_case_decide; migration 20261231130665).
+ *    new words; after a yes never again. The database decides who was first (fee_case_ask, fee_case_decide; migration 20261231130739).
  *  - The button is there only where the sale would have cost the business less as one to its own customer, Pantopus's fee and the card's together. No rate
  *    is changed: the percent for its own customers is what stripeService.saleRate says, with the rate it had and its founding year as on the day of the sale.
  *  - A yes moves the money once (feeCorrection.js), and the customer's next sales are its own. Sales that are agreed already keep their fee.

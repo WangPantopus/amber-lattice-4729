@@ -305,8 +305,8 @@ private fun AddsUp(totals: StatementTotalsDto) {
         HorizontalDivider(color = PantopusColors.appBorderSubtle)
         MoneyValueRow("Card fees", MoneyText.money(-totals.cardFeeCents))
         HorizontalDivider(color = PantopusColors.appBorderSubtle)
-        if (totals.feeCorrectedCents > 0) {
-            MoneyValueRow("Fees corrected", "+ ${MoneyText.money(totals.feeCorrectedCents)}")
+        if (totals.feeCorrectedCents != 0) {
+            MoneyValueRow("Fees corrected", signedMoney(totals.feeCorrectedCents))
             HorizontalDivider(color = PantopusColors.appBorderSubtle)
         }
         MoneyValueRow("Yours", MoneyText.money(totals.yoursCents), bold = true)
@@ -330,6 +330,9 @@ private fun AddsUp(totals: StatementTotalsDto) {
     }
 }
 
+/** "+ $9.80"; after a later refund a corrected fee can be "− $0.67". */
+private fun signedMoney(cents: Int): String = (if (cents < 0) "− " else "+ ") + MoneyText.money(kotlin.math.abs(cents))
+
 /** The fees corrected in the month: their sales stay as they were, in the month they were made. */
 @Composable
 private fun FeeCorrections(corrections: List<StatementFeeCorrectionDto>) {
@@ -343,7 +346,7 @@ private fun FeeCorrections(corrections: List<StatementFeeCorrectionDto>) {
         corrections.forEach {
             MoneyValueRow(
                 it.what,
-                "+ ${MoneyText.money(it.cents)}",
+                signedMoney(it.cents),
                 sub = "Sold ${MoneyText.dayLabel(it.soldOn) ?: it.soldOn}, corrected ${MoneyText.dayLabel(it.on) ?: it.on}",
             )
         }

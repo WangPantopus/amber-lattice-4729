@@ -248,21 +248,24 @@ END $$;
 
 -- ── Afterwards ──────────────────────────────────────────────
 
--- A refund after a correction that went to the wallet. One line goes into settle_payment_refund_wallet before it compares and takes back; the rest of it, in
--- whichever newest form this database has, stays as it is.
+-- A refund after a correction that went to the wallet. These lines go into settle_payment_refund_wallet right before it compares with what it took back already;
+-- the rest of it, in whichever newest form this database has, stays as it is. Two forms are known: with a bank's disputes (20261231130656) and without.
+-- Anything else stops this file, and nothing of it is applied.
 DO $do$
 DECLARE
   definition text := pg_get_functiondef('public.settle_payment_refund_wallet(uuid)'::regprocedure);
-  line text := ' IF target<paid THEN RAISE EXCEPTION ''Refund recovery amount cannot regress''';
-  more text := ' -- A fee that was corrected after the payout (20261231130665): of both credits together only what an own sale would have left stays.' || chr(10)
+  compares text := 'IF target<paid THEN RAISE EXCEPTION ''Refund recovery amount cannot regress''';
+  place text := CASE WHEN position(' ELS' || compares IN definition) > 0 THEN ' IF p.dispute IS NOT NULL THEN' || chr(10) ELSE ' ' || compares END;
+  more text := ' -- A fee that was corrected after the payout (20261231130739): of both credits together only what an own sale would have left stays.' || chr(10)
     || ' IF credit.id IS NOT NULL AND p.metadata->''fee_correction''->>''paid''=''wallet'' THEN' || chr(10)
-    || '  target:=greatest(paid,credit.amount+(p.metadata->''fee_correction''->>''cents'')::bigint' || chr(10)
+    || '  target:=greatest(CASE WHEN to_jsonb(p)->>''dispute'' IS NULL THEN paid END,credit.amount+(p.metadata->''fee_correction''->>''cents'')::bigint' || chr(10)
     || '   -public.fee_correction_kept(p,p.metadata->''fee_correction'',coalesce(p.refunded_amount,0)));' || chr(10)
     || ' END IF;' || chr(10);
 BEGIN
-  IF (length(definition) - length(replace(definition, line, ''))) / length(line) <> 1 OR position('fee_correction' IN definition) > 0 THEN
+  IF (length(definition) - length(replace(definition, compares, ''))) / length(compares) <> 1 OR (length(definition) - length(replace(definition, place, ''))) / length(place) <> 1
+    OR position(place IN definition) > position(compares IN definition) OR position('fee_correction' IN definition) > 0 THEN
     RAISE EXCEPTION 'settle_payment_refund_wallet is not the one this migration knows'; END IF;
-  EXECUTE replace(definition, line, more || line);
+  EXECUTE replace(definition, place, more || place);
 END $do$;
 
 -- A correction stands for ever. Whoever writes the whole metadata as it was read before the correction keeps everything else they wrote.

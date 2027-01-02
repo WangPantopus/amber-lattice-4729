@@ -19,6 +19,9 @@ function monthName(month: string, withYear = true) {
   const [y, m] = month.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-US', { month: 'long', ...(withYear ? { year: 'numeric' } : {}), timeZone: 'UTC' });
 }
+/** "+ $9.80"; after a later refund it can be "− $0.67". */
+const signedCents = (cents: number) => `${cents < 0 ? '−' : '+'} ${formatCents(Math.abs(cents))}`;
+
 function shortDay(day: string) {
   return new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
@@ -177,7 +180,7 @@ export default function StatementView({ businessId }: { businessId: string }) {
               ['Pantopus kept', `− ${formatCents(t.pantopus_fee_cents)}`],
               ['Card fees', `− ${formatCents(t.card_fee_cents)}`],
               ...(t.tax_held_cents ? [['Sales tax Pantopus sends in', `− ${formatCents(t.tax_held_cents)}`]] : []),
-              ...(t.fee_corrected_cents ? [['Fees corrected', `+ ${formatCents(t.fee_corrected_cents)}`]] : []),
+              ...(t.fee_corrected_cents ? [['Fees corrected', signedCents(t.fee_corrected_cents)]] : []),
             ].map(([k, v]) => <div key={k} className="flex justify-between py-2.5"><dt className="text-app-text">{k}</dt><dd className="tabular-nums">{v}</dd></div>)}
             <div className="flex justify-between py-2.5 font-semibold"><dt>Yours</dt><dd className="tabular-nums">{formatCents(t.yours_cents)}</dd></div>
             <div className="py-2.5">
@@ -214,7 +217,7 @@ export default function StatementView({ businessId }: { businessId: string }) {
             {data.fee_corrections.map((c) => (
               <li key={c.payment_id} className="flex justify-between gap-3 py-2.5">
                 <span className="min-w-0 break-words text-app-text">{c.what} <span className="text-app-text-secondary">sold {shortDay(c.sold_on)}, corrected {shortDay(c.on)}</span></span>
-                <span className="tabular-nums">+ {formatCents(c.cents)}</span>
+                <span className="tabular-nums">{signedCents(c.cents)}</span>
               </li>
             ))}
           </ul>

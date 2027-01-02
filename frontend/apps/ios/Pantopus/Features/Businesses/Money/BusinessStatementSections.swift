@@ -14,6 +14,11 @@ private func money(_ cents: Int) -> String {
     BusinessMoneyFormat.money(cents)
 }
 
+/// "+ $9.80"; after a later refund a corrected fee can be "− $0.67".
+private func signedMoney(_ cents: Int) -> String {
+    "\(cents < 0 ? "−" : "+") \(money(abs(cents)))"
+}
+
 @MainActor
 private func card(@ViewBuilder _ content: () -> some View) -> some View {
     VStack(spacing: Spacing.s0, content: content)
@@ -219,8 +224,8 @@ struct StatementAddsUpSection: View {
             Line(id: "kept", label: "Pantopus kept", value: "− \(money(totals.pantopusFeeCents))"),
             Line(id: "cardFees", label: "Card fees", value: "− \(money(totals.cardFeeCents))")
         ]
-        if let corrected = totals.feeCorrectedCents, corrected > 0 {
-            lines.append(Line(id: "feeCorrected", label: "Fees corrected", value: "+ \(money(corrected))"))
+        if let corrected = totals.feeCorrectedCents, corrected != 0 {
+            lines.append(Line(id: "feeCorrected", label: "Fees corrected", value: signedMoney(corrected)))
         }
         lines += [
             Line(id: "yours", label: "Yours", value: money(totals.yoursCents), bold: true),
@@ -298,7 +303,7 @@ struct StatementFeeCorrectionsSection: View {
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                         }
                         Spacer(minLength: Spacing.s2)
-                        Text("+ \(money(correction.cents))")
+                        Text(signedMoney(correction.cents))
                             .font(.system(size: 16))
                             .monospacedDigit()
                             .foregroundStyle(Theme.Color.appText)

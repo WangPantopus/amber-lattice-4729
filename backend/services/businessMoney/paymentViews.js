@@ -98,7 +98,7 @@ function lines(row) {
     out.push({ key: 'card_fee', label: tipOnly ? 'Card fee on the tip' : 'Card fee', cents: -f.cardFee, text: `−${shared.money(f.cardFee)}` });
   }
   if (f.taxHeld) out.push({ key: 'tax_held', label: 'Sales tax Pantopus sends in', cents: -f.taxHeld, text: `−${shared.money(f.taxHeld)}` });
-  if (f.corrected) out.push({ key: 'fee_corrected', label: 'Fee corrected', cents: f.corrected, text: `+${shared.money(f.corrected)}` });
+  if (f.corrected) out.push({ key: 'fee_corrected', label: 'Fee corrected', cents: f.corrected, text: `${f.corrected < 0 ? '' : '+'}${shared.money(f.corrected)}` });
   out.push({ key: 'yours', label: 'Yours', cents: f.share, text: shared.money(f.share) });
   return out;
 }
