@@ -45,7 +45,7 @@ enum StripeFault {
 
     private static func bankSaidNo(_ step: Step) -> String {
         switch step {
-        case .approves: "Your bank didn't approve this. Try again or use another card."
+        case .approves: "This wasn't approved with your bank. Try again or use another card."
         case .savesCard: "Your card couldn't be saved. Try again or use another card."
         case .savesAccount: notLinked
         }

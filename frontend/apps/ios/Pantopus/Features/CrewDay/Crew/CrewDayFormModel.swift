@@ -120,6 +120,8 @@ final class CrewDayFormModel {
     private(set) var busy: String?
     let calendarReview = CrewDayCalendarReview()
     var problem: String?
+    /// What `problem` is about, while it is a price that homes still need.
+    private(set) var optionInUse: String?
     /// How often something was missing at a press: each time, the page goes to it.
     private(set) var asked = 0
     /// The terms the form started from, for as long as nobody changed them.
@@ -335,7 +337,7 @@ final class CrewDayFormModel {
             changed()
             return day.id
         } catch {
-            problem = behind ?? CrewDayErrors.message(error)
+            (problem, optionInUse) = (behind ?? CrewDayErrors.message(error), CrewDayErrors.optionInUse(error))
             await askTeamAgain(after: error)
             if teamRead.replacing { asked += 1 }
             return nil
