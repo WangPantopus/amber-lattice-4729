@@ -36,6 +36,7 @@ import {
 } from "@/components/scheduling/pillarTokens";
 import { toast } from "@/components/ui/toast-store";
 import { businessTabHref } from "@/components/business/workspaceTabs";
+import { useMe } from "@/lib/me";
 import { canReassign, ownerQueryString } from "./owners";
 import { formatRange, initials, viewerTz } from "./format";
 
