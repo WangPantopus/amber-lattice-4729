@@ -128,12 +128,16 @@ struct CrewDayReservationDTO: Decodable, Hashable {
         @Kept var label: String
     }
 
-    struct Alternative: Decodable, Hashable, Identifiable {
+    struct Alternative: Decodable, Hashable, Identifiable, CrewDayPriced {
         @Kept var id: String
         @Kept var crewName: String
         @Kept var whenText: String
         @Kept var workText: String
         @Kept var priceCents: Int
+        @KeptPart var knownTotalCents: Int?
+        @KeptPart var knownTaxCents: Int?
+        @KeptPart var beforeTaxCents: Int?
+        @KeptPart var priceConvention: String?
         @Kept var isFirst: Bool
         /// `possible`, `chosen`, `kept` or `over`.
         @Kept var state: String
@@ -152,6 +156,10 @@ struct CrewDayReservationDTO: Decodable, Hashable {
             case whenText = "when_text"
             case workText = "work_text"
             case priceCents = "price_cents"
+            case knownTotalCents = "total_cents"
+            case knownTaxCents = "tax_cents"
+            case beforeTaxCents = "price_before_tax_cents"
+            case priceConvention = "price_convention"
             case isFirst = "first"
             case stateText = "state_text"
             case rainText = "rain_text"

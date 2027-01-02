@@ -269,7 +269,13 @@ private struct CrewDayReservationStands: View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             Text(one.crewName).scaledFont(15.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
             CrewDayWhen(text: one.whenText, isOff: one.state == "over")
-            CrewDayRows(rows: [.init(label: one.workText, value: CrewDayMoney.text(one.priceCents), under: "Including tax")])
+            if !one.addsTax {
+                CrewDayRows(rows: [.init(label: one.workText, value: CrewDayMoney.text(one.priceCents), under: "Including tax")])
+            } else if one.isExact {
+                CrewDayRows(rows: CrewDayPriceRows.onTop(one, work: [one.workText]))
+            } else {
+                CrewDayWords(text: one.workText)
+            }
             if one.isFirst { CrewDayWords(text: "My first choice", isQuiet: true) }
             if let state = one.stateText { CrewDayChip(text: state, tone: one.state == "chosen" ? "info" : "neutral") }
             if let words = one.consentText, !words.isEmpty { agreed(words, to: one) }
