@@ -9,7 +9,10 @@
  *  - Two things have no such trace, so they are written down when they happen: a payment at Stripe that we have no record of (noteUnknown), and a hold whose
  *    records contradict each other (report, by services/marketplace/holdWatchman.js and services/deals/spend/taskWatchman.js).
  *  - Who has one and what they wrote is a row of GigIncident with the type 'money_case', one for each `subject` (payment:<id>, withdrawal:<id>, refund:<id>,
- *    event:<id>, intent:<Stripe's id>). Never on the payment: several money paths write its whole metadata.
+ *    event:<id>, return:<id>, intent:<Stripe's id>). Never on the payment: several money paths write its whole metadata.
+ *
+ *  - A return that a shop has back and whose refund hasn't gone out for three days is here too. Staff can settle it another way and say so (settle):
+ *    then nothing more is sent for it.
  *
  * Nothing here charges a card, lets a hold go, or gives money back. A refund that staff made at Stripe instead of ours can be closed here (close): Stripe's own
  * list says whether, and then whatever is left of the payment is paid out as usual. "Resolved" is what a person says: one that is still the same for us stays in sight below,
@@ -35,7 +38,7 @@ const RESOLVED_SHOWN = 14 * DAY;
 /** Stripe sends a message again for three days. Older ones than this belong to no open question. */
 const EVENTS_BACK = 60 * DAY;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SUBJECT = /^(?:(payment|withdrawal|refund|event):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})|(intent):(pi_[A-Za-z0-9_]{1,200}))$/;
+const SUBJECT = /^(?:(payment|withdrawal|refund|event|return):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})|(intent):(pi_[A-Za-z0-9_]{1,200}))$/;
 
 const KINDS = {
   capture_unknown: { title: 'A charge began, and nobody knows how it ended', next: 'The payout job asks Stripe each hour. If Stripe says it was charged and this stays here, our record never heard of it.' },
@@ -49,6 +52,8 @@ const KINDS = {
   hold_unclear: { title: 'A hold whose records contradict each other', next: 'The payment and the purchase or booking it was for don’t agree. Look at both, and at Stripe, before anything is let go or charged.' },
   withdrawal_unknown: { title: 'A withdrawal that left the wallet, with no transfer recorded', next: 'The payout job settles these each hour: it finds the transfer, sends it, or gives the money back. Never send it by hand before Stripe’s list was looked at.' },
   refund_open: { title: 'A refund that isn’t through', next: 'Until it is, the payment is neither given back nor paid out.', stopped: 'Nothing more is sent by itself. If the money is still owed, give it back at Stripe and then close this here. Until then the payment is neither given back nor paid out.', task: 'It is part of calling off a task, which ends only with our own refund: please don’t give it back at Stripe. If it doesn’t go through, whoever looks after Pantopus’s code finishes it together with the task.', disputed: 'The bank has a dispute on this payment, and that comes first: until it is over, nothing is given back and this can’t be closed. If the bank decides for the seller, this goes on here.' },
+  return_waits: { title: 'A shop has something back, and its refund hasn’t gone out', next: 'The shop’s wallet doesn’t have enough for it. It goes by itself once it does; until then the shop can’t withdraw that much. If you settle it with them another way, say so here, and nothing more is sent.',
+    stopped: 'It can’t go by itself: a refund of it failed, or something else was given back on this order since. Look at the payment at Stripe. If you gave it back there, or settled it another way, say so here, and nothing more is sent.' },
   release_open: { title: 'Letting a card hold go that isn’t through', next: 'Nobody was charged. Until it is through, the customer’s bank still shows the hold.' },
   event_failed: { title: 'A message from Stripe that we couldn’t take in', next: 'Stripe sends it again for three days. What it says may be missing on our side.' },
   unknown_held: { title: 'Stripe holds a card for a payment we have no record of', next: 'Somebody may see this hold at their bank, and nothing of ours would ever charge it or let it go.' },
@@ -179,6 +184,18 @@ async function problems(only = null, now = Date.now()) {
         ...(missing.has(r.id) ? { part: missing.get(r.id), turned: latest(r.created_at, ...require('./disputeDesk').entriesOf(r.payment.dispute).map((one) => one.closed_at)) } : {}) }));
     });
   }
+  if (wants('return')) {
+    // What a shop has back: three days after it pressed (due_at), while nobody settled it by hand (businessCommerce/orderReturns.js).
+    collect('returns', () => one(db.from('AgentRequest').select('id, user_id, subject, outcome, due_at')).eq('kind', 'order_return').eq('status', 'waiting').eq('outcome->>state', 'refunding').is('outcome->hand', null).lte('due_at', ago(0)).order('due_at'), async (list) => {
+      const orders = await byId('BusinessOrder', 'id, payment_id', list.map((r) => r.outcome.order_id));
+      const paid = await byId('Payment', PAYMENT, [...orders.values()].map((order) => order.payment_id));
+      return list.map((r) => {
+        const payment = paid.get(orders.get(r.outcome.order_id)?.payment_id);
+        return { ...(payment ? ofPayment('return_waits', payment, {}) : { sold: SOLD.catalog_order, payer_id: r.user_id, payee_id: r.subject.id }), subject: `return:${r.id}`, kind: 'return_waits', cents: r.outcome.back.cents, since: r.outcome.back.at, settles: true,
+          ...(r.outcome.wait?.why === 'balance' ? {} : { stopped: true }) };
+      });
+    });
+  }
   if (wants('event')) {
     collect('messages', () => one(db.from('StripeWebhookEvent').select('id, event_type, created_at, stripe_event_id, object_id:event_data->object->>id, intent_id:event_data->object->>payment_intent, amount:event_data->object->amount, total:event_data->object->amount_total, paid:event_data->object->amount_paid, currency:event_data->object->>currency'))
       .eq('processed', false).or(MONEY_EVENTS.map((name) => `event_type.like.${name}.*`).join(',')).lte('created_at', ago(HOUR)).gte('created_at', ago(EVENTS_BACK)).order('created_at'),
@@ -267,7 +284,7 @@ async function list({ adminId, find = null }, now = Date.now()) {
       payer: name(what.payer_id) || (what.guest ? 'A guest' : null), payee: name(what.payee_id), gig_id: what.gig_id || null, payment_id: what.payment_id || null, intent_id: what.intent_id || null, event: what.event || null,
       owner: owner ? { id: owner, name: member(owner), you: same(owner, adminId) } : null,
       log: logOf(row).map((step) => ({ did: step.did, by: member(step.by), at: step.at, note: step.note || null })),
-      can: !open ? ['reopen'] : [...(same(owner, adminId) ? [] : ['take']), ...(!owner || same(owner, adminId) ? [...(problem?.closes ? ['close'] : []), 'resolve'] : [])],
+      can: !open ? ['reopen'] : [...(same(owner, adminId) ? [] : ['take']), ...(!owner || same(owner, adminId) ? [...(problem?.closes ? ['close'] : []), problem?.settles ? 'settle' : 'resolve'] : [])],
     };
   };
   const at = (one) => Date.parse(one.since) || 0;
@@ -290,7 +307,7 @@ async function snapshot(subject) {
   const problem = found.get(subject) || (row ? (await written([row])).get(subject) : null);
   if (!problem) return null;
   const { reported, reported_since } = parsed(row?.description);
-  return JSON.stringify(Object.fromEntries(Object.entries({ ...problem, reported, reported_since }).filter(([key, value]) => !['subject', 'written', 'turned', 'closes', 'stopped', 'task', 'disputed'].includes(key) && value != null)));
+  return JSON.stringify(Object.fromEntries(Object.entries({ ...problem, reported, reported_since }).filter(([key, value]) => !['subject', 'written', 'turned', 'closes', 'settles', 'stopped', 'task', 'disputed'].includes(key) && value != null)));
 }
 /** The row that keeps who has it. Made when somebody first does something with it; the same press twice makes one. */
 async function ensure(subject, description) {
@@ -335,6 +352,8 @@ async function resolve({ subject, adminId, note, kind }) {
   if (say.length < 5 || say.length > 500) throw fail('NOTE', 'Write how it ended, in 5 to 500 letters.', 400);
   const again = (row) => { const last = logOf(row).pop(); return row?.status === 'resolved' && same(row.resolved_by, adminId) && last?.did === 'resolved' && last.note === say; };
   const item = await oneOf(subject, adminId);
+  // Written down alone it would still keep the shop's money.
+  if (item.can.includes('settle')) throw fail('CHANGED', 'This has changed. Look at it again.');
   const before = await rowOf(subject);
   if (item.state !== 'open') { if (again(before)) return before; throw fail('CLOSED', 'This is resolved already.'); }
   if (item.kind !== kind) throw fail('CHANGED', 'This has changed. Look at it again.');
@@ -385,6 +404,31 @@ async function close({ subject, adminId }) {
     if (done) return done;
   }
   throw unavailable('close');
+}
+
+/**
+ * A return whose refund staff settled another way, with how: from here nothing more is sent for it, the shop's money is free, and the return ends
+ * (orderReturns.settleByHand). Nobody is told the words but staff. The same press again answers the same, and finishes what was cut off.
+ */
+async function settle({ subject, adminId, note }) {
+  const key = keyOf(subject);
+  if (key?.table !== 'return') throw fail('NOT_FOUND', 'This could not be found.', 404);
+  const say = String(note || '').trim();
+  if (say.length < 5 || say.length > 500) throw fail('NOTE', 'Write how it ended, in 5 to 500 letters.', 400);
+  const before = await rowOf(subject);
+  if (before?.status === 'open' && before.owner_user_id && !same(before.owner_user_id, adminId)) throw await nowWith(before);
+  const settled = (row) => logOf(row).some((one) => one.did === 'settled');
+  if (settled(before)) return before;
+  // Kept now: once it is settled our records don't show it any more.
+  const description = await snapshot(subject);
+  await require('./businessCommerce/orderReturns').settleByHand(key.id, { adminId });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const row = await rowOf(subject) || await ensure(subject, description || JSON.stringify({ kind: 'return_waits' }));
+    if (settled(row)) return row;
+    const done = await change(row, { owner_user_id: adminId, status: 'resolved', resolved_at: new Date().toISOString(), resolved_by: adminId, ...(description ? { description } : {}), resolution: step(row, 'settled', adminId, say) });
+    if (done) return done;
+  }
+  throw unavailable('settle');
 }
 
 // ── What the bank says ─────────────────────────────────────────
@@ -504,4 +548,4 @@ async function noteGone(intent) {
   } catch (err) { logger.warn('A hold that ended stays on the staff’s list', { intentId: intent?.id, error: err.message }); }
 }
 
-module.exports = { list, oneOf, take, resolve, close, reopen, bank, report, noteUnknown, noteGone };
+module.exports = { list, oneOf, take, resolve, close, settle, reopen, bank, report, noteUnknown, noteGone };

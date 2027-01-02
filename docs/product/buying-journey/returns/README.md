@@ -27,10 +27,12 @@ wrong orders keep their own way, "Something was wrong". This is the one list for
 10. Three days to answer. A no needs a reason. No answer is no yes: the customer is shown the way to Pantopus, and nothing is paid.
 11. **Money goes back only after the shop says it has the thing back**, in one step: how it is, whether it goes on sale again, and all of the amount
     or a part. A part needs a reason, and can have a photo. The customer reads both, and can write to Pantopus.
-12. Two presses, a lost answer or two people give one refund, and put things back in stock once. A refund that failed leaves the return open.
+12. Two presses, a lost answer or two people give one refund, and put things back in stock once. A refund that failed leaves the return open. If
+    anything else was given back on the order since the shop pressed, it isn't sent by itself. After three days staff hear of it; they can settle it
+    another way and say so, and then nothing more is sent.
 13. Ten days after "I sent it" without a word from the shop, the customer is shown the way to Pantopus. The shop can still refund.
 14. A refund asked for under "Something was wrong" is answered first.
-15. While a return is open, the order's own refund button rests: the return is the way to give money back.
+15. While a return is open, the order's own refund button rests, and the server refuses such a refund: the return is the way to give money back.
 16. Who may refund may answer a return. Notices to both name no person, item or amount.
 
 ## Left for later

@@ -58,12 +58,15 @@ async function sendBusinessWalletToPayoutAccount(businessId) {
     // Only into a payout account Stripe has enabled; until then the money waits (sendWaitingBusinessPayouts).
     const account = await getBusinessPayoutAccount(businessId);
     if (!account?.payouts_enabled) return 0;
-    const [wallet, hold, owed] = await Promise.all([
+    // All that walletService.withdraw keeps in the wallet: with any of it left out, it would refuse the whole payout, each hour.
+    const [wallet, hold, owed, rewards, returns] = await Promise.all([
       walletService.getWallet(businessId),
       walletService.getDisputeHold(businessId),
       walletService.getOpenDebt(businessId),
+      require('../services/campaignMoney/earn').rewardHold(businessId, { fresh: true }),
+      require('../services/businessMoney/afterPayout').heldForReturns(businessId),
     ]);
-    const amount = Number(wallet?.balance || 0) - hold.cents - owed;
+    const amount = Number(wallet?.balance || 0) - hold.cents - owed - rewards.cents - returns.cents;
     if (amount < 100) return 0;
     // A transfer comes out of the platform's available balance at Stripe. While a payment's funds are still clearing
     // there the transfer is refused, and every refused try wrote a withdrawal and its reversal into the wallet's

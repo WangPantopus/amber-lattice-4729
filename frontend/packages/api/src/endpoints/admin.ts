@@ -1197,7 +1197,7 @@ export async function lookAtTaskBooking(id: string, note: string): Promise<{ boo
 }
 /** Money whose owner or outcome nobody knows (backend/services/moneyCases.js). `cleared`: open, and nothing is wrong any more. `still`: resolved, and our records still say the same. */
 export interface OpenMoneyRow {
-  /** What it is about: 'payment:<id>', 'withdrawal:<id>', 'refund:<id>', 'event:<id>' or 'intent:<Stripe's id>'. */
+  /** What it is about: 'payment:<id>', 'withdrawal:<id>', 'refund:<id>', 'event:<id>', 'return:<id>' or 'intent:<Stripe's id>'. */
   subject: string;
   kind: string;
   state: 'open' | 'resolved';
@@ -1218,8 +1218,8 @@ export interface OpenMoneyRow {
   intent_id: string | null;
   event: string | null;
   owner: { id: string; name: string; you: boolean } | null;
-  log: { did: 'taken' | 'resolved' | 'reopened' | 'closed'; by: string; at: string; note: string | null }[];
-  can: ('take' | 'close' | 'resolve' | 'reopen')[];
+  log: { did: 'taken' | 'resolved' | 'reopened' | 'closed' | 'settled'; by: string; at: string; note: string | null }[];
+  can: ('take' | 'close' | 'settle' | 'resolve' | 'reopen')[];
 }
 /** The open ones, the oldest first, then the resolved ones of the last two weeks and those that are still the same for us. `more`: there are more than fit. */
 export async function getOpenMoney(subject?: string | null): Promise<{ open: OpenMoneyRow[]; resolved: OpenMoneyRow[]; more: boolean }> {
@@ -1229,8 +1229,8 @@ export async function getOpenMoney(subject?: string | null): Promise<{ open: Ope
 export async function askBankAboutMoney(subject: string): Promise<{ text: string; known: boolean; until: string | null; asked_at: string }> {
   return get('/api/admin/payment-ops/open-money/bank', { subject });
 }
-/** `from`: who had it on the page. `kind`: what was wrong on the page. No money moves. `close`: staff gave it back at Stripe, so our own refund isn't sent any more; Stripe's own list decides. */
-export async function actOnOpenMoney(subject: string, step: { action: 'take'; from: string | null } | { action: 'resolve'; note: string; kind: string } | { action: 'close' } | { action: 'reopen' }): Promise<{ item: OpenMoneyRow }> {
+/** `from`: who had it on the page. `kind`: what was wrong on the page. No money moves. `close`: staff gave it back at Stripe, so our own refund isn't sent any more; Stripe's own list decides. `settle`: a return's refund was settled another way, so nothing more is sent for it. */
+export async function actOnOpenMoney(subject: string, step: { action: 'take'; from: string | null } | { action: 'resolve'; note: string; kind: string } | { action: 'close' } | { action: 'settle'; note: string } | { action: 'reopen' }): Promise<{ item: OpenMoneyRow }> {
   return post('/api/admin/payment-ops/open-money', { subject, ...step });
 }
 /** A request that waits for a decision: one of the two said that something is wrong. `stop`: why nothing can be decided right now. */

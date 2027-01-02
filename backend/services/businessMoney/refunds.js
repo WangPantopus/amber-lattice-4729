@@ -481,7 +481,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
       // Paid out, perhaps this very second: only from money the shop's wallet has, and never without saying what was refunded before.
       const now = await readPayment(payment.id);
       if (!paidOut.isPaidOut(now)) throw err;
-      await paidOut.assertCovered(now, amount ?? left);
+      await paidOut.assertCovered(now, amount ?? left, { returnId: afterPayout });
       if (refundedBefore === null) throw refundedSince();
       return create(false);
     });

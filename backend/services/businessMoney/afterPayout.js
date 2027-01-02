@@ -5,7 +5,9 @@
  *
  *  - What settle_payment_refund_wallet will take back from the shop's wallet is worked out here beforehand, by its own two rules, and nowhere else.
  *  - It is there when the wallet isn't frozen, nothing is owed, and what isn't held for a dispute or a tax ID covers it.
- *  - What a return waits for can't be withdrawn meanwhile (walletService.withdraw).
+ *  - What a return waits for can't be withdrawn or paid out meanwhile (walletService.withdraw, jobs/processPendingTransfers.js).
+ *  - Two returns at once share the wallet in the order the shop pressed: a later one never takes what an earlier one is about to. One that
+ *    already waits for more money holds up nobody.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -45,18 +47,15 @@ async function freeBalance(userId) {
   return !wallet || wallet.frozen ? 0 : Math.max(0, Number(wallet.balance || 0) - hold.cents - rewards.cents);
 }
 
-/** Refuses a refund the shop's wallet doesn't cover (409 RETURN_WAITS, `shortCents`), or one that can't be worked out. */
-async function assertCovered(payment, cents) {
-  const needs = await takenBack(payment, cents).catch((err) => { throw err.statusCode ? err : unavailable(); });
-  if (needs === null) throw Object.assign(new Error('Pantopus has to look at this refund.'), { statusCode: 409, code: 'REFUND_NEEDS_PANTOPUS' });
-  const free = await freeBalance(payment.payee_id);
-  if (free < needs) throw Object.assign(new Error('The refund waits for the balance.'), { statusCode: 409, code: 'RETURN_WAITS', shortCents: needs - free });
-}
+/** The returns this shop has back whose refund still goes by itself. */
+const openReturns = (userId) => one(supabaseAdmin.from('AgentRequest').select('id, outcome').eq('kind', 'order_return').eq('status', 'waiting').eq('subject->>id', userId).eq('outcome->>state', 'refunding')
+  .is('outcome->hand', null).limit(500));
+// While Stripe has yet to answer, the wallet still has the money.
+const stillThere = (payment) => isPaidOut(payment) || (payment?.payment_status === 'refund_pending' && isPaidOut({ ...payment, payment_status: 'transferred' }));
 
-/** What the returns this person's shop has back still need from the wallet: not withdrawable until they are refunded. */
-async function heldForReturns(userId) {
-  const rows = await one(supabaseAdmin.from('AgentRequest').select('outcome').eq('kind', 'order_return').eq('status', 'waiting').eq('subject->>id', userId).eq('outcome->>state', 'refunding').limit(500));
-  if (!rows.length) return { cents: 0, count: 0 };
+/** What these returns still need from the wallet, in cents. */
+async function needsOf(rows) {
+  if (!rows.length) return 0;
   const orders = await one(supabaseAdmin.from('BusinessOrder').select('id, payment_id').in('id', rows.map((row) => row.outcome.order_id)));
   const paymentIds = orders.map((order) => order.payment_id).filter(Boolean);
   const payments = paymentIds.length ? await one(supabaseAdmin.from('Payment').select('*').in('id', paymentIds)) : [];
@@ -64,9 +63,30 @@ async function heldForReturns(userId) {
   for (const { outcome } of rows) {
     const payment = payments.find((row) => row.id === orders.find((order) => order.id === outcome.order_id)?.payment_id);
     // Not known exactly: never too little, the whole refund.
-    if (isPaidOut(payment)) cents += (await takenBack(payment, Math.min(outcome.back.cents, payment.amount_total - (payment.refunded_amount || 0)))) ?? outcome.back.cents; // eslint-disable-line no-await-in-loop -- few
+    if (stillThere(payment)) cents += (await takenBack(payment, Math.min(outcome.back.cents, payment.amount_total - (payment.refunded_amount || 0)))) ?? outcome.back.cents; // eslint-disable-line no-await-in-loop -- few
   }
-  return { cents, count: rows.length };
+  return cents;
+}
+
+/**
+ * Refuses a refund the shop's wallet doesn't cover (409 RETURN_WAITS, `shortCents`), or one that can't be worked out. `returnId`: the return it
+ * is for; what earlier ones are about to take isn't free for it.
+ */
+async function assertCovered(payment, cents, { returnId = null } = {}) {
+  const needs = await takenBack(payment, cents).catch((err) => { throw err.statusCode ? err : unavailable(); });
+  if (needs === null) throw Object.assign(new Error('Pantopus has to look at this refund.'), { statusCode: 409, code: 'REFUND_NEEDS_PANTOPUS' });
+  const rows = await openReturns(payment.payee_id);
+  const mine = rows.find((row) => row.id === returnId);
+  const before = (row) => Date.parse(row.outcome.back.at) - Date.parse(mine.outcome.back.at) || (row.id < mine.id ? -1 : 1);
+  const earlier = mine ? await needsOf(rows.filter((row) => row !== mine && !['balance', 'pantopus'].includes(row.outcome.wait?.why) && before(row) < 0)) : 0;
+  const free = Math.max(0, await freeBalance(payment.payee_id) - earlier);
+  if (free < needs) throw Object.assign(new Error('The refund waits for the balance.'), { statusCode: 409, code: 'RETURN_WAITS', shortCents: needs - free });
+}
+
+/** What the returns this person's shop has back still need from the wallet: not withdrawable until they are refunded. */
+async function heldForReturns(userId) {
+  const rows = await openReturns(userId);
+  return { cents: await needsOf(rows), count: rows.length };
 }
 
 module.exports = { isPaidOut, takenBack, freeBalance, assertCovered, heldForReturns };

@@ -1482,8 +1482,13 @@ async function refund(order, { askId = null, ...asked }) {
   if (!UUID.test(String(asked.clientRequestId || ''))) throw invalid('client_request_id', 'This refund could not be started. Reload and try again.');
   const seen = asked.expectedRefundedCents ?? null;
   if (seen !== null && !(Number.isSafeInteger(seen) && seen >= 0)) throw invalid('expected_refunded_cents', 'This refund could not be started. Reload and try again.');
-  // One of them at a time: the shop has something back, and its money is going (orderReturns.js).
-  if (await require('./orderReturns').isRefunding(order)) throw fail(409, 'RETURN_BEING_REFUNDED', 'A return of this order is being refunded right now. Look again in a moment.');
+  // One of them at a time: while something comes back, its refund is made there (orderReturns.js). What they asked for under "Something was wrong" is
+  // answered first, and a refund that was begun before is only finished.
+  const back = await require('./orderReturns').openStateOf(order);
+  if (back === 'refunding') throw fail(409, 'RETURN_BEING_REFUNDED', 'A return of this order is being refunded right now. Look again in a moment.');
+  if (back && !askId && !(await steps.isKnownRefund(order, order.payment_id ? await payments.readPayment(order.payment_id) : null, String(asked.clientRequestId).toLowerCase()))) {
+    throw fail(409, 'RETURN_OPEN', 'The customer is sending something back. Refund it there, once you have it.');
+  }
   if (!askId) return refundOnce(order, asked);
   // Started from what the customer asked for (orderHelp.js): only while they still ask for it.
   const key = String(asked.clientRequestId).toLowerCase();

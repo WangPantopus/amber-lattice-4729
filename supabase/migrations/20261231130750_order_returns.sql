@@ -3,6 +3,7 @@
 --   2. restock_order_return puts what came back into stock again: once for a return, and only what the shop marked.
 --   3. begin_order_return_refund: "I have it back" stands under the order's lock, and never beside a refund asked for under "Something was wrong".
 --   4. finish_order_return: what was refunded for it stands on the order ("returns"), once, and stays there without a name or a word when the account goes.
+--      Also for one that staff settled by hand (`p_hand`): then with what was given back since, which can be nothing.
 --   5. A photo of what came back is written down as due to be deleted until it is kept, and again when its return is deleted.
 -- The return itself is one "AgentRequest" for each order, kind `order_return` (services/businessCommerce/orderReturns.js). No new table, no backfill.
 -- Backwards compatible: yes. Three nullable columns, and functions nothing calls yet.
@@ -62,7 +63,7 @@ CREATE TRIGGER order_item_returnable_fixed BEFORE UPDATE ON public."BusinessOrde
 -- The shop has it back: from here the return's money goes, and nothing else of this order's does. `p_seen`: the request as that person's screen read it.
 CREATE OR REPLACE FUNCTION public.begin_order_return_refund(p_order_id uuid, p_request_id uuid, p_seen timestamptz, p_back jsonb)
 RETURNS jsonb LANGUAGE plpgsql SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
-DECLARE o public."BusinessOrder"; q public."AgentRequest";
+DECLARE o public."BusinessOrder"; q public."AgentRequest"; v_given integer;
 BEGIN
   SELECT * INTO o FROM public."BusinessOrder" WHERE id = p_order_id FOR UPDATE;
   IF NOT FOUND OR o.status <> 'completed' THEN RETURN jsonb_build_object('ok', false, 'error', 'MOVED_ON'); END IF;
@@ -75,6 +76,11 @@ BEGIN
   -- Not locked: order_refund_ask_alone waits for the order's lock, so one of the two always sees the other.
   PERFORM 1 FROM public."AgentRequest" r WHERE r.user_id = q.user_id AND r.kind = 'refund_ask' AND r.status = 'waiting' AND r.outcome->>'order_id' = o.id::text;
   IF FOUND THEN RETURN jsonb_build_object('ok', false, 'error', 'ASKED_FIRST'); END IF;
+  -- What had gone back when they pressed stays with the return: every try of its refund says it again, so that one made by hand since is never
+  -- paid a second time. More went back while they looked: they look again.
+  SELECT coalesce((SELECT p.refunded_amount FROM public."Payment" p WHERE p.id = o.payment_id), 0)
+       + coalesce((SELECT sum(l.amount_cents) FROM public."BusinessGiftCardLedger" l WHERE l.order_id = o.id AND l.entry_kind = 'refund_credit'), 0) INTO v_given;
+  IF v_given IS DISTINCT FROM (p_back->>'seen')::integer THEN RETURN jsonb_build_object('ok', false, 'error', 'MOVED_ON'); END IF;
   UPDATE public."AgentRequest" SET outcome = outcome || jsonb_build_object('state', 'refunding', 'back', p_back - 'restocked_at'), due_at = now() + interval '3 days', updated_at = clock_timestamp() WHERE id = q.id;
   RETURN jsonb_build_object('ok', true, 'changed', true);
 END $$;
@@ -94,7 +100,7 @@ CREATE TRIGGER order_refund_ask_alone BEFORE INSERT OR UPDATE ON public."AgentRe
   WHEN (NEW.kind = 'refund_ask' AND NEW.status = 'waiting') EXECUTE FUNCTION public.order_refund_ask_alone();
 
 -- Its money went back: the return is over, and the order keeps what and how much. Once, however often it is said.
-CREATE OR REPLACE FUNCTION public.finish_order_return(p_order_id uuid, p_request_id uuid, p_refund_id uuid, p_cents integer)
+CREATE OR REPLACE FUNCTION public.finish_order_return(p_order_id uuid, p_request_id uuid, p_refund_id uuid, p_cents integer, p_hand boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE o public."BusinessOrder"; q public."AgentRequest"; v_now timestamptz := clock_timestamp();
 BEGIN
@@ -102,11 +108,13 @@ BEGIN
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'error', 'ORDER_NOT_FOUND'); END IF;
   SELECT * INTO q FROM public."AgentRequest" WHERE id = p_request_id AND kind = 'order_return' AND outcome->>'order_id' = o.id::text FOR UPDATE;
   IF o.returns @> jsonb_build_array(jsonb_build_object('refund', p_refund_id)) THEN RETURN jsonb_build_object('ok', true, 'changed', false); END IF;
-  IF q.id IS NULL OR q.outcome->>'state' IS DISTINCT FROM 'refunding' OR p_cents IS NULL OR p_cents < 1 THEN RETURN jsonb_build_object('ok', false, 'error', 'NOT_BACK'); END IF;
-  UPDATE public."BusinessOrder" SET returns = coalesce(returns, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('refund', p_refund_id, 'state', 'refunded',
+  IF q.id IS NULL OR q.outcome->>'state' IS DISTINCT FROM 'refunding' OR p_cents IS NULL OR p_cents < (CASE WHEN p_hand THEN 0 ELSE 1 END)
+    OR p_hand IS DISTINCT FROM (q.outcome ? 'hand') THEN RETURN jsonb_build_object('ok', false, 'error', 'NOT_BACK'); END IF;
+  UPDATE public."BusinessOrder" SET returns = coalesce(returns, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('refund', p_refund_id, 'state', CASE WHEN p_cents > 0 THEN 'refunded' ELSE 'returned' END,
       'items', q.outcome->'items', 'cents', p_cents, 'at', v_now)) WHERE id = o.id;
   UPDATE public."AgentRequest" SET status = 'done', closed_at = v_now, updated_at = v_now,
-      outcome = (outcome - 'wait') || jsonb_build_object('state', 'refunded', 'refunded', jsonb_build_object('cents', p_cents, 'at', v_now)) WHERE id = q.id;
+      outcome = (outcome - 'wait') || CASE WHEN p_cents > 0 THEN jsonb_build_object('state', 'refunded', 'refunded', jsonb_build_object('cents', p_cents, 'at', v_now))
+        ELSE jsonb_build_object('state', 'ended') END WHERE id = q.id;
   RETURN jsonb_build_object('ok', true, 'changed', true);
 END $$;
 
@@ -121,7 +129,7 @@ BEGIN
   SELECT * INTO q FROM public."AgentRequest" WHERE id = p_request_id AND kind = 'order_return' AND outcome->>'order_id' = o.id::text FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'error', 'RETURN_NOT_FOUND'); END IF;
   IF q.outcome->'back' ? 'restocked_at' THEN RETURN jsonb_build_object('ok', true, 'changed', false); END IF;
-  IF q.outcome->>'state' NOT IN ('refunding', 'refunded') OR (q.outcome->'back'->'restock') IS DISTINCT FROM 'true'::jsonb THEN
+  IF q.outcome->>'state' NOT IN ('refunding', 'refunded', 'ended') OR (q.outcome->'back'->'restock') IS DISTINCT FROM 'true'::jsonb THEN
     RETURN jsonb_build_object('ok', false, 'error', 'NOT_BACK'); END IF;
   PERFORM 1 FROM public."BusinessCatalogItem" c WHERE c.id IN (SELECT i.catalog_item_id FROM public."BusinessOrderItem" i WHERE i.order_id = o.id) ORDER BY c.id FOR UPDATE;
   SELECT jsonb_agg(jsonb_build_object('catalog_item_id', i.catalog_item_id, 'quantity', least(l.quantity, i.quantity), 'selected_modifiers', i.selected_modifiers))
@@ -182,7 +190,7 @@ CREATE TRIGGER order_return_photo_due AFTER UPDATE OR DELETE ON public."AgentReq
 -- The requests that wait at a business, as for a refund or a table.
 CREATE INDEX IF NOT EXISTS agent_request_order_return_idx ON public."AgentRequest" ((subject->>'id'), due_at) WHERE kind = 'order_return';
 
-REVOKE ALL ON FUNCTION public.begin_order_return_refund(uuid, uuid, timestamptz, jsonb), public.restock_order_return(uuid, uuid), public.finish_order_return(uuid, uuid, uuid, integer), public.note_return_photo(uuid, text), public.order_return_terms(), public.order_item_returnable(),
+REVOKE ALL ON FUNCTION public.begin_order_return_refund(uuid, uuid, timestamptz, jsonb), public.restock_order_return(uuid, uuid), public.finish_order_return(uuid, uuid, uuid, integer, boolean), public.note_return_photo(uuid, text), public.order_return_terms(), public.order_item_returnable(),
   public.order_return_photo_due(), public.order_refund_ask_alone() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.begin_order_return_refund(uuid, uuid, timestamptz, jsonb), public.restock_order_return(uuid, uuid), public.finish_order_return(uuid, uuid, uuid, integer), public.note_return_photo(uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.begin_order_return_refund(uuid, uuid, timestamptz, jsonb), public.restock_order_return(uuid, uuid), public.finish_order_return(uuid, uuid, uuid, integer, boolean), public.note_return_photo(uuid, text) TO service_role;
 COMMIT;

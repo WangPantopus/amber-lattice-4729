@@ -7,12 +7,14 @@
  * A return is one AgentRequest row for each order (origin `nudge`, kind `order_return`), its id made from the order's, so there is never
  * a second one open. Its person is the customer, its subject the shop.
  *
- *   outcome: { order_id, state: asked|accepted|sent|refunding|refunded|declined|timed_out|expired|taken_back|ended, asks, items: [{ line, quantity }], cents,
+ *   outcome: { order_id, state: asked|accepted|sent|refunding|refunded|declined|timed_out|expired|taken_back|ended, asks, items: [{ line, quantity }], cents, given,
  *              reason, words, way: mail|in_person, asked_at, answered_by, answered_at, note, sent: { carrier, number, at }, quiet_at, photo,
- *              back: { key, by, at, condition, restock, cents, all, note, restocked_at }, wait: { why, short, at }, refunded: { cents, at } }
+ *              back: { key, by, at, condition, restock, cents, all, seen, note, restocked_at, tried_at }, wait: { why, short, at }, staff_told, hand: { at, by }, refunded: { cents, at } }
  *
  *  - Money goes back only once the shop says it has the thing back: that stands first, under the order's lock (begin_order_return_refund), then the
  *    refund goes, by one id for good. What it doesn't get to, the round of every five minutes finishes.
+ *  - What had gone back of the order when they pressed (`back.seen`) goes with every try of the refund. Anything given back beside it since stops
+ *    the refund for a person. Staff hear of one that hasn't gone out after three days, and can end it as settled by hand (services/moneyCases.js).
  *  - After the shop was paid out, only from money its wallet has (businessMoney/afterPayout.js). Until then the return waits.
  *  - What came back stands on the order (`returns`, finish_order_return), so the same thing is never refunded twice, here or as left out.
  *  - Notices name no person, item or amount. Where to send it is read anew from the shop's own place, for the customer alone, while the return is on its way.
@@ -245,7 +247,7 @@ async function buyerView(order, { request, items, left, card, now, refundAsked, 
     case 'timed_out':
       return { ...base, progress: [], title: outcome.sent ? `${name} didn’t say that it came` : `${name} didn’t answer in time`, line: 'Nothing was paid. Pantopus can look at it.', actions: [write(order)] };
     case 'expired':
-      return { ...base, progress: [], title: 'This return is over', line: `It wasn’t ${outcome.way === 'mail' ? 'sent' : 'brought back'} in time, so nothing was refunded.`, actions: [write(order)] };
+      return { ...base, progress: [], title: 'This return is over', line: `${name} didn’t say that it came back in time, so nothing was refunded.`, actions: [write(order)] };
     default:
       return { ...base, progress: [], title: 'This return is over', line: 'This order’s money went back another way.' };
   }
@@ -293,11 +295,12 @@ function shopView(order, { request, items, left, first, zone, stock, finance, no
       refund_note: `${left.card > 0 ? `To the card ${first} paid with.` : `To the gift card ${first} paid with.`}${goods > 0 && left.card > 0 ? ' Pantopus gives back its fee on what you refund.' : ''}` };
   };
   const cameBack = refundAsked ? [] : [button('came_back', 'I have it back', { style: 'filled' })];
-  const answerFirst = refundAsked ? ['Answer the refund they asked for first.'] : [];
+  const since = left.given - (outcome.given ?? left.given);
+  const answerFirst = [...(since > 0 ? [`${money(since)} was refunded on this order since they asked.`] : []), ...(refundAsked ? ['Answer the refund they asked for first.'] : [])];
   switch (state) {
     case 'asked':
       return { ...out, title: `${first} wants to send something back`, line: `Answer by ${day(request.due_at, zone)}.`, facts: [`Inside your ${order.return_terms?.days} days. ${byMail ? `Comes by mail; ${order.return_terms?.postage === 'shop' ? 'you pay' : `${first} pays`} the postage.` : `${first} brings it to you.`}`,
-        'You refund only once you have it back and have looked at it.', `If you don’t answer, ${first} can ask Pantopus to look at it.`],
+        ...answerFirst, 'You refund only once you have it back and have looked at it.', `If you don’t answer, ${first} can ask Pantopus to look at it.`],
       actions: [button('accept_return', byMail ? 'Yes, send it back' : 'Yes, bring it back', { style: 'filled' }), button('decline_return', 'Say no')] };
     case 'accepted':
       return { ...out, ...back(), title: 'You said yes', line: `${first} ${byMail ? 'mails' : 'brings'} it back by ${day(request.due_at, zone)}.`,
@@ -317,7 +320,7 @@ function shopView(order, { request, items, left, first, zone, stock, finance, no
     case 'timed_out':
       return { ...out, title: outcome.sent ? 'Nobody said that this return came' : 'This return wasn’t answered in time', line: 'Pantopus looks at it if the customer asks.' };
     case 'expired':
-      return { ...out, title: 'It wasn’t sent back in time', line: 'Nothing is refunded.' };
+      return { ...out, title: 'This return is over', line: 'It wasn’t marked as back in time, so nothing is refunded.' };
     default:
       // Kept after all, or its money went back another way.
       return null;
@@ -389,7 +392,8 @@ async function change(order, next) {
 const changed = (order) => require('./orderEvents').helpChanged(order).catch((err) => logger.warn('order_returns.screens_not_told', { orderId: order.id, error: err.message }));
 
 /** `body`: { items: [{ id, quantity }], reason, words?, way }. The same asking again is the one that is there. */
-async function ask(order, body) {
+async function ask(asked, body) {
+  let order = asked;
   const chosen = Array.isArray(body?.items) ? body.items.slice(0, 50).map((one) => ({ line: String(one?.id || ''), quantity: Number(one?.quantity) })) : [];
   if (!chosen.length || new Set(chosen.map((one) => one.line)).size !== chosen.length) throw invalid('items', 'Choose what goes back.');
   const reason = REASONS.find((one) => one.key === body.reason);
@@ -401,7 +405,11 @@ async function ask(order, body) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     /* eslint-disable no-await-in-loop -- again only after somebody else */
     const now = Date.now();
-    const [request, items, left, cards, refundAsked] = await Promise.all([requestOf(order), views.itemsOf([order.id]).then((found) => found.get(order.id) || []), steps().moneyLeft(order), views.businessCards([order]), refundOpen(order)]);
+    // The return first, then the order anew: what came back with an earlier one stands on it. One that ends after this was read makes `save` try again.
+    const request = await requestOf(order);
+    order = await require('./orders').readOrder(asked.id);
+    if (!order || order.customer_user_id !== asked.customer_user_id) throw MOVED_ON();
+    const [items, left, cards, refundAsked] = await Promise.all([views.itemsOf([order.id]).then((found) => found.get(order.id) || []), steps().moneyLeft(order), views.businessCards([order]), refundOpen(order)]);
     const same = request?.status === 'waiting' && request.outcome.state === 'asked' && request.outcome.words === words && request.outcome.way === body.way
       && request.outcome.items.length === chosen.length && chosen.every((one) => request.outcome.items.some((row) => row.line === one.line && row.quantity === one.quantity));
     if (same) return;
@@ -417,7 +425,7 @@ async function ask(order, body) {
     const asks = (request?.outcome.asks || 0) + 1;
     const at = new Date(now).toISOString();
     if (await save(order, request, { status: 'waiting', due_at: new Date(now + TO_ANSWER_MS).toISOString(), closed_at: null,
-      outcome: { order_id: order.id, state: 'asked', asks, items: chosen, cents, reason: reason.key, words, way: body.way, asked_at: at } })) {
+      outcome: { order_id: order.id, state: 'asked', asks, items: chosen, cents, given: left.given, reason: reason.key, words, way: body.way, asked_at: at } })) {
       await changed(order);
       await tellShop(order, { title: 'A return was asked for', key: `asked:${asks}` });
       return;
@@ -526,13 +534,34 @@ async function cameBack(order, body, { actorId }) {
     if (part !== null && pays.cents !== part) throw invalid('amount_cents', `A card can’t be refunded less than ${money(pays.cents)}.`);
     if (pays.cents < most.cents && !note) throw invalid('note', 'Say why it isn’t all of it. The customer reads it.');
     const { data, error } = await supabaseAdmin.rpc('begin_order_return_refund', { p_order_id: order.id, p_request_id: request.id, p_seen: request.updated_at,
-      p_back: { key, by: actorId, at: new Date().toISOString(), condition: body.condition, restock: body.restock === true, cents: pays.cents, all: pays.all, ...(note ? { note } : {}) } });
+      p_back: { key, by: actorId, at: new Date().toISOString(), condition: body.condition, restock: body.restock === true, cents: pays.cents, all: pays.all, seen: left.given, ...(note ? { note } : {}) } });
     if (error || !data) throw unavailable();
     if (data.error === 'ASKED_FIRST') throw fail(409, 'ASKED_FIRST', 'They asked for a refund under “Something was wrong”. Answer that first.');
     if (!data.ok) throw MOVED_ON();
   }
   await finish(order);
 }
+
+/** Puts what came back into stock, where the shop wanted it: once. What can't go in now goes in with the round, also after the refund (restockLater). */
+async function restock(order, request) {
+  const { data, error } = await supabaseAdmin.rpc('restock_order_return', { p_order_id: order.id, p_request_id: request.id });
+  if (error || !data?.ok) logger.warn('order_returns.restock_later', { orderId: order.id, code: error?.code || data?.error });
+  return !error && Boolean(data?.ok);
+}
+const toRestock = (request) => request.outcome.back?.restock === true && !request.outcome.back.restocked_at;
+
+/** How this return's own refund stands: 'none' was begun yet, 'open', 'closed' (it failed for good or was called off), or 'through' (a card's part that went, or a gift card's that began). */
+async function refundStands(order, payment, refundId) {
+  if (payment) {
+    const [row] = await read(supabaseAdmin.from('PaymentRefundRequest').select('id, status').eq('id', require('../businessMoney/refunds').requestIdFor(payment.id, refundId)));
+    if (row) return ['failed', 'canceled'].includes(row.status) ? 'closed' : row.status === 'succeeded' ? 'through' : 'open';
+  }
+  return await steps().isKnownRefund(order, payment, refundId) ? 'through' : 'none';
+}
+
+// What only the next try can tell. Any other refusal is for a person.
+const AGAIN = ['refund_in_progress', 'payment_changed', 'request_reused'];
+const TRY_MS = 10 * 60 * 1000;
 
 /**
  * The stock and the money of a return the shop has back: any number of times, once. What can't go now waits on the return with its reason, and the
@@ -541,38 +570,57 @@ async function cameBack(order, body, { actorId }) {
 async function finish(order) {
   let request = await requestOf(order);
   if (request?.outcome.state !== 'refunding') return;
-  if (request.outcome.back.restock && !request.outcome.back.restocked_at) {
-    const { data, error } = await supabaseAdmin.rpc('restock_order_return', { p_order_id: order.id, p_request_id: request.id });
-    if (error || !data?.ok) logger.warn('order_returns.restock_later', { orderId: order.id, code: error?.code || data?.error });
+  if (toRestock(request)) {
+    await restock(order, request);
     request = await requestOf(order);
     if (request?.outcome.state !== 'refunding') return;
   }
   const refundId = refundIdOf(request);
-  let { back } = request.outcome;
+  const { back, hand } = request.outcome;
+  let cents = back.cents;
   try {
     const left = await steps().moneyLeft(order);
-    if (!(await steps().isKnownRefund(order, left.payment, refundId))) {
-      // More went back since the shop pressed: what is left of it, and kept with the return before it goes, so that every try asks for the same.
-      const now = payable(order, left, back.cents);
-      if (!(now.cents > 0)) return void await settle(order, request);
-      if (now.cents !== back.cents || now.all !== back.all) {
-        back = { ...back, cents: now.cents, all: now.all };
-        if (!(await save(order, request, { outcome: { ...request.outcome, back } }))) return;
-      }
-      back.seen = left.given;
+    const stands = await refundStands(order, left.payment, refundId);
+    if (hand) {
+      // Settled by hand: nothing is begun any more. One that was on its way at that moment is waited for, and counts as given.
+      if (stands === 'open' || Date.now() - (Date.parse(back.tried_at) || 0) < TRY_MS) return;
+      cents = Math.min(back.cents, Math.max(0, left.given - back.seen));
+    } else {
+      if (['none', 'closed'].includes(stands) && left.all <= 0) return void await settle(order, request);
+      // It failed for good, or something was given back beside it since the shop pressed, perhaps in its place: never once more by itself.
+      if (stands === 'closed' || (stands === 'none' && left.given !== back.seen)) return void await waits(order, { why: 'pantopus' });
+      const names = (await views.itemsOf([order.id])).get(order.id)?.filter((item) => request.outcome.items.some((one) => one.line === item.id)).map((item) => item.name_snapshot) || [];
+      // From here it may be on its way. Settled by hand, or changed, in this very moment: then it isn't sent.
+      if (!(await save(order, request, { outcome: { ...request.outcome, back: { ...back, tried_at: new Date().toISOString() } } }))) return;
+      await require('./orders').refundIt(order, { amountCents: back.all ? null : back.cents, reason: 'requested_by_customer', note: `Returned: ${names.join(', ')}`.slice(0, 180), clientRequestId: refundId,
+        actorId: back.by, giftCards: true, expectedRefundedCents: back.seen, afterPayout: request.id });
     }
-    const names = (await views.itemsOf([order.id])).get(order.id)?.filter((item) => request.outcome.items.some((one) => one.line === item.id)).map((item) => item.name_snapshot) || [];
-    await require('./orders').refundIt(order, { amountCents: back.all ? null : back.cents, reason: 'requested_by_customer', note: `Returned: ${names.join(', ')}`.slice(0, 180), clientRequestId: refundId,
-      actorId: back.by, giftCards: true, expectedRefundedCents: back.seen ?? null, afterPayout: true });
   } catch (err) {
     logger.info('order_returns.refund_later', { orderId: order.id, code: err?.code });
-    const why = err?.code === 'RETURN_WAITS' ? 'balance' : ['REFUND_NEEDS_PANTOPUS', 'refund_failed', 'disputed', 'refund_window_closed', 'NOT_REFUNDABLE'].includes(err?.code) ? 'pantopus' : 'again';
+    const why = err?.code === 'RETURN_WAITS' ? 'balance' : err?.statusCode >= 400 && err.statusCode < 500 && !AGAIN.includes(err.code) ? 'pantopus' : 'again';
     await waits(order, { why, ...(why === 'balance' ? { short: err.shortCents } : {}) });
     return;
   }
-  const { data, error } = await supabaseAdmin.rpc('finish_order_return', { p_order_id: order.id, p_request_id: request.id, p_refund_id: refundId, p_cents: back.cents });
+  const { data, error } = await supabaseAdmin.rpc('finish_order_return', { p_order_id: order.id, p_request_id: request.id, p_refund_id: refundId, p_cents: cents, p_hand: Boolean(hand) });
   if (error || !data?.ok) { logger.warn('order_returns.not_finished_yet', { orderId: order.id, code: error?.code || data?.error }); return; }
   if (data.changed) await changed(order);
+}
+
+/** A return whose refund staff settled another way: from here nothing goes out for it, and it ends, with what was given back since the shop pressed. Who and how is kept by moneyCases. */
+async function settleByHand(requestId, { adminId }) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    /* eslint-disable no-await-in-loop -- again only after somebody else */
+    const [request] = await read(supabaseAdmin.from('AgentRequest').select(FIELDS).eq('id', requestId).eq('kind', KIND));
+    const order = request ? await require('./orders').readOrder(request.outcome.order_id) : null;
+    if (!order) throw fail(404, 'NOT_FOUND', 'This could not be found.');
+    if (request.outcome.hand) return await finish(order);
+    if (request.outcome.state !== 'refunding') throw fail(409, 'GONE', 'This has cleared up by itself. It isn’t on the list any more.');
+    const { payment } = await steps().moneyLeft(order);
+    if (await refundStands(order, payment, refundIdOf(request)) === 'open') throw fail(409, 'REFUND_OPEN', 'Our own refund for this return is on its way. It is on this list by itself: close that one first.');
+    if (await save(order, request, { outcome: { ...request.outcome, hand: { at: new Date().toISOString(), by: adminId } } })) return await finish(order);
+    /* eslint-enable no-await-in-loop */
+  }
+  throw unavailable();
 }
 
 /** Why a refund hasn't gone out, kept with the return. The team hears once that it waits for money. */
@@ -626,8 +674,12 @@ async function tellCustomer(order, { key }) {
 
 // ─── What else reads it ────────────────────────────────────────────────────
 
-/** Whether a return of this order is being refunded at this moment: nothing else of its money moves then. */
-const isRefunding = async (order) => Boolean(order.return_terms) && (await requestOf(order))?.outcome.state === 'refunding';
+/** How a return stands that keeps the order's own refund at rest: asked, accepted, sent or refunding. Null for none. */
+async function openStateOf(order, now = Date.now()) {
+  const request = order.return_terms ? await requestOf(order) : null;
+  const state = request?.status === 'waiting' ? stateOf(request, now) : null;
+  return ['asked', ...ON_ITS_WAY, 'refunding'].includes(state) ? state : null;
+}
 
 /** The returns this business has something to do for: an answer, or one that was sent: [{ request, order }], the first to end first. */
 async function waitingAt(businessId, now = Date.now()) {
@@ -639,10 +691,14 @@ async function waitingAt(businessId, now = Date.now()) {
 const NEEDS_SHOP = ['asked', 'sent'];
 const countWords = (count) => `${count} ${count === 1 ? 'return' : 'returns'} to look at`;
 
-/** Before an account goes: its returns go with it. An open one ends, and what was refunded stays on the order without a name or a word (the database's trigger). Throws. */
+/**
+ * Before an account goes: its returns go with it. An open one ends, and what was refunded stays on the order without a name or a word (the database's trigger).
+ * One that is being refunded stays, also when the shop pressed a moment ago: then the account does too. Throws.
+ */
 async function forget(userId) {
-  const { error } = await supabaseAdmin.from('AgentRequest').delete().eq('user_id', userId).eq('kind', KIND);
+  const { error } = await supabaseAdmin.from('AgentRequest').delete().eq('user_id', userId).eq('kind', KIND).or('status.neq.waiting,outcome->>state.neq.refunding');
   if (error) throw new Error(error.message);
+  if (await refundsOpen(userId)) throw new Error('A return is being refunded to them');
 }
 /** Whether a shop has something back that it hasn't refunded yet: the account stays until then, or the money would have nobody to go to. */
 const refundsOpen = async (userId) => (await read(supabaseAdmin.from('AgentRequest').select('id').eq('user_id', userId).eq('kind', KIND).eq('status', 'waiting').eq('outcome->>state', 'refunding').limit(1))).length > 0;
@@ -652,7 +708,10 @@ const refundsOpen = async (userId) => (await read(supabaseAdmin.from('AgentReque
 /** One open return: what its time asks for, each once. */
 async function follow(order, request, now) {
   const { outcome } = request;
-  if (outcome.state === 'refunding') return finish(order);
+  if (outcome.state === 'refunding') {
+    await finish(order);
+    return tellStaff(order, now);
+  }
   // All of the order's money went back another way.
   const left = await steps().moneyLeft(order);
   if (left.all <= 0) return settle(order, request);
@@ -680,8 +739,42 @@ async function follow(order, request, now) {
   return null;
 }
 
+/** A refund that hasn't gone out three days after the shop had it back: staff hear of it, once, and have it on their list (moneyCases). */
+async function tellStaff(order, now) {
+  const request = await requestOf(order);
+  const { state, staff_told: told, hand, back, wait } = request?.outcome || {};
+  if (state !== 'refunding' || told || hand || !(Date.parse(request.due_at) <= now)) return;
+  const { sendAlert, SEVERITY } = require('../alertingService');
+  const why = wait?.why === 'balance' ? 'The shop’s wallet doesn’t have enough for it.' : 'It can’t go out by itself.';
+  const [mail, alert] = await Promise.all([
+    require('../adminAlerts').notifyReturnWaits({ id: request.id, cents: back.cents, why, orderNumber: order.order_number }),
+    sendAlert({ severity: SEVERITY.WARNING, title: 'A return’s refund hasn’t gone out for three days', message: `${money(back.cents)}. ${why} It is on the admins’ list of open money.`,
+      metadata: { orderId: order.id, returnId: request.id }, dedup_key: `return-waits:${askIdOf(request)}`, report: true }),
+  ]);
+  if (!mail && !['accepted', 'unknown'].some((outcome) => [alert?.slack, alert?.pagerDuty].includes(outcome))) return;
+  await save(order, request, { outcome: { ...request.outcome, staff_told: new Date(now).toISOString() } });
+}
+
+/**
+ * What a return should have put into stock and couldn't when its money went: tried again for a week, then the shop is asked to look itself. Answers how many.
+ */
+async function restockLater(now) {
+  const rows = await read(supabaseAdmin.from('AgentRequest').select(FIELDS).eq('kind', KIND).eq('status', 'done').eq('outcome->back->>restock', 'true').is('outcome->back->restocked_at', null).order('closed_at').limit(200));
+  for (const request of rows) {
+    /* eslint-disable no-await-in-loop -- hardly ever one */
+    const order = await require('./orders').readOrder(request.outcome.order_id);
+    if (order && await restock(order, request)) continue;
+    if (order && now - Date.parse(request.closed_at) < 7 * DAY_MS) continue;
+    const over = await save(order, request, { outcome: { ...request.outcome, back: { ...request.outcome.back, restocked_at: new Date(now).toISOString(), restock_failed: true } } });
+    if (over && order) await tellShop(order, { title: 'Check your stock: a return wasn’t counted', key: `restock:${request.outcome.asks}` });
+    /* eslint-enable no-await-in-loop */
+  }
+  return rows.length;
+}
+
 async function runReturns({ now = Date.now(), size = 200 } = {}) {
   let [open, failed] = [0, 0];
+  await restockLater(now).catch((err) => { failed += 1; logger.warn('order_returns.restock_round_failed', { error: err.message }); });
   for (let after = null; ;) {
     /* eslint-disable no-await-in-loop -- one page after another, a handful at a time */
     let query = supabaseAdmin.from('AgentRequest').select(FIELDS).eq('kind', KIND).eq('status', 'waiting');
@@ -705,4 +798,4 @@ async function runReturns({ now = Date.now(), size = 200 } = {}) {
   }
 }
 
-module.exports = { KIND, NEEDS_SHOP, returnedOf, forBuyer, forShop, ask, answer, sent, keepIt, addPhoto, photo, cameBack, isRefunding, waitingAt, countWords, forget, refundsOpen, runReturns };
+module.exports = { KIND, NEEDS_SHOP, returnedOf, forBuyer, forShop, ask, answer, sent, keepIt, addPhoto, photo, cameBack, settleByHand, openStateOf, waitingAt, countWords, forget, refundsOpen, runReturns };
