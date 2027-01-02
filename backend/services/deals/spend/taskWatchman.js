@@ -360,7 +360,7 @@ async function check(given, now = Date.now()) {
 }
 const isFinished = (attempt) => attempt.events.some((one) => ['undone', 'person'].includes(one.did));
 /** One look at a time: a second one would take what the first is in the middle of for something that a person must settle. Whoever finds it taken leaves it, and `settleStops` asks again. */
-const finish = async (attempt) => (isFinished(attempt) ? undefined : withJobLock(`task-hold-stop:${attempt.id}`, 300, () => finishAlone(attempt.id)));
+const finish = async (attempt) => (isFinished(attempt) ? undefined : withJobLock(`task-hold-stop:${attempt.id}`, 120, () => finishAlone(attempt.id)));
 async function finishAlone(attemptId) {
   const [attempt] = await rows(read().eq('id', attemptId), 'The booking');
   if (isFinished(attempt)) return;
