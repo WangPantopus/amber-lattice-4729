@@ -65,7 +65,9 @@ function publicRequest(r, actor = null) {
       && ['pending', 'requires_action'].includes(r.status), reversalStatus: r.reversal_status,
     // Retain the original input so cold retries do not change an omitted amount
     // into a different explicit-amount operation.
-    requestedAmountCents: r.requested_amount, reason: r.reason, description: retryActor ? r.description || null : null };
+    requestedAmountCents: r.requested_amount, reason: r.reason, description: retryActor ? r.description || null : null,
+    // Nothing more is sent by itself: somebody at Pantopus looks at it.
+    waitsForPerson: waitsForPerson(r) };
 }
 // The hold of a task that somebody has taken is there for their work: it isn't let go on its own. Before the start the
 // way back is calling the task off, with its terms; after the start it is charged once the work is confirmed, by the
@@ -647,7 +649,10 @@ const SAME_PRESS_MS = 60 * 1000;
 // Anything else (no answer, a timeout, too many requests, a conflict) keeps its key: sent again with it, the same try is
 // done once.
 // After the number comes when it ended, and "unsure" once any try of this request was unknown: a refusal since doesn't undo that.
-const TRY_ENDED = /^(refused|unknown):(\d+)( unsure)? (\S+)$/;
+// "person" at the end, or alone: nothing more is sent by itself, the admins were told, and everyone who asks reads that Pantopus is
+// looking at it. It goes again when a next try may be sent after all.
+const TRY_ENDED = /^(refused|unknown):(\d+)( unsure)? (\S+)( person)?$/;
+function waitsForPerson(request) { return request?.status === 'pending' && /(^| )person$/.test(request.provider_status || ''); }
 const UNKNOWN_PAUSE_MS = 2 * 60 * 1000;
 // After so many tries the admins are told, and by itself (the recovery job, a flow that goes on with its refund) it goes out once a day.
 const OFTEN_TRIES = 5;
@@ -663,13 +668,31 @@ function howItEnded(error) {
   return error.type?.startsWith('Stripe') && (error.statusCode === 500 || kept) ? 'unknown' : null;
 }
 const forAPerson = message => fail(message, 409, 'refund_reconciliation_required');
-const OUTCOME_UNKNOWN = 'The previous provider outcome is unknown. The same request is retained for reconciliation.';
+const TEN_MINUTES = 10 * 60 * 1000;
+const OUTCOME_UNKNOWN = "Pantopus is looking at this refund: Stripe didn't say what became of it. Nothing more is sent until somebody knows.";
 // A refund of this payment that isn't this request's and was made since it began, in Stripe's own pages for one. Stripe's times are whole seconds.
 const madeSince = (found, request) => found.some(r => r.requestId !== request.id && !unpaid(r.status) && Date.parse(r.createdAt) >= Math.floor(Date.parse(request.created_at) / 1000) * 1000);
 // The request stays open and is tried again, so this is no final answer: whoever asked keeps their request (a 4xx would end it).
 const refusedForNow = message => fail(message, 503, 'refund_refused');
-const MADE_SINCE = 'Another refund of this payment was made at Stripe after this one was asked for, so nothing more was sent. Somebody has to look at which of them counts.';
+const MADE_SINCE = 'Pantopus is looking at this refund: another one of the same payment was made at Stripe after this one was asked for, so nothing more was sent.';
 const isAllThatIsLeft = (found, request, intent) => cents(found.filter(r => !unpaid(r.status))) + request.amount_cents === intent.amount_received;
+// This request isn't sent any more: kept on it, and the admins are told once. Answers the row as it is now.
+async function waitForPerson(request, payment, why) {
+  const { data: now, error } = await db.from('PaymentRefundRequest').select('*').eq('id', request.id).maybeSingle();
+  if (error) throw error;
+  if (!now || now.status !== 'pending' || waitsForPerson(now)) return now || request;
+  const save = db.from('PaymentRefundRequest').update({ provider_status: [now.provider_status, 'person'].filter(Boolean).join(' ') }).eq('id', now.id).eq('status', 'pending');
+  const { data: marked, error: notSaved } = await (now.provider_status ? save.eq('provider_status', now.provider_status) : save.is('provider_status', null)).select('*');
+  if (notSaved) throw notSaved;
+  if (!marked.length) return now;
+  logger.error('A refund waits for a person', { requestId: now.id, paymentId: payment.id, why });
+  // After so many tries they know of it already, and what to do.
+  if (tryNumber(now) < OFTEN_TRIES) {
+    void require('./adminAlerts').notifyRefundNotThrough({ request: now, payment, why })
+      .catch(err => logger.error('The admins were not told of a refund that waits for them', { requestId: now.id, error: err.message }));
+  }
+  return marked[0];
+}
 // Counts a try that ended, and answers what whoever asked should read instead of Stripe's error, if anything is certain.
 async function countTry(payment, request, lease, intent, error) {
   const ended = howItEnded(error);
@@ -698,9 +721,11 @@ async function alreadyBack(paymentId, amount) {
   const payment = await paymentById(paymentId);
   const before = payment.refunded_amount || 0;
   const active = (await localRecords(payment)).requests.find(r => ['pending', 'requires_action'].includes(r.status));
+  const waits = waitsForPerson(active);
   // Refused, and no other try of it has begun since.
   const refused = active?.provider_status?.startsWith('refused:') && !active.provider_started_at;
-  const message = refused ? `Stripe refused a refund of ${money(active.amount_cents)} for this payment. Nothing of it went back. Whoever asked for it can try the same one again.`
+  const message = waits ? `A refund of ${money(active.amount_cents)} for this payment hasn't gone through, and Pantopus is looking at it. Nothing more was given back.`
+    : refused ? `Stripe refused a refund of ${money(active.amount_cents)} for this payment. Nothing of it went back. Whoever asked for it can try the same one again.`
     : active ? `A refund of ${money(active.amount_cents)} for this payment is still on its way. Nothing more was given back. Look at it again in a few minutes.`
     : `${money(before)} of this payment was already given back. Nothing more was given back now.${amount && before + amount <= payment.amount_total ? ` To give back ${money(amount)} on top of it, send already_refunded_cents: ${before}.` : ''}`;
   return Object.assign(fail(message, 409, active ? 'REFUND_ACTIVE' : 'ALREADY_REFUNDED'), { refundedCents: before });
@@ -772,7 +797,11 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     request = reserved.request; payment = reserved.payment;
     if (!['pending', 'requires_action'].includes(request.status)) return response(paymentId, request.id, { id: actorId, mode: actorMode });
     if (!release) {
-      const recovered = await reconcile(paymentId);
+      const recovered = await reconcile(paymentId).catch(async (err) => {
+        // All of it was given back at Stripe meanwhile: that can't be recorded while this request is open.
+        if (err.dbCode !== 'PT409') throw err;
+        throw madeSince(await discover(payment, (await localRecords(payment)).requests), request) ? forAPerson(MADE_SINCE) : err;
+      });
       records = await localRecords(recovered.payment);
       request = records.requests.find(r => r.id === request.id);
       if (request.provider_refund_id || request.status !== 'pending') return response(paymentId, request.id, { id: actorId, mode: actorMode });
@@ -798,7 +827,7 @@ async function create({ paymentId, amount = null, reason, description = null, ac
       p_actor_mode: actorMode, p_lease_token: lease });
     request = claim.request;
     if (!claim.claimed) return response(paymentId, request.id, { id: actorId, mode: actorMode });
-    if (Date.now() - Date.parse(request.provider_started_at) > 10 * 60 * 1000) {
+    if (Date.now() - Date.parse(request.provider_started_at) > TEN_MINUTES) {
       throw forAPerson(OUTCOME_UNKNOWN);
     }
     const sent = (promise) => promise.catch(async (error) => {
@@ -814,6 +843,12 @@ async function create({ paymentId, amount = null, reason, description = null, ac
         }
         if (madeSince(found, request)) throw forAPerson(MADE_SINCE);
         if (isUnsure(request) && !isAllThatIsLeft(found, request, intent)) throw forAPerson(OUTCOME_UNKNOWN);
+        // What it waited for is gone (the refund made at Stripe didn't go through): it goes on as before.
+        if (waitsForPerson(request)) {
+          const { data: on, error } = await db.from('PaymentRefundRequest').update({ provider_status: request.provider_status.replace(/ ?person$/, '') || null }).eq('id', request.id).eq('lease_token', lease).select('*');
+          if (error) throw error;
+          request = on[0] || request;
+        }
       } catch (error) {
         // Nothing was sent this time, so the ten minutes don't begin with it, and the turn is free again.
         await db.from('PaymentRefundRequest').update({ provider_started_at: begunBefore || null, lease_token: null, lease_until: null }).eq('id', request.id).eq('lease_token', lease);
@@ -835,6 +870,10 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     }
     return response(paymentId, request.id, { id: actorId, mode: actorMode });
   } catch (error) {
+    if (error.code === 'refund_reconciliation_required' && request) {
+      request = await paymentById(paymentId).then(payment => waitForPerson(request, payment, error.message === MADE_SINCE ? 'made_since' : 'unknown'))
+        .catch((err) => { logger.warn('A refund that waits for a person was not noted', { requestId: request.id, error: err.message }); return request; });
+    }
     if (error.refundRow || request) error.refundRequest = publicRequest(error.refundRow || request, { id: actorId, mode: actorMode });
     if (error.refundRequest && ['FORBIDDEN', 'DISPUTED', 'SUPPORT_REQUIRED'].includes(error.code)) error.refundRequest.canRetry = false;
     if (!error.statusCode) { error.statusCode = 503; error.code = 'refund_provider_pending'; error.message = 'Refund confirmation is unavailable. Retry the same request.'; }
@@ -901,13 +940,14 @@ async function recoverRequest(request, { pressed = false } = {}) {
       return response(payment.id, request.id);
     }
   } else {
-    await reconcile(payment.id);
+    // What can't be recorded beside this open request is looked at below (create).
+    await reconcile(payment.id).catch((err) => { if (err.dbCode !== 'PT409') throw err; });
     const current = await response(payment.id, request.id);
     if (current.refundRequest.providerRefundId || !['pending', 'requires_action'].includes(current.refundRequest.status)) return current;
   }
   return create({ pressed, paymentId: request.payment_id, requestId: request.id, actorId: request.actor_id,
     actorMode: request.actor_mode, amount: request.requested_amount, reason: request.reason, description: request.description });
 }
-module.exports = { create, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, afterRecorded,
+module.exports = { create, waitsForPerson, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, afterRecorded,
   isBusinessRepriceablePayment,
   _test: { assertIntent, verifiedReceipt, discover, legacyRequestId, repayments } };

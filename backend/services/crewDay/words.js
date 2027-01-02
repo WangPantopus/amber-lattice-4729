@@ -253,7 +253,7 @@ function problemState(b, day, state, paused) {
 }
 function problemWords(b, day, state, paused) {
   const onItsWay = require('./giveBack').text(b, 'household');
-  if (onItsWay) return state('refunding', 'info', 'Your money is on its way back', onItsWay, null);
+  if (onItsWay) return state('refunding', 'info', require('./giveBack').looked(b) ? 'Pantopus is looking at your refund' : 'Your money is on its way back', onItsWay, null);
   const { offer, return: visit } = b.proposal?.case || {};
   const late = rules.lateReport(b) && offer?.status !== 'open' && !visit;
   const at = (v) => `${rules.formatDay(v.date)}, ${rules.formatWindow(v.window_start, v.window_end)}`;
@@ -271,7 +271,7 @@ function problemWords(b, day, state, paused) {
 }
 /** The same, for the crew. */
 function crewProblem(b, day, state, line, canEdit) {
-  if (require('./giveBack').pending(b)) return state('reported', 'Refund on its way', 'info', 'You agreed on this. The report closes once the household has its money.');
+  if (require('./giveBack').pending(b)) return state('reported', require('./giveBack').looked(b) ? 'Pantopus checks the refund' : 'Refund on its way', 'info', 'You agreed on this. The report closes once the household has its money.');
   const { offer, return: visit } = b.proposal?.case || {};
   if (visit?.status === 'booked') return state('ready', 'Come back', 'warn', `${rules.formatDay(visit.date)}, ${rules.formatWindow(visit.window_start, visit.window_end)}. ${pilot.unsure(day, visit.date) ? `${pilot.unsureText(visit.date)} ` : ''}${line}`);
   if (offer?.status === 'checking') return state('reported', 'Pantopus checks the day', 'info', line);

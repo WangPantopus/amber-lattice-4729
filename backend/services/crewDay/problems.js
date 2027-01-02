@@ -169,7 +169,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
     // The same press again goes on with the same refund. Anything else waits until it is back.
     const { from_cents: from, to_cents: to } = giveBack().refundOf(booking);
     if (body.action === 'refund' && body.amount_cents === to - from) return backOrSay(await giveBack().goOn(booking.id));
-    throw new CrewDayError(409, 'REFUND_PENDING', `A refund is still on its way. ${giveBack().text(booking, 'operator')}`);
+    throw new CrewDayError(409, 'REFUND_PENDING', `${giveBack().looked(booking) ? '' : 'A refund is still on its way. '}${giveBack().text(booking, 'operator')}`);
   }
   if (body.action === 'release' || body.action === 'resolve') {
     if (!note) throw invalid('Write a note for the household and the crew.', 'note');

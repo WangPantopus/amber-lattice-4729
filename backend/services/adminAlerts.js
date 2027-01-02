@@ -619,20 +619,31 @@ async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt
   return deliver({ to, subject, text, html, label: 'refund-sent-back', meta: { paymentId: payment.id, refundId } });
 }
 
-/** A refund, or letting go of a card's hold, that Stripe turned down or didn't finish in several tries. Told once; it goes on once a day. */
-async function notifyRefundNotThrough({ request, payment, tries, refused }) {
+/**
+ * A refund, or letting go of a card's hold, that doesn't go through. Told once: when Stripe turned it down or didn't finish it in several tries (it goes on once
+ * a day), or with `why` when nothing more is sent by itself: 'unknown' (Stripe never said what became of it) or 'made_since' (somebody refunded at Stripe meanwhile).
+ */
+async function notifyRefundNotThrough({ request, payment, tries, refused, why = null }) {
   const to = await recipients();
   if (!to.length) return false;
   const what = request.operation === 'release' ? 'Letting go of a card hold' : 'A refund';
   const amount = `$${(request.amount_cents / 100).toFixed(2)}`;
+  const release = request.operation === 'release';
+  const page = `${appBaseUrl()}/app/admin/handovers?money=${encodeURIComponent(`refund:${request.id}`)}`;
   const words = [
-    `${what} of ${amount} did not go through: Stripe ${refused ? 'refused it' : 'did not finish it'} ${tries} times. It is tried again once a day.`,
-    `Look at the payment at Stripe to see why.${request.operation === 'release' ? '' : ' If you give the money back there, Pantopus sees that before its next try and sends nothing.'}`,
+    why === 'made_since' ? `A refund of ${amount} was not sent: another refund of the same payment was made at Stripe after this one was asked for. Nothing more is sent by itself.`
+      : why ? `${what} of ${amount} did not go through: Stripe never said what became of it, and shows nothing of it. Nothing more is sent by itself.`
+        : `${what} of ${amount} did not go through: Stripe ${refused ? 'refused it' : 'did not finish it'} ${tries} times. It is tried again once a day.`,
+    `Until this is settled, the payment stays on "refund pending"${release ? '.' : ', and whoever sold it is not paid what is left of it.'}`,
+    release ? 'Look at the payment at Stripe to see why. If you let the hold go there, Pantopus sees that by itself.'
+      : why === 'made_since' ? 'Look at the payment at Stripe. If that refund takes the place of this one, close this one here:'
+        : `Look at the payment at Stripe to see why. If the money is still owed, you can give it back there: Pantopus sees that${why ? '' : ' before its next try'} and sends nothing. Then close this refund here:`,
+    ...(release ? [] : [page]),
   ];
   const ids = [['Payment at Stripe', payment.stripe_payment_intent_id], ['Payment in Pantopus', payment.id], ['Refund request', request.id]];
   return deliver({ to, subject: `[Pantopus] ${what} of ${amount} does not go through`,
     text: [...words, ids.map(([name, id]) => `${name}: ${id}`).join('\n')].join('\n\n'),
-    html: `${words.map((one) => `<p>${escapeHtml(one)}</p>`).join('\n')}
+    html: `${words.map((one) => (one === page ? `<p><a href="${escapeHtml(page)}">This refund in Pantopus</a></p>` : `<p>${escapeHtml(one)}</p>`)).join('\n')}
 <ul>${ids.map(([name, id]) => `<li>${escapeHtml(name)}: <code>${escapeHtml(id)}</code></li>`).join('')}</ul>`,
     label: 'refund-not-through', meta: { paymentId: payment.id, requestId: request.id } });
 }
