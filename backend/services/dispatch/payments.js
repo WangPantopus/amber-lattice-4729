@@ -721,40 +721,74 @@ const refundRefused = (dispatchId) => fail(409, 'REFUND_REFUSED', "The bank didn
 /** A refund that we ended ourselves because nobody wants it any more (its last try was refused, and nothing of it went back). The bank refused no refund then. */
 const endedByUs = (asked) => asked.status === 'canceled' && /^refused:/.test(asked.provider_status || '');
 
-/** The newest refund asked for of a payment: { id, status, description, amount_cents, provider_refund_id, created_at }, or null. One that we ended counts as never asked for. */
-async function newestRefund(paymentId) {
+/** The refunds asked for of a payment, the newest first. One that we ended counts as never asked for. */
+async function refundsOf(paymentId) {
   const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status, description, amount_cents, provider_refund_id, provider_status, created_at').eq('payment_id', paymentId)
     .eq('operation', 'refund').order('created_at', { ascending: false });
   if (error) throw unavailable();
-  return (data || []).find((one) => !endedByUs(one)) || null;
+  return (data || []).filter((one) => !endedByUs(one));
+}
+
+/** The newest refund asked for of a payment, or null. */
+const newestRefund = async (paymentId) => (await refundsOf(paymentId))[0] || null;
+
+const DONE = ['confirmed', 'recorded'];
+
+/** What of a taken payment has to go back whatever anybody decides, and what its payee keeps: all of it where the request was called off or given back, and of a deposit everything but the part that is kept. Pure. */
+function sumsOf(payment, dispatch) {
+  const left = payment.amount_total - (Number(payment.refunded_amount) || 0);
+  if (CLOSED.includes(dispatch?.status)) return { owed_cents: left, keeps_cents: 0, closed: true };
+  const deposit = dispatch?.dispatch_kind === 'item' && (payment.metadata?.role === 'deposit' || same(dispatch.deposit_payment_id, payment.id));
+  if (!deposit || !DONE.includes(dispatch.status)) return { owed_cents: 0, keeps_cents: left, closed: false };
+  const keeps = Math.min(Number(dispatch.completion_proof?.deposit?.kept_cents) || 0, payment.amount_total);
+  return { owed_cents: Math.max(0, left - keeps), keeps_cents: keeps, closed: false };
 }
 
 /**
- * Money that was to go back and didn't: its payee isn't paid it. True while the newest refund of it is on its way, and after the
- * bank refused that one, until it is given back again, or staff decide: they close it in their list of unresolved money
- * (services/moneyCases.js, 'refund_refused'), or decide that the request goes on (problems.js). No clock ends it. Read from the refund
- * itself, whose refusal the database records in the same step that makes the payment an ordinary one again: no moment lies between.
+ * THE RULE for money that was to go back and didn't. Held money (payout_after 'infinity') of which a refund was asked for is always on
+ * the staff's list of unresolved money (services/moneyCases.js, 'refund_refused'), or a person resolved it there with a note. This
+ * says what stands on that list: one case for a payment, under the refund it answers with, or null. `refunds`: refundsOf.
+ *
+ *   - Called off or given back, or a deposit that is kept in part: until everything that isn't the payee's has gone back. A newer refund of a part
+ *     only changes the sum. Resolving it takes it off the list and pays nobody.
+ *   - Anything else: while the newest refund stands refused. Resolving it lets the payee's money go (keptBack), and so does support's
+ *     decision that the request goes on (problems.js).
+ *
+ * onRefundRecorded writes it down, holds the money and gives it its date; finishRefunds does the same again for every such payment,
+ * however old, so that no stop in between leaves one out.
+ */
+function openRefund(payment, refunds, dispatch) {
+  const newest = refunds[0];
+  if (!newest) return null;
+  const sums = sumsOf(payment, dispatch);
+  if (sums.owed_cents > 0) return { ...sums, asked: refunds.find((one) => REFUSED.includes(one.status)) || newest };
+  if (!REFUSED.includes(newest.status)) return null;
+  const decided = dispatch?.completion_proof?.decision;
+  if (decided?.what === 'confirm' && !decided.begun && Date.parse(decided.at) > Date.parse(newest.created_at)) return null;
+  return { ...sums, asked: newest };
+}
+
+/**
+ * Whether a payment's payee isn't paid it now: a refund of it is on its way, or didn't go through (openRefund). No clock ends it. Read from
+ * the refund itself, whose refusal the database records in the same step that makes the payment an ordinary one again: no moment lies between.
  */
 async function keptBack(payment, dispatch) {
-  const asked = await newestRefund(payment.id);
-  if (!asked || asked.status === 'succeeded') return false;
-  if (!REFUSED.includes(asked.status)) return true;
-  const decided = dispatch?.completion_proof?.decision;
-  if (decided?.what === 'confirm' && !decided.begun && Date.parse(decided.at) > Date.parse(asked.created_at)) return false;
-  return !(await require('../moneyCases').isLetGo(`refund:${asked.id}`));
+  if (sumsOf(payment, dispatch).owed_cents > 0) return true;
+  const refunds = await refundsOf(payment.id);
+  if (refunds[0] && ![...REFUSED, 'succeeded'].includes(refunds[0].status)) return true;
+  const open = openRefund(payment, refunds, dispatch);
+  return Boolean(open) && !(await require('../moneyCases').isLetGo(`refund:${open.asked.id}`));
 }
 
-/**
- * A refused refund: its payout has no date any more, and staff have it on their list and hear it once. It gets a date again from
- * onRefundRecorded, as soon as nothing keeps it back; finishRefunds looks at every payment without one, however old.
- */
-async function keepRefused(payment, asked) {
+/** What openRefund says stays: its payout has no date any more, and staff have it on their list. Answers false when they had it before. */
+async function keepRefused(payment, { asked, owed_cents: owed }) {
   const { error } = await supabaseAdmin.from('Payment').update({ payout_after: 'infinity' }).eq('id', payment.id).is('transfer_completed_at', null)
     .in('payment_status', [...CAPTURED_STATES, 'refunded_partial']).or('payout_after.is.null,payout_after.neq.infinity');
   if (error) throw unavailable();
-  return require('../moneyCases').report(`refund:${asked.id}`, { kind: 'refund_refused', cents: asked.amount_cents, refund_id: asked.provider_refund_id, intent_id: payment.stripe_payment_intent_id });
+  return require('../moneyCases').report(`refund:${asked.id}`, { kind: 'refund_refused', cents: owed || asked.amount_cents, refund_id: asked.provider_refund_id, intent_id: payment.stripe_payment_intent_id });
 }
 
+const A_DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * Stripe said how a refund of a request's payment stands (services/paymentRefundService.js afterRecorded: the call itself, a
  * message from Stripe, or the clock). One that the payee gave back ends the request only now that the money is back, or opens it
@@ -764,25 +798,29 @@ async function keepRefused(payment, asked) {
 async function onRefundRecorded(payment) {
   if (!payment || !isDispatchPayment(payment) || !payment.sold_id) return;
   if (payment.refunded_amount > 0) await recountCustomer(payment);
-  const asked = await newestRefund(payment.id);
+  const refunds = await refundsOf(payment.id);
+  const asked = refunds[0];
   const refused = Boolean(asked) && REFUSED.includes(asked.status);
   const dispatch = await readDispatch(payment.sold_id);
   if (!dispatch) return;
-  const done = ['confirmed', 'recorded'].includes(dispatch.status);
-  if (done) await dateAgain(payment, dispatch);
-  if (!asked || (!refused && payment.payment_status !== 'refunded_full')) return;
+  const done = DONE.includes(dispatch.status);
   const waiting = Boolean(dispatch.completion_proof?.giving_back);
-  let news = true;
-  if (refused && (done || !waiting) && !isPaidOut(payment)) news = (await keptBack(payment, dispatch)) && (await keepRefused(payment, asked)) !== false;
+  if (done) await dateAgain(payment, dispatch);
+  const paidOut = isPaidOut(payment);
+  // What was called off gives its money back by itself (voidAll, for days): one that no bank refused is a case only once that took long.
+  let open = !paidOut && (done || !waiting) && payment.payment_status !== 'refund_pending' ? openRefund(payment, refunds, dispatch) : null;
+  if (open && !REFUSED.includes(open.asked.status) && Date.now() - Date.parse(open.asked.created_at) < A_DAY_MS) open = null;
+  if (open && (await keptBack(payment, dispatch))) open.news = (await keepRefused(payment, open)) !== false;
   // (Of a paused one that support gave back, goods/money.js tells staff itself.)
-  if (refused && !waiting && news) {
+  if (open?.news || (refused && paidOut && !waiting)) {
     void require('../alertingService').sendAlert({
-      severity: 'critical', title: "A refund of a request's payment was refused",
-      message: isPaidOut(payment) ? 'The payee was paid already, and the payer has nothing back. Settle it by hand.'
+      severity: 'critical', title: "A refund of a request's payment didn't go through",
+      message: paidOut ? 'The payee was paid already, and the payer has nothing back. Settle it by hand.'
         : 'Money that was to go back to the payer is still here. It is held: see the list of unresolved money.',
-      metadata: { dispatch_id: dispatch.id, payment_id: payment.id, status: dispatch.status }, dedup_key: `dispatch-refund-refused:${asked.id}`,
+      metadata: { dispatch_id: dispatch.id, payment_id: payment.id, status: dispatch.status }, dedup_key: `dispatch-refund-refused:${(open?.asked || asked).id}`,
     }).catch(() => {});
   }
+  if (!asked || (!refused && payment.payment_status !== 'refunded_full')) return;
   if (asked.description !== BY_PAYEE || !(done || waiting)) return;
   if (dispatch.dispatch_kind === 'item') await require('./goods/money').afterGiveBack(dispatch);
   else await require('./lifecycle').afterGiveBack(dispatch, asked, refused);
@@ -791,8 +829,8 @@ async function onRefundRecorded(payment) {
 const ANSWERED_BACK_MS = 90 * 24 * 60 * 60 * 1000;
 /**
  * Refunds that were answered while the step after it did not finish (jobs/dispatchSweep.js): a finished request whose money is back
- * ends, and one whose refund was refused is open again, held and on the staff's list. Also every payment whose payout has no date,
- * however long ago: it is on that list, or gets its date. Answers how many ended.
+ * ends, and one whose refund was refused is open again, held and on the staff's list. Also every payment that
+ * had a refund and isn't paid out, however long ago: it is on that list, or gets its date (openRefund). Answers how many ended.
  */
 async function finishRefunds(now = Date.now()) {
   const { readAllRows } = require('../businessMoney/shared');
@@ -805,22 +843,24 @@ async function finishRefunds(now = Date.now()) {
     const back = status === 'succeeded' && description === BY_PAYEE && payment.payment_status === 'refunded_full';
     if (payment.sold_id && (back || (REFUSED.includes(status) && !isPaidOut(payment) && payment.payment_status !== 'refunded_full'))) open.set(payment.id, payment.sold_id);
   }
-  const undated = await readAllRows((from, to) => supabaseAdmin.from('Payment').select('id, sold_id, refunds:PaymentRefundRequest!inner(id)', { count: 'exact' })
-    .eq('sold_type', 'dispatch').eq('payout_after', 'infinity').in('payment_status', ['captured_hold', 'refunded_partial']).is('transfer_completed_at', null).order('id').range(from, to));
-  for (const payment of undated) if (payment.sold_id) open.set(payment.id, payment.sold_id);
+  const standingYet = await readAllRows((from, to) => supabaseAdmin.from('Payment').select('id, sold_id, refunds:PaymentRefundRequest!inner(id)', { count: 'exact' })
+    .eq('sold_type', 'dispatch').in('payment_status', ['captured_hold', 'refunded_partial']).is('transfer_completed_at', null).order('id').range(from, to));
+  for (const payment of standingYet) if (payment.sold_id) open.set(payment.id, payment.sold_id);
   const ids = [...new Set(open.values())];
-  const standing = new Set();
+  const standing = new Map();
+  const left = new Set(standingYet.map((payment) => payment.id));
   for (let i = 0; i < ids.length; i += 100) {
-    const { data, error } = await supabaseAdmin.from('Dispatch').select('id').in('id', ids.slice(i, i + 100)).in('status', ['confirmed', 'recorded', 'cancelled', 'unfilled']);
+    const { data, error } = await supabaseAdmin.from('Dispatch').select('id, status').in('id', ids.slice(i, i + 100)).in('status', [...DONE, ...CLOSED]);
     if (error) throw unavailable();
-    for (const row of data) standing.add(row.id);
+    for (const row of data) standing.set(row.id, row.status);
   }
   let ended = 0;
   for (const [paymentId, dispatchId] of open) {
-    if (!standing.has(dispatchId)) continue;
+    const was = standing.get(dispatchId);
+    if (!was || (was === 'refunded' && !left.has(paymentId))) continue;
     try {
       await onRefundRecorded(await readPayment(paymentId));
-      if ((await readDispatch(dispatchId))?.status === 'refunded') ended += 1;
+      if (was !== 'refunded' && (await readDispatch(dispatchId))?.status === 'refunded') ended += 1;
     } catch (err) {
       logger.warn('dispatch.refund_not_finished', { dispatchId, paymentId, error: err.message });
     }
@@ -1074,7 +1114,7 @@ async function onPaymentEvent(payment, event) {
 
 module.exports = {
   META_TYPE, MIN_CENTS, MAX_CENTS, HOLD_STATES, CAPTURED_STATES, TAKEABLE,
-  isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund, giveBack, refundRefused, newestRefund, endedByUs, onRefundRecorded, finishRefunds, waitsForRefund, REFUSED, BY_PAYEE, PENDING_WORDS,
+  isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund, giveBack, refundRefused, newestRefund, endedByUs, openRefund, onRefundRecorded, finishRefunds, waitsForRefund, REFUSED, BY_PAYEE, PENDING_WORDS,
   freeze, unfreeze, releasable, paymentsOf, titlesFor, viewFor, onPaymentEvent, sheetOf,
   stalled, mayTryAgain, endingSoon, learnStalled, matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, partRefundShare, releaseAfterPartRefund, releaseOrphans,
 };
