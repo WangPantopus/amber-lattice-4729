@@ -274,7 +274,7 @@ fun CrewDayVisitScreen(
                 if (doubt) {
                     val checking by viewModel.checking.collectAsStateWithLifecycle()
                     val checked by viewModel.payChecked.collectAsStateWithLifecycle()
-                    PayUnknown(checked, payNote, checking, viewModel::checkAgain, strictCard)
+                    PayUnknown(checked, payNote, checking, viewModel::checkAgain, strictCard, passed)
                 }
                 finishing?.takeIf { it.seen }?.let { approved ->
                     ApprovedByBank(read, approved, busy, viewModel::finishApproved) { open(CrewDayVisitSheet.Card) }

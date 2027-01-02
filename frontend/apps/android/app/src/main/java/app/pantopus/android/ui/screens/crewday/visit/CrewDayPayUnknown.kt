@@ -62,7 +62,7 @@ internal data class CrewDayAnswers(
 
 /**
  * The same for an open report. What the server says of an offer counts while that is open; of a return visit it says nothing there.
- * [passed]: the silent tap took nothing, by its bank's own word, so another yes may follow it where the server takes one.
+ * [passed]: the silent tap took nothing for the visit itself, by its bank's own word, so another yes may follow it where the server takes one.
  */
 internal fun CrewDayVisitDto.answers(
     silent: Boolean,
@@ -100,11 +100,15 @@ internal fun PayUnknown(
     onCheck: () -> Unit,
     /** Another card that went out with a number. */
     strictCard: Boolean,
+    /** The bank has answered that tap: nothing was taken for the visit itself. What was paid for extra work may have been. */
+    passed: Boolean,
 ) = Column(
     modifier = Modifier.testTag("crewDay.pay.unknown").semantics { liveRegion = LiveRegionMode.Polite },
     verticalArrangement = Arrangement.spacedBy(Spacing.s2),
 ) {
-    if (strictCard) {
+    if (passed) {
+        CrewDayStateCard("info", "Your bank has answered", "Nothing was taken for the visit itself. Your bank may still show a hold.")
+    } else if (strictCard) {
         CrewDayQuiet(CARD_STATUS_TEXT)
     } else {
         // That sentence says itself when to check.
