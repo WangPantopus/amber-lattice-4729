@@ -91,7 +91,10 @@ async function hasExistingRefundRequest(membershipId, reason) {
     .eq('target_type', 'PersonaMembership')
     .eq('target_id', membershipId);
   if (error) throw error;
-  return (data || []).some((row) => row?.metadata?.reason === reason);
+  // A record of money that was due and never went out (no refund, a sum above
+  // zero) doesn't count: they can ask again.
+  return (data || []).some(({ metadata }) => metadata?.reason === reason
+    && Boolean(metadata.refund_id || !(metadata.refund_amount_cents > 0)));
 }
 
 async function respondWithMembership(res, membership) {
