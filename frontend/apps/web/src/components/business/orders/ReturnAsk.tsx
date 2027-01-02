@@ -41,7 +41,7 @@ function CameBackSheet({ businessId, order, back, name, onAnswered, onStale, onC
   const typed = part ? parseDollars(amount) : null;
   const cents = part ? typed : Math.min(most, back.refund_cents);
   const tooMuch = part && typed !== null && typed > most;
-  const ready = condition !== null && (!back.can_restock || restock !== null) && cents !== null && !tooMuch && (!part || note.trim() !== '');
+  const ready = condition !== null && (!back.can_restock || restock !== null) && cents !== null && cents > 0 && !tooMuch && (!part || note.trim() !== '');
   const send = async () => {
     if (busy || !ready) return;
     setBusy(true);
@@ -109,8 +109,8 @@ function CameBackSheet({ businessId, order, back, name, onAnswered, onStale, onC
           ) : null}
         </fieldset>
         <dl className="space-y-1.5 border-t border-app-border-subtle pt-4">
-          {back.items.map((item, index) => <Amount key={index} label={item.quantity > 1 ? `${item.quantity} × ${item.name}` : item.name} value={item.goods_text} />)}
-          {back.tax_text ? <Amount label="Its tax" value={back.tax_text} /> : null}
+          {part ? <Amount label={back.tax_text ? 'Paid for it, with tax' : 'Paid for it'} value={back.refund_text} /> : back.items.map((item, index) => <Amount key={index} label={item.quantity > 1 ? `${item.quantity} × ${item.name}` : item.name} value={item.goods_text} />)}
+          {back.tax_text && !part ? <Amount label="Its tax" value={back.tax_text} /> : null}
           <Amount strong label={`${name} gets`} value={cents !== null && !tooMuch ? formatCents(cents) : '–'} />
           {back.refund_note ? <p className="text-sm text-app-text-secondary">{back.refund_note}</p> : null}
         </dl>
@@ -187,7 +187,8 @@ export default function ReturnAsk({ businessId, order, onAnswered, onStale }: { 
     <div className={`mt-3 rounded-xl border p-3 text-sm ${ENDED.has(back.state) ? 'border-app-border' : 'border-amber-300 bg-amber-50'}`} data-testid="order-return" data-state={back.state}>
       <p className="font-bold text-app-text">{back.title}</p>
       {back.line ? <p className="mt-0.5 text-app-text-secondary">{back.line}</p> : null}
-      <ul className="mt-2 space-y-0.5 text-app-text">{back.items.map((item, index) => <li key={index} className="flex justify-between gap-3"><span className="min-w-0 break-words"><span className="font-bold">{item.quantity}×</span> {item.name}</span><span className="shrink-0 tabular-nums">{item.goods_text}</span></li>)}</ul>
+      <ul className="mt-2 space-y-0.5 text-app-text">{back.items.map((item, index) => <li key={index} className="flex justify-between gap-3"><span className="min-w-0 break-words"><span className="font-bold">{item.quantity}×</span> {item.name}</span><span className="shrink-0 tabular-nums">{item.goods_text}</span></li>)}
+        {back.state === 'asked' && back.tax_text ? <li className="flex justify-between gap-3"><span>Its tax</span><span className="shrink-0 tabular-nums">{back.tax_text}</span></li> : null}</ul>
       {back.words ? <p className="mt-1.5 break-words text-app-text">“{back.words}”</p> : null}
       {back.state === 'asked' ? <p className="mt-2 flex justify-between gap-3 font-bold text-app-text"><span>If you say yes, you refund</span><span className="shrink-0 tabular-nums">{back.refund_text}</span></p> : null}
       {back.facts.length ? <ul className="mt-2 space-y-1 text-app-text-secondary">{back.facts.map((fact) => <li key={fact}>{fact}</li>)}</ul> : null}
@@ -201,7 +202,7 @@ export default function ReturnAsk({ businessId, order, onAnswered, onStale }: { 
         <div className="mt-3 flex flex-wrap gap-2">
           {yes ? <button type="button" disabled={busy} onClick={() => void sayYes()} data-testid="return-yes" className={main}>{busy ? 'One moment…' : yes.label}</button> : null}
           {came ? <button type="button" disabled={busy} onClick={() => setSheet('back')} data-testid="return-came-back" className={came.style === 'filled' ? main : 'min-h-[44px] flex-1 basis-32 rounded-xl border border-app-border bg-app-surface px-4 py-2 text-sm font-semibold text-app-text hover:bg-app-hover'}>{came.label}</button> : null}
-          {no ? <button type="button" disabled={busy} onClick={() => setSheet('no')} data-testid="return-no" className="min-h-[44px] flex-1 basis-32 rounded-xl border border-app-border bg-app-surface px-4 py-2 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">{no.label}</button> : null}
+          {no ? <button type="button" disabled={busy} onClick={() => setSheet('no')} data-testid="return-no" className="min-h-[44px] flex-1 basis-32 rounded-xl border border-app-border bg-app-surface px-4 py-2 text-sm font-semibold text-red-600 hover:bg-app-hover disabled:opacity-50 dark:text-red-400">{no.label}</button> : null}
         </div>
       ) : null}
       {sheet === 'no' && no ? <NoSheet {...shared} label={no.label} /> : null}

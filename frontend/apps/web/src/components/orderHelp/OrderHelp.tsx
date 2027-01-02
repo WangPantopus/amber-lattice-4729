@@ -199,7 +199,8 @@ export default function OrderHelp({ order, onOrder, onAgain, reporting = 0, aski
           {/* Nothing left to send to the shop: what is left is shown as it is. */}
           {help.reasons.length ? <button type="button" id={OPEN} onClick={() => setStep({ at: 'why' })} className={SOFT_BUTTON} data-testid="orderHelp.open">Something was wrong</button>
             : buttons.map((button) => <ActionButton key={button.label} button={button} look={SOFT_BUTTON} />)}
-          {help.told_line ? <p className="text-sm text-app-text-secondary">{help.told_line}</p> : null}
+          {/* Beside "Send something back" it says which of the two is meant. */}
+          {help.told_line || (help.reasons.length && order.returns?.actions.some(({ kind }) => kind === 'start_return')) ? <p className="text-sm text-app-text-secondary">{help.told_line || 'Broken, missing or not what you ordered.'}</p> : null}
         </div>
       ) : (
         <section aria-labelledby={HEADING} className="rounded-2xl border border-app-border bg-app-surface p-5">

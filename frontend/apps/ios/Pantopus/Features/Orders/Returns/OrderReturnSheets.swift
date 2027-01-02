@@ -236,12 +236,13 @@ private struct OrderReturnSentSheet: View {
     var body: some View {
         ReturnForm(
             title: "Your tracking number",
-            button: returns?.state == .sent ? "Save" : returns?.action(.sent)?.label ?? "I sent it",
+            button: returns?.state == .sent ? "Save"
+                : model.number.trimmingCharacters(in: .whitespaces).isEmpty ? "I sent it, without a number" : "I sent it",
             identifier: "orderReturn.sent",
             sendIdentifier: "orderReturn.sent.send",
             model: model,
             holdsWork: model.holdsNumber,
-            canSend: true,
+            canSend: !model.carrier.isEmpty || model.number.trimmingCharacters(in: .whitespaces).isEmpty,
             send: { model.sendNumber(about: order) },
             content: {
                 if let carriers = returns?.carriers, !carriers.isEmpty {
@@ -251,6 +252,7 @@ private struct OrderReturnSentSheet: View {
                             .foregroundStyle(Theme.Color.appText)
                         Spacer(minLength: Spacing.s2)
                         Picker("Carrier", selection: $model.carrier) {
+                            Text("Choose one").tag("")
                             ForEach(carriers) { Text(verbatim: $0.name).tag($0.key) }
                         }
                         .pickerStyle(.menu)
@@ -258,7 +260,7 @@ private struct OrderReturnSentSheet: View {
                     }
                 }
                 PantopusTextField(
-                    "Number",
+                    "Number (optional)",
                     text: $model.number,
                     placeholder: "Add it once it\u{2019}s on its way",
                     identifier: "orderReturn.number"

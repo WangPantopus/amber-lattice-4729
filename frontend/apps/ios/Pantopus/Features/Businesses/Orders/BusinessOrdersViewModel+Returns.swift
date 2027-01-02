@@ -57,7 +57,7 @@ extension BusinessOrdersViewModel {
 
     /// Nil once the order says how it stands; else what to say.
     func answerReturn(_ order: BusinessOrderDTO, yes: Bool, note: String?) async -> String? {
-        guard let id = order.orderReturn?.id, begins(order.id) else { return nil }
+        guard let id = order.orderReturn?.id, begins(order.id) else { return "This order is being changed. Try again in a moment." }
         defer { ends(order.id) }
         let body = ReturnAnswerBody(id: id, yes: yes, note: note)
         do {

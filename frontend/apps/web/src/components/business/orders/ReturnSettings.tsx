@@ -42,10 +42,10 @@ function ReturnableItems({ businessId, items, onClose, onSaved }: { businessId: 
         <button type="button" disabled={busy || changed.length === 0} onClick={() => void save()} data-testid="save-returnable" className="h-12 w-full rounded-xl bg-violet-600 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
       </div>
     )}>
-      <p className="mb-3 text-sm text-app-text-secondary">Tick what people may send back. Food starts without a tick.</p>
+      <p className="mb-3 text-sm text-app-text-secondary">Tick what people may send back. Food can’t be returned unless you allow it.</p>
       <div className="space-y-2">
         {items.map((item) => (
-          <Pick key={item.id} type="checkbox" label={item.name} line={item.can_change ? null : 'A batch can’t be returned'} disabled={busy || !item.can_change} checked={tapped.get(item.id) ?? item.returnable} testId="returnable-item"
+          <Pick key={item.id} type="checkbox" label={item.name} line={item.can_change ? null : 'Sold in batches, so it can’t be returned'} disabled={busy || !item.can_change} checked={tapped.get(item.id) ?? item.returnable} testId="returnable-item"
             onChange={(on) => setTapped((now) => new Map(now).set(item.id, on))} />
         ))}
       </div>
@@ -142,7 +142,7 @@ function Form({ businessId, settings, returns }: { businessId: string; settings:
             <section aria-labelledby={`${id}-cant`} className={CARD}>
               <h3 id={`${id}-cant`} className={heading}>Can’t be returned</h3>
               <p className="break-words text-[15px] text-app-text" data-testid="cant-return">{cant.length ? `${cant.slice(0, 5).map(({ name }) => name).join(', ')}${cant.length > 5 ? ` and ${cant.length - 5} more` : ''}` : 'Everything can be returned.'}</p>
-              <p className="mt-1 text-sm text-app-text-secondary">Food starts here. Change it on each item.</p>
+              <p className="mt-1 text-sm text-app-text-secondary">Food can’t be returned unless you allow it.</p>
               {settings.can_edit && items.length > 0 && <button type="button" onClick={() => setChoosing(true)} data-testid="choose-returnable" className="mt-3 min-h-11 rounded-xl border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover">Choose items</button>}
             </section>
           </div>
@@ -151,7 +151,7 @@ function Form({ businessId, settings, returns }: { businessId: string; settings:
       {may && (
         <div className="mt-4 max-lg:pr-16 lg:ml-auto lg:w-[calc(50%-0.75rem)]">
           {wrong('save')}
-          <p className="mb-2 text-sm text-app-text-secondary">Orders placed before keep the rules they were sold under.</p>
+          <p className="mb-2 text-sm text-app-text-secondary">Orders you already have keep their old rules.</p>
           <button type="button" disabled={busy} onClick={() => void save()} data-testid="save-returns" className="h-12 w-full rounded-xl bg-violet-600 text-base font-bold text-white hover:bg-violet-700 disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
         </div>
       )}

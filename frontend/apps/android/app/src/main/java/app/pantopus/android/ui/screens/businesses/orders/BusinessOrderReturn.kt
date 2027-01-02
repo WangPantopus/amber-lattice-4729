@@ -56,13 +56,13 @@ internal fun OrderReturnTicket(
     val title = returned.title ?: return
     CommerceCard(modifier = Modifier.testTag("businessOrders.return.${returned.state}")) {
         ReturnHeading(title)
+        returned.line?.let { ReturnWords(it) }
         returned.words?.takeIf { it.isNotBlank() }?.let { ReturnWords("“$it”") }
         returned.items.orEmpty().forEach {
             CommerceAmountRow("${it.quantity ?: 1} × ${it.name.orEmpty()}", it.goodsText.orEmpty())
         }
         IfYouSayYes(returned)
         returned.facts.orEmpty().forEach { ReturnSmall(it) }
-        returned.line?.let { ReturnWords(it) }
         returned.refundWords?.takeIf { it.isNotBlank() }?.let { ReturnWords("You wrote: “$it”") }
         returned.sent?.let { ReturnSentLines(it, "businessOrders.return.sent") }
         if (returned.hasPhoto == true) {
@@ -75,8 +75,8 @@ internal fun OrderReturnTicket(
 @Composable
 private fun IfYouSayYes(returned: ShopReturnDto) {
     val amount = returned.refundText?.takeIf { returned.action(ReturnActionDto.ACCEPT) != null } ?: return
-    ReturnSmall("If you say yes:")
-    CommerceAmountRow("You refund", amount, total = true)
+    returned.taxText?.let { CommerceAmountRow("Its tax", it) }
+    CommerceAmountRow("If you say yes, you refund", amount, total = true)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -203,10 +203,14 @@ private fun ReturnCameBackSheet(
         if (returned.canRestock == true) Restock(returned, ui, viewModel)
         RefundChoice(returned, ui, busy, viewModel)
         CommerceCard {
-            returned.items.orEmpty().forEach {
-                CommerceAmountRow("${it.quantity ?: 1} × ${it.name.orEmpty()}", it.goodsText.orEmpty())
+            if (ui.part) {
+                CommerceAmountRow(if (returned.taxText == null) "Paid for it" else "Paid for it, with tax", returned.refundText.orEmpty())
+            } else {
+                returned.items.orEmpty().forEach {
+                    CommerceAmountRow("${it.quantity ?: 1} × ${it.name.orEmpty()}", it.goodsText.orEmpty())
+                }
+                returned.taxText?.let { CommerceAmountRow("Its tax", it) }
             }
-            returned.taxText?.takeIf { (returned.taxCents ?: 0) > 0 }?.let { CommerceAmountRow("Its tax", it) }
             HorizontalDivider(color = commercePalette.borderSubtle)
             CommerceAmountRow("$name gets", amount.orEmpty(), total = true)
             returned.refundNote?.let { ReturnSmall(it) }

@@ -18,6 +18,7 @@ import app.pantopus.android.data.api.models.orders.ReturnActionDto
 import app.pantopus.android.data.api.models.orders.ReturnBackDto
 import app.pantopus.android.data.api.models.orders.ReturnChoiceItemDto
 import app.pantopus.android.data.api.models.orders.ReturnChooseDto
+import app.pantopus.android.data.api.models.orders.ReturnState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.businesses.orders.OrdersSheetFrame
@@ -92,7 +93,7 @@ internal fun SendBackSheet(
         if (!online) ReturnSmall(OFFLINE)
         CommerceButton(
             title = returns.buttonText ?: returns.action(ReturnActionDto.START)?.label.orEmpty(),
-            onClick = { viewModel.ask(order.id, returns.state) },
+            onClick = { viewModel.ask(order.id, picked.mapNotNull { (item, count) -> item.id?.let { it to count } }.toMap()) },
             enabled = ready,
             loading = ui.busy,
             modifier = Modifier.fillMaxWidth().testTag("orderReturn.send"),
@@ -183,7 +184,7 @@ internal fun TrackingSheet(
         }
     }
     PantopusTextField(
-        label = "Number",
+        label = "Number (optional)",
         value = ui.number,
         onValueChange = viewModel::number,
         enabled = !ui.busy,
@@ -193,7 +194,12 @@ internal fun TrackingSheet(
     ReturnSmall("With it, both of you can see it arrive.")
     if (!online) ReturnSmall(OFFLINE)
     CommerceButton(
-        title = returns.action(ReturnActionDto.SENT)?.label.orEmpty(),
+        title =
+            when {
+                returns.state == ReturnState.SENT -> "Save"
+                ui.number.isBlank() -> "I sent it, without a number"
+                else -> "I sent it"
+            },
         onClick = { viewModel.sent(order.id) },
         enabled = online && (ui.number.isBlank() || ui.carrier != null),
         loading = ui.busy,

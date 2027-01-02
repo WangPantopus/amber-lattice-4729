@@ -56,9 +56,10 @@ async function mayStand(businessUserId, stored, change) {
   if (next.days === 0) return;
   if (!next.by_mail && !next.in_person) throw invalid('in_person', 'Choose how it comes back: by mail, to the shop, or both.');
   if (!next.location_id) throw invalid('location_id', 'Choose where it comes back to.');
-  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id').eq('business_user_id', businessUserId).eq('id', next.location_id).eq('is_active', true).maybeSingle();
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, zipcode').eq('business_user_id', businessUserId).eq('id', next.location_id).eq('is_active', true).maybeSingle();
   if (error) throw Object.assign(new Error("We couldn't save that. Please try again."), { statusCode: 503, code: 'UNAVAILABLE' });
   if (!data) throw invalid('location_id', "That place isn't open any more. Choose another one.");
+  if (next.by_mail && !String(data.zipcode || '').trim()) throw invalid('location_id', 'Add the ZIP code to this place first, so that a parcel finds it.');
 }
 
 /** Whether an item can be returned where its shop takes things back. */
@@ -97,25 +98,26 @@ const withoutThese = (rule, all, cant) => (cant.length && cant.length === all ? 
 
 /** The items people can order, each with whether it can be returned, for the shop's settings. */
 async function itemsOf(businessUserId) {
-  const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, kind, details').eq('business_user_id', businessUserId).eq('status', 'active')
+  const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, kind, details, fulfillment_modes').eq('business_user_id', businessUserId).eq('status', 'active')
     .eq('is_orderable', true).order('sort_order').order('id').limit(500);
   if (error) throw Object.assign(new Error("We couldn't load your items. Please try again."), { statusCode: 503, code: 'UNAVAILABLE' });
-  return data.map((item) => ({ id: item.id, name: item.name, returnable: returnable(item), can_change: !batches.batchOf(item) }));
+  return { sent: data.some((item) => (item.fulfillment_modes || []).some((way) => ['local_delivery', 'shipping'].includes(way))),
+    items: data.map((item) => ({ id: item.id, name: item.name, returnable: returnable(item), can_change: !batches.batchOf(item) })) };
 }
 
 /** How customers read every choice, by its days and who pays the postage ("none" without mail): the settings show the one being picked. */
-const READS = { 0: words({ days: 0 }), ...Object.fromEntries([14, 30].flatMap((days) => ['customer', 'shop', 'none'].map((who) => [`${days}.${who}`, words({ days, by_mail: who !== 'none', postage: who })]))) };
+const readsOf = (sent) => ({ 0: words({ days: 0 }), ...Object.fromEntries([14, 30].flatMap((days) => ['customer', 'shop', 'none'].map((who) => [`${days}.${who}`, words({ days, by_mail: who !== 'none', postage: who }, { sent })]))) });
 
 /** The team's view: what the shop set, whether it chose at all, its places, its items, and how customers read it. */
 async function teamView(businessUserId, stored) {
   const now = resolve(stored);
-  const [items, { data: places, error }] = await Promise.all([itemsOf(businessUserId),
+  const [{ items, sent }, { data: places, error }] = await Promise.all([itemsOf(businessUserId),
     supabaseAdmin.from('BusinessLocation').select('id, label, address, city, state, zipcode, is_primary').eq('business_user_id', businessUserId).eq('is_active', true).order('is_primary', { ascending: false }).limit(50)]);
   if (error) throw Object.assign(new Error("We couldn't load your places. Please try again."), { statusCode: 503, code: 'UNAVAILABLE' });
   const open = places.filter((one) => one.address);
   return { ...now, chosen: now.days !== null, location_id: open.some((one) => one.id === now.location_id) ? now.location_id : null,
     places: open.map((one) => ({ id: one.id, name: one.label || null, address: [one.address, one.city, [one.state, one.zipcode].filter(Boolean).join(' ')].filter(Boolean).join(', ') })),
-    items, customers_read: words(now), customers_read_if: READS };
+    items, customers_read: words(now, { sent }), customers_read_if: readsOf(sent) };
 }
 
 /** The shop says of these items whether they can be returned. Each is written only as it was read. Answers how many changed. */

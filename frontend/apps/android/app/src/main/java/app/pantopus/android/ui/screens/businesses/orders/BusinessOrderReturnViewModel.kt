@@ -6,10 +6,10 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
-import app.pantopus.android.data.api.models.orders.ReturnActionDto
 import app.pantopus.android.data.api.models.orders.ReturnAnswerRequest
 import app.pantopus.android.data.api.models.orders.ReturnCameBackRequest
 import app.pantopus.android.data.api.models.orders.ReturnPhotoDto
+import app.pantopus.android.data.api.models.orders.ReturnState
 import app.pantopus.android.data.api.models.orders.ShopReturnDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.network.NetworkMonitor
@@ -149,7 +149,7 @@ class BusinessOrderReturnViewModel
 
         private fun accept(order: BusinessOrderDto) {
             val returnId = order.orderReturn?.id ?: return
-            send(order, went = ::answered, done = { "${nameOf(order)} is told. Refund once you have it back." }) {
+            send(order, went = { it.state == ReturnState.ACCEPTED }, done = { "${nameOf(order)} is told. Refund once you have it back." }) {
                 orders.answerReturn(businessId, order.id, ReturnAnswerRequest(returnId, yes = true))
             }
         }
@@ -158,7 +158,7 @@ class BusinessOrderReturnViewModel
             val ui = _ui.value
             val asked = ui.asked ?: return
             val note = ui.note.trim().ifEmpty { return }
-            send(order, went = ::answered, done = { "${nameOf(order)} is told why." }) {
+            send(order, went = { it.state == ReturnState.DECLINED }, done = { "${nameOf(order)} is told why." }) {
                 orders.answerReturn(businessId, order.id, ReturnAnswerRequest(asked.returnId, yes = false, note = note))
             }
         }
@@ -179,7 +179,7 @@ class BusinessOrderReturnViewModel
                     note = ui.note.trim().takeIf { ui.part },
                 )
             val photo = ui.photo.takeIf { ui.part && !ui.photoSent }
-            send(order, went = { it.action(ReturnActionDto.CAME_BACK) == null }, done = ::refundWords) {
+            send(order, went = { it.state == ReturnState.REFUNDING || it.state == "refunded" }, done = ::refundWords) {
                 val sent = photo?.let { orders.sendReturnPhoto(businessId, order.id, asked.returnId, it) }
                 if (sent != null && sent.error == null) _ui.update { it.copy(photoSent = true) }
                 // A photo that didn't arrive stops here: the refund isn't made without what was meant to go with it.
@@ -194,8 +194,6 @@ class BusinessOrderReturnViewModel
             } else {
                 returned?.line ?: "Saved. The refund goes out as soon as it can."
             }
-
-        private fun answered(returned: ShopReturnDto): Boolean = returned.action(ReturnActionDto.ACCEPT) == null
 
         private fun send(
             order: BusinessOrderDto,

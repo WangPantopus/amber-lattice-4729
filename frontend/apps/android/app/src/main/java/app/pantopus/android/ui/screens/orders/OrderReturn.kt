@@ -132,16 +132,16 @@ private fun ReturnCard(
         }
         ReturnProgress(returns.progress.orEmpty())
         returns.items.orEmpty().forEach { ReturnWords("${it.quantity ?: 1} × ${it.name.orEmpty()}") }
-        returns.sendTo?.let { SendTo(it, exits.copied) }
+        returns.sendTo?.let { SendTo(it, returns, exits.copied) }
         returns.facts.orEmpty().forEach { ReturnSmall(it) }
         returns.sent?.let { ReturnSentLines(it, "orderReturn.sent") }
         returns.refund?.words?.takeIf { it.isNotBlank() }?.let {
             HorizontalDivider(color = commercePalette.borderSubtle)
-            ReturnHeading("Why not all of it")
+            ReturnHeading(if (returns.state == ReturnState.DECLINED) "Why ${order.businessName} said no" else "Why not all of it")
             ReturnWords("“$it”")
         }
         if (returns.hasPhoto == true) {
-            ReturnPhotoButton("Photo from the shop", "orderReturn.photo") { viewModel.photo(order.id) }
+            ReturnPhotoButton("Photo from ${order.businessName}", "orderReturn.photo") { viewModel.photo(order.id) }
         }
         CardActions(returns, viewModel, exits.write)
     }
@@ -176,17 +176,24 @@ private fun CardActions(
 @Composable
 private fun SendTo(
     to: ReturnSendToDto,
+    returns: BuyerReturnDto,
     onCopied: () -> Unit,
 ) {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (to.name != null) {
-            ReturnHeading("Send it to")
+            ReturnHeading(
+                when {
+                    returns.way == "in_person" -> "Bring it to"
+                    returns.state == ReturnState.SENT -> "Sent to"
+                    else -> "Send it to"
+                },
+            )
             ReturnWords(listOfNotNull(to.name, to.line1, to.line2).joinToString("\n"), Modifier.testTag("orderReturn.sendTo"))
         }
         to.words?.let { ReturnSmall(it) }
     }
-    to.text?.takeIf { to.name != null }?.let { text ->
+    to.text?.takeIf { to.name != null && returns.state != ReturnState.SENT }?.let { text ->
         CommerceButton(
             title = "Copy address",
             onClick = {
@@ -211,14 +218,20 @@ private fun KeepDialog(
     title = { Text("Keep it?") },
     text = {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            Text("Your return ends, and nothing is refunded.")
+            Text(
+                if (returns.state == ReturnState.SENT) {
+                    "You said you sent it. If you end the return, nothing is refunded."
+                } else {
+                    "Your return ends, and nothing is refunded."
+                },
+            )
             if (!online) ReturnSmall("You're offline.")
             ui.problem?.let { ReturnProblem(it) }
         }
     },
     confirmButton = {
         TextButton(
-            onClick = { viewModel.keep(order.id, returns.state ?: ReturnState.ASKED) },
+            onClick = { viewModel.keep(order.id) },
             enabled = online && !ui.busy,
             modifier = Modifier.testTag("orderReturn.keep.yes"),
         ) { Text(if (ui.busy) "Sending…" else "I'm keeping it") }

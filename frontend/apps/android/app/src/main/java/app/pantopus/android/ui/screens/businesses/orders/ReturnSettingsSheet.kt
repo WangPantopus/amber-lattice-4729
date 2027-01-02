@@ -67,7 +67,7 @@ internal fun ReturnSettingsSheet(
                                     "Only someone who manages the money can change these. You can choose which items can go back."
                                 !ui.canEditMoney -> ROLE_CAN_SEE
                                 ui.done != null -> ui.done
-                                else -> "Orders placed before keep the rules they were sold under."
+                                else -> "Orders you already have keep their old rules."
                             },
                         isDone = ui.done != null,
                         canSave = ui.canEditMoney,
@@ -207,7 +207,7 @@ private fun CantBeReturned(
         fontSize = 14.sp,
         modifier = Modifier.testTag("returnSettings.cant"),
     )
-    SettingSmall("Food starts here. Change it on each item.")
+    SettingSmall("Food can’t be returned unless you allow it.")
     if (ui.canEditItems && items.isNotEmpty()) {
         CommerceButton(
             title = "Choose items",
@@ -227,7 +227,7 @@ private fun ReturnableItems(
     title = "What can go back",
     onDismiss = viewModel::closeItems,
     tag = "returnSettings.items",
-    text = "Tick what people may send back. Food starts without a tick.",
+    text = "Tick what people may send back. Food can’t be returned unless you allow it.",
     error = choosing.error,
     busy = choosing.saving,
 ) {
@@ -240,7 +240,7 @@ private fun ReturnableItems(
             on,
             "returnSettings.item.$id",
             { viewModel.tick(id, !on) },
-            detail = "A batch can’t be returned".takeUnless { canChange },
+            detail = "Sold in batches, so it can’t be returned".takeUnless { canChange },
             many = true,
             enabled = canChange && !choosing.saving,
         )

@@ -127,7 +127,7 @@ final class OrderReturnModel {
         guard !hasJustMoved, busy == nil else { return }
         held = returns
         cardProblem = nil
-        carrier = returns.sent?.carrier ?? returns.carriers.first?.key ?? ""
+        carrier = returns.sent?.carrier ?? ""
         number = returns.sent?.number ?? ""
         before = carrier + number
         show(.sent)

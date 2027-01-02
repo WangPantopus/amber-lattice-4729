@@ -14,6 +14,7 @@ object ReturnState {
     const val ACCEPTED = "accepted"
     const val SENT = "sent"
     const val REFUNDING = "refunding"
+    const val DECLINED = "declined"
 
     /** Somebody still has something to do or to wait for. */
     val OPEN = setOf(ASKED, ACCEPTED, SENT, REFUNDING)

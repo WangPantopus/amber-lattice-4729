@@ -189,7 +189,8 @@ async function buyerView(order, { request, items, left, card, now, refundAsked, 
   const out = { state: 'rule', rule, title: null, line: null, facts: [], progress: [], items: [], choose: null, send_to: null, sent: null, refund: null, has_photo: false, actions: [] };
   const terms = order.return_terms;
   const ask = mine ? askable(order, { items, request, left, until, now, refundAsked }) : null;
-  const open = () => {
+  // After one that was refunded, it is about something else.
+  const open = (again = false) => {
     const ways = [...(terms.by_mail ? [{ key: 'mail', label: 'I mail it', line: terms.postage === 'shop' ? 'The shop pays the postage and writes you how' : 'You buy the postage' }] : []),
       ...(terms.in_person ? [{ key: 'in_person', label: 'I bring it to the shop', line: card?.location_address || null }] : [])];
     const notBack = [order.fulfillment_fee_cents > 0 ? `${steps().isBrought(order) ? 'Delivery' : 'Shipping'} of ${money(order.fulfillment_fee_cents)}` : null, order.tip_cents > 0 ? 'the tip' : null].filter(Boolean).join(' and ');
@@ -197,7 +198,7 @@ async function buyerView(order, { request, items, left, card, now, refundAsked, 
       items: ask.map(({ line, name: what, quantity }) => ({ id: line, name: what, quantity,
         // For every count, so that the screen adds nothing up itself.
         back: Array.from({ length: Math.min(quantity, 50) }, (_, i) => worthOf(order, items, [{ line, quantity: i + 1 }]).rows[0]).map((one) => ({ goods_cents: one.goods, tax_cents: one.tax, cents: one.cents })) })) },
-    actions: [button('start_return', 'Send something back', { line: `You changed your mind. Until ${day(until, zone)}.` })], button_text: `Ask ${name}` };
+    actions: [button('start_return', again ? 'Send something else back' : 'Send something back', { line: `${again ? '' : 'You changed your mind. '}Until ${day(until, zone)}.` })], button_text: `Ask ${name}` };
   };
   if (!request || (request.status !== 'waiting' && request.outcome.state === 'taken_back')) {
     if (ask) return { ...out, state: 'can_ask', ...open() };
@@ -212,18 +213,19 @@ async function buyerView(order, { request, items, left, card, now, refundAsked, 
   const what = (outcome.items || []).map((one) => ({ name: items.find((item) => item.id === one.line)?.name_snapshot || 'Item', quantity: one.quantity }));
   const base = { ...out, state, title: 'Your return', items: what, progress: progress(state, outcome.way), sent: sentView(outcome.sent), has_photo: Boolean(outcome.photo), way: outcome.way };
   const keep = button('keep_it', 'I’m keeping it');
+  const gets = `You get back ${money(outcome.cents)} once ${name} has it and has looked at it.`;
   const late = (since) => (now - Date.parse(since) > TO_ANSWER_MS ? [write(order)] : []);
   switch (state) {
     case 'asked':
-      return { ...base, title: `Waiting for ${name}`, line: `They can answer until ${day(request.due_at, zone)}.`, facts: [`You get back ${money(outcome.cents)} once they have it.`], actions: [keep] };
+      return { ...base, title: `Waiting for ${name}`, line: `They can answer until ${day(request.due_at, zone)}.`, facts: [gets], actions: [keep] };
     case 'accepted': case 'sent': {
       const mail = outcome.way === 'mail';
       const place = await placeOf(order, name);
       const quiet = state === 'sent' && Boolean(outcome.quiet_at);
       return { ...base, title: state === 'sent' ? 'You sent it back' : `${name} said yes`,
-        line: state === 'sent' ? (quiet ? `${name} hasn’t said that it came. Pantopus can look at it.` : `${name} refunds you once it is there.`) : `${mail ? 'Send' : 'Bring'} it by ${day(request.due_at, zone)}.`,
+        line: state === 'sent' ? (quiet ? `${name} hasn’t said that it came. Pantopus can look at it.` : null) : `${mail ? 'Send' : 'Bring'} it by ${day(request.due_at, zone)}.`,
         send_to: place || { name: null, line1: null, line2: null, text: null, words: `Ask ${name} where it goes before you ${mail ? 'send' : 'bring'} it.` },
-        facts: [...(mail ? [`Put a note with order ${order.order_number} in the box.`] : []), ...(mail && terms?.postage === 'shop' ? [`${name} pays the postage. They write you how.`] : []), `You get back ${money(outcome.cents)} once they have it.`],
+        facts: [...(mail && state === 'accepted' ? [`Put a note with order ${order.order_number} in the box.`] : []), ...(mail && terms?.postage === 'shop' ? [`${name} pays the postage. They write you how.`] : []), gets],
         ...(mail ? { carriers: Object.entries(carriers()).map(([key, one]) => ({ key, name: key === 'other' ? 'Another carrier' : one.name })) } : {}),
         actions: [...(mail && state === 'accepted' ? [button('sent', 'I sent it', { style: 'filled' })] : []), ...(mail && state === 'sent' ? [button('sent', outcome.sent?.number ? 'Change the number' : 'Add a tracking number')] : []),
           keep, ...(quiet ? [write(order)] : [])] };
@@ -232,9 +234,10 @@ async function buyerView(order, { request, items, left, card, now, refundAsked, 
       return { ...base, title: `${name} has it back`, line: outcome.wait ? 'Your refund hasn’t gone out yet.' : 'Your refund is on its way out.',
         ...refundKeys(outcome), actions: outcome.wait?.why === 'pantopus' ? [write(order)] : late(outcome.back.at) };
     case 'refunded': {
-      const again = ask ? open() : {};
-      return { ...base, ...again, title: `${name} refunded ${money(outcome.refunded.cents)}`, line: outcome.refunded.cents < outcome.cents ? `Of ${money(outcome.cents)}.` : null,
-        facts: left.card + (left.payment?.refunded_amount || 0) > 0 ? ['Your bank can take a few days to show it.'] : [], ...refundKeys(outcome),
+      const again = ask ? open(true) : {};
+      const bank = left.card + (left.payment?.refunded_amount || 0) > 0;
+      return { ...base, ...again, title: `${name} refunded ${money(outcome.refunded.cents)}`, line: [outcome.refunded.cents < outcome.cents ? `Of ${money(outcome.cents)}.` : null, bank ? 'Your bank can take a few days to show it.' : null].filter(Boolean).join(' ') || null,
+        ...refundKeys(outcome),
         actions: [...(outcome.refunded.cents < outcome.cents ? [button('write_to_pantopus', 'I don’t agree', { about: `Return of order ${order.order_number}`, line: 'Somebody at Pantopus reads both sides.' })] : []), ...(again.actions || [])] };
     }
     case 'declined':
@@ -287,17 +290,17 @@ function shopView(order, { request, items, left, first, zone, stock, finance, no
     const most = payable(order, left, outcome.cents);
     const count = stock.reduce((sum, one) => sum + one.quantity, 0);
     return { conditions: CONDITIONS, can_restock: count > 0, restock_text: count > 0 ? `Yes, ${count} more in stock` : null, max_refund_cents: most.cents, max_refund_text: money(most.cents),
-      refund_note: `${left.card > 0 ? `To the card ${first} paid with.` : `To the gift card ${first} paid with.`}${goods > 0 && left.card > 0 ? ` Pantopus gives back its fee on the ${money(goods)}.` : ''}` };
+      refund_note: `${left.card > 0 ? `To the card ${first} paid with.` : `To the gift card ${first} paid with.`}${goods > 0 && left.card > 0 ? ' Pantopus gives back its fee on what you refund.' : ''}` };
   };
   const cameBack = refundAsked ? [] : [button('came_back', 'I have it back', { style: 'filled' })];
   const answerFirst = refundAsked ? ['Answer the refund they asked for first.'] : [];
   switch (state) {
     case 'asked':
-      return { ...out, title: `${first} wants to send something back`, facts: [`Inside your ${order.return_terms?.days} days. ${byMail ? `Comes by mail; ${order.return_terms?.postage === 'shop' ? 'you pay' : `${first} pays`} the postage.` : `${first} brings it to you.`}`,
-        'You refund only once you have it back and have looked at it.', `Answer by ${day(request.due_at, zone)}. After that, somebody at Pantopus looks at it. Nothing is refunded by itself.`],
+      return { ...out, title: `${first} wants to send something back`, line: `Answer by ${day(request.due_at, zone)}.`, facts: [`Inside your ${order.return_terms?.days} days. ${byMail ? `Comes by mail; ${order.return_terms?.postage === 'shop' ? 'you pay' : `${first} pays`} the postage.` : `${first} brings it to you.`}`,
+        'You refund only once you have it back and have looked at it.', `If you don’t answer, ${first} can ask Pantopus to look at it.`],
       actions: [button('accept_return', byMail ? 'Yes, send it back' : 'Yes, bring it back', { style: 'filled' }), button('decline_return', 'Say no')] };
     case 'accepted':
-      return { ...out, ...back(), title: `${first} ${byMail ? 'sends' : 'brings'} something back`, line: `By ${day(request.due_at, zone)}.`,
+      return { ...out, ...back(), title: 'You said yes', line: `${first} ${byMail ? 'mails' : 'brings'} it back by ${day(request.due_at, zone)}.`,
         facts: [...(byMail && order.return_terms?.postage === 'shop' ? [`You pay the postage: send ${first} a label by message.`] : []), ...answerFirst], actions: cameBack };
     case 'sent':
       return { ...out, ...back(), title: outcome.quiet_at ? 'Did it come back?' : `${first} sent it back`, line: `On ${day(outcome.sent.at, zone)}.`, facts: answerFirst, actions: cameBack };

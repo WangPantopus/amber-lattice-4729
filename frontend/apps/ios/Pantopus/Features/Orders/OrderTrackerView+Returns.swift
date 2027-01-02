@@ -13,7 +13,8 @@ extension OrderTrackerView {
     func wrongOrBack(_ order: StorefrontOrderDTO) -> some View {
         if let help = order.help, help.isChoosing { OrderHelpSection(order: order, help: help, model: model.help) }
         if let returns = order.returns {
-            OrderReturnStart(returns: returns, model: model.returns)
+            // After a refund, the card has the button itself.
+            if returns.isRuleOnly { OrderReturnStart(returns: returns, model: model.returns) }
             if returns.isRuleOnly, returns.rule != nil || returns.line != nil {
                 ReturnRuleCard(rule: returns.rule, line: returns.line, identifier: "orderReturn.rule")
             }

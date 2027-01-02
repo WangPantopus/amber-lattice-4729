@@ -190,7 +190,7 @@ struct ReturnSettingsPage: View {
     private var footWords: ShopSettingsFootWords {
         ShopSettingsFootWords(
             counts: model.canEditMoney
-                ? "Orders placed before keep the rules they were sold under."
+                ? "Orders you already have keep their old rules."
                 : "Your role can see these. Ask the owner or an admin to change them.",
             problem: model.problem?.text,
             page: "returnSettings"
@@ -298,7 +298,7 @@ struct ReturnSettingsPage: View {
                             .scaledFont(14)
                             .foregroundStyle(Theme.Color.appText)
                             .accessibilityIdentifier("returnSettings.cant")
-                        Text("Food starts here. Change it on each item.")
+                        Text("Food can\u{2019}t be returned unless you allow it.")
                             .scaledFont(13)
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
@@ -352,7 +352,7 @@ private struct ReturnItemsSheet: View {
                             .tint(Theme.Color.business)
                             .disabled(!item.canChange || isSaving)
                             if !item.canChange {
-                                Text("A batch can\u{2019}t be returned")
+                                Text("Sold in batches, so it can\u{2019}t be returned")
                                     .scaledFont(13)
                                     .foregroundStyle(Theme.Color.appTextSecondary)
                             }

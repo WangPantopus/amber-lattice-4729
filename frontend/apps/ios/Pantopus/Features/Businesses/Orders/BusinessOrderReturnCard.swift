@@ -34,17 +34,18 @@ struct BusinessOrderReturnCard: View {
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
             }
+            if let line = sentBack.line { ink(line) }
             ForEach(Array(sentBack.items.enumerated()), id: \.offset) { _, item in
                 row("\(item.quantity) \u{00D7} \(item.name)", item.goodsText)
             }
+            if sentBack.state == "asked", let tax = sentBack.taxText { row("Its tax", tax) }
             if let words = sentBack.words, !words.isEmpty {
                 ink("\u{201C}\(words)\u{201D}")
             }
             if sentBack.state == "asked", let refund = sentBack.refundText {
-                row("You refund", refund, weight: .bold)
+                row("If you say yes, you refund", refund, weight: .bold)
             }
             ForEach(sentBack.facts, id: \.self) { quiet($0) }
-            if let line = sentBack.line { quiet(line) }
             if let words = sentBack.refundWords, !words.isEmpty {
                 ink("You wrote: \u{201C}\(words)\u{201D}")
             }

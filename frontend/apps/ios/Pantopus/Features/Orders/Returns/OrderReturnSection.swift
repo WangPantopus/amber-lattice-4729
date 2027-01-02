@@ -131,6 +131,7 @@ struct OrderReturnCard: View {
 
     private var head: some View {
         VStack(alignment: .leading, spacing: 3) {
+            quiet("Your return")
             if let title = returns.title {
                 Text(verbatim: title)
                     .scaledFont(19, weight: .bold)
@@ -156,7 +157,7 @@ struct OrderReturnCard: View {
     @ViewBuilder
     private func sendTo(_ place: OrderReturnsDTO.SendTo) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(returns.way == "in_person" ? "Bring it to" : "Send it to")
+            Text(returns.way == "in_person" ? "Bring it to" : returns.state == .sent ? "Sent to" : "Send it to")
                 .scaledFont(15, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
@@ -175,7 +176,7 @@ struct OrderReturnCard: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        if place.name != nil, let text = place.text {
+        if place.name != nil, returns.state != .sent, let text = place.text {
             GhostButton(title: "Copy address") {
                 SensitivePasteboard.copy(text)
                 onCopied()
@@ -186,8 +187,8 @@ struct OrderReturnCard: View {
 
     private func reason(_ words: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            if returns.refund?.ofText != nil {
-                Text("Why not all of it")
+            if returns.state == .declined || returns.refund?.ofText != nil {
+                Text(returns.state == .declined ? "Why \(order.business.name) said no" : "Why not all of it")
                     .scaledFont(15, weight: .bold)
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
@@ -197,7 +198,7 @@ struct OrderReturnCard: View {
     }
 
     private var photo: some View {
-        GhostButton(title: "Photo from the shop") { showsPhoto = true }
+        GhostButton(title: "Photo from \(order.business.name)") { showsPhoto = true }
             .accessibilityIdentifier("orderReturn.photo")
             .sheet(isPresented: $showsPhoto) {
                 ReturnPhotoSheet(label: "The shop\u{2019}s photo of what came back") {
@@ -220,7 +221,9 @@ struct OrderReturnCard: View {
                             .accessibilityIdentifier("orderReturn.keep.yes")
                         Button("Back", role: .cancel) {}
                     } message: {
-                        Text("Your return ends, and nothing is refunded.")
+                        Text(returns.state == .sent
+                            ? "You said you sent it. If you end the return, nothing is refunded."
+                            : "Your return ends, and nothing is refunded.")
                     }
             case .write?:
                 button(action) { onWrite(action.about) }

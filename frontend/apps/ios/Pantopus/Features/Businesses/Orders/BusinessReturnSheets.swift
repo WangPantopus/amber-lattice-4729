@@ -140,7 +140,9 @@ private struct BusinessReturnCameBackSheet: View {
     }
 
     private var sum: String? {
-        isPart ? cents.map(BusinessMoneyFormat.money) : sentBack?.refundText
+        if isPart { return cents.map(BusinessMoneyFormat.money) }
+        guard let sentBack, let all = sentBack.refundCents else { return sentBack?.refundText }
+        return BusinessMoneyFormat.money(min(all, sentBack.maxRefundCents ?? all))
     }
 
     var body: some View {
@@ -286,10 +288,14 @@ private struct BusinessReturnCameBackSheet: View {
 
     private func sums(_ sentBack: ShopOrderReturnDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            ForEach(Array(sentBack.items.enumerated()), id: \.offset) { _, item in
-                row("\(item.quantity) \u{00D7} \(item.name)", item.goodsText)
+            if isPart {
+                row(sentBack.taxText == nil ? "Paid for it" : "Paid for it, with tax", sentBack.refundText)
+            } else {
+                ForEach(Array(sentBack.items.enumerated()), id: \.offset) { _, item in
+                    row("\(item.quantity) \u{00D7} \(item.name)", item.goodsText)
+                }
+                if let tax = sentBack.taxText { row("Its tax", tax) }
             }
-            if let tax = sentBack.taxText { row("Its tax", tax) }
             if let sum { row("\(order.customer.firstName) gets", sum, isTotal: true) }
             if let note = sentBack.refundNote {
                 Text(verbatim: note)

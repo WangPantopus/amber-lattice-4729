@@ -113,14 +113,15 @@ class OrderReturnViewModel
 
         fun ask(
             orderId: String,
-            before: String?,
+            /** What the sheet shows as chosen: only what can still go back. */
+            picked: Map<String, Int>,
         ) {
             val now = _ui.value
             val reason = now.reason ?: return
             val way = now.way ?: return
-            val items = now.counts.map { ReturnPickRequest(it.key, it.value) }.ifEmpty { return }
+            val items = picked.map { ReturnPickRequest(it.key, it.value) }.ifEmpty { return }
             val request = ReturnStartRequest(items, reason, now.words.trim().ifEmpty { null }, way)
-            run(orderId, went = { it.state != before }) { orders.startReturn(orderId, request) }
+            run(orderId, went = { it.state == ReturnState.ASKED }) { orders.startReturn(orderId, request) }
         }
 
         /** "I sent it", with the carrier and number both, or neither. */
@@ -131,21 +132,18 @@ class OrderReturnViewModel
             run(
                 orderId,
                 went = { returns ->
-                    returns.state != ReturnState.ACCEPTED && (number == null || plain(returns.sent?.number) == plain(number))
+                    returns.state == ReturnState.SENT && (number == null || plain(returns.sent?.number) == plain(number))
                 },
             ) { orders.returnSent(orderId, ReturnSentRequest(carrier, number)) }
         }
 
-        fun keep(
-            orderId: String,
-            before: String?,
-        ) = run(orderId, went = { it.state != before }) { orders.keepReturn(orderId) }
+        fun keep(orderId: String) = run(orderId, went = { it.state !in setOf(ReturnState.ASKED, ReturnState.ACCEPTED, ReturnState.SENT) }) { orders.keepReturn(orderId) }
 
         suspend fun photo(orderId: String): NetworkResult<ReturnPhotoDto> = orders.returnPhoto(orderId)
 
         private suspend fun readAgain(orderId: String) = (orders.order(orderId) as? NetworkResult.Success)?.data
 
-        private fun plain(number: String?) = number.orEmpty().filterNot(Char::isWhitespace).uppercase()
+        private fun plain(number: String?) = number.orEmpty().filter(Char::isLetterOrDigit).uppercase()
 
         private fun run(
             orderId: String,

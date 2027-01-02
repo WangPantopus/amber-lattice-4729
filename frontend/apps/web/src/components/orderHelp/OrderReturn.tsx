@@ -105,8 +105,8 @@ function SentSheet({ mine, busy, problem, offline, onSent, onClose }: { mine: Mi
     <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title="Your tracking number" subhead="With it, both of you can see it arrive."
       footer={(
         <div>
-          {offline || problem ? <p role="alert" className="mb-2 text-sm font-semibold text-app-text">{offline ? OFFLINE : problem}</p> : null}
-          <button type="button" disabled={busy || offline || (half && Boolean(number.trim()))} onClick={() => onSent(number.trim() ? { carrier: carrier || null, number: number.trim() } : { carrier: null, number: null })} data-testid="return-sent-send" className={GO}>{busy ? 'Saving…' : number.trim() ? 'Save' : 'I sent it, without a number'}</button>
+          {offline ? <p role="alert" className="mb-2 text-sm font-semibold text-app-text">{OFFLINE}</p> : null}
+          <button type="button" disabled={busy || offline || (half && Boolean(number.trim()))} onClick={() => onSent(number.trim() ? { carrier: carrier || null, number: number.trim() } : { carrier: null, number: null })} data-testid="return-sent-send" className={GO}>{busy ? 'Saving…' : number.trim() ? (mine.state === 'sent' ? 'Save' : 'I sent it') : 'I sent it, without a number'}</button>
         </div>
       )}>
       <label className="block text-sm font-semibold text-app-text">Carrier
@@ -115,9 +115,10 @@ function SentSheet({ mine, busy, problem, offline, onSent, onClose }: { mine: Mi
           {(mine.carriers ?? []).map(({ key, name }) => <option key={key} value={key}>{name}</option>)}
         </select>
       </label>
-      <label className="mt-4 block text-sm font-semibold text-app-text">Number
-        <input value={number} disabled={busy} maxLength={60} autoComplete="off" autoCapitalize="characters" onChange={(event) => setNumber(event.target.value)} data-testid="return-number" className={`${FIELD} h-11`} />
+      <label className="mt-4 block text-sm font-semibold text-app-text">Number <span className="font-normal text-app-text-secondary">(optional)</span>
+        <input value={number} disabled={busy} aria-invalid={Boolean(problem) || undefined} maxLength={60} autoComplete="off" autoCapitalize="characters" onChange={(event) => setNumber(event.target.value)} data-testid="return-number" className={`${FIELD} h-11`} />
       </label>
+      {problem && !offline ? <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{problem}</p> : null}
       {half && number.trim() ? <p className="mt-2 text-sm text-app-text-secondary">Choose who carries it.</p> : null}
     </BottomSheet>
   );
@@ -163,7 +164,7 @@ export default function OrderReturn({ order, mine, onOrder, onAgain, onWrite }: 
     return true;
   };
   const end = async () => {
-    if (!(await confirmStore.open({ title: 'Keep it?', description: 'Your return ends, and nothing is refunded.', confirmLabel: 'I’m keeping it', cancelLabel: 'Back' }))) return;
+    if (!(await confirmStore.open({ title: 'Keep it?', description: mine.state === 'sent' ? 'You said you sent it. If you end the return, nothing is refunded.' : 'Your return ends, and nothing is refunded.', confirmLabel: 'I’m keeping it', cancelLabel: 'Back' }))) return;
     void run('keep', () => storefrontOrders.endReturn(order.id), (now) => !['asked', 'accepted', 'sent'].includes(now?.state ?? ''));
   };
   const copy = async () => {
@@ -226,10 +227,10 @@ export default function OrderReturn({ order, mine, onOrder, onAgain, onWrite }: 
       {mine.items.length ? <ul className="mt-4 text-[15px] text-app-text">{mine.items.map((item, index) => <li key={index} className="break-words"><span className="font-semibold">{item.quantity}×</span> {item.name}</li>)}</ul> : null}
       {mine.send_to ? (
         <div className="mt-4 border-t border-app-border-subtle pt-4" data-testid="return-send-to">
-          <h3 className="font-semibold text-app-text">{mine.way === 'in_person' ? 'Bring it to' : 'Send it to'}</h3>
+          <h3 className="font-semibold text-app-text">{mine.way === 'in_person' ? 'Bring it to' : mine.state === 'sent' ? 'Sent to' : 'Send it to'}</h3>
           {mine.send_to.name ? <p className="mt-1 break-words text-[15px] leading-6 text-app-text">{mine.send_to.name}<br />{mine.send_to.line1}<br />{mine.send_to.line2}</p> : null}
           {mine.send_to.words ? <p className="mt-1 break-words text-[15px] leading-6 text-app-text">{mine.send_to.words}</p> : null}
-          {mine.send_to.text ? <button type="button" onClick={() => void copy()} className={`${SOFT_BUTTON} mt-2 gap-2`} data-testid="return-copy"><Copy className="h-4 w-4" aria-hidden /> Copy address</button> : null}
+          {mine.send_to.text && mine.state !== 'sent' ? <button type="button" onClick={() => void copy()} className={`${SOFT_BUTTON} mt-2 gap-2`} data-testid="return-copy"><Copy className="h-4 w-4" aria-hidden /> Copy address</button> : null}
         </div>
       ) : null}
       {mine.sent?.number ? (
