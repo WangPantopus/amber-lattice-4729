@@ -211,6 +211,19 @@ async function propose(bookingId, userId, body = {}) {
   return updated;
 }
 
+/** POST /homes/:id/extra/price { added_cents }: what this price would mean for the home, its sales tax inside, before it is proposed. Keeps nothing, and asks nobody. */
+async function priceOf(bookingId, userId, body = {}) {
+  const { booking, day } = await bookings.crewBooking(bookingId, userId);
+  if (!(await days.crewAccess(day.business_user_id, userId, 'profile.edit')).hasAccess) throw new CrewDayError(403, 'NOT_ALLOWED', 'Only someone who sets prices for the business can propose extra work.');
+  if (booking.line_items?.[0]?.tax_basis?.tax) throw new CrewDayError(409, 'EXTRA_CLOSED', "Extra work can't be added to this visit in Pantopus yet. The agreed price stays.");
+  const added = body.added_cents;
+  if (!Number.isInteger(added) || added < 100 || booking.price_cents + added > 1000000) throw invalid('Set a price from $1.', 'added_cents');
+  const total = booking.price_cents + added;
+  // As it is when the home says yes (answer): the tax of the new total, less the tax it has agreed to.
+  const tax = rules.taxInside(total, day.tax_rate_bp) - booking.tax_cents;
+  return { before_tax_cents: added - tax, tax_cents: tax, added_cents: added, new_total_cents: total, more_held_cents: added };
+}
+
 /** DELETE /homes/:id/extra: whoever works the route takes the proposal back, to keep to the next homes. */
 async function withdraw(bookingId, userId) {
   const { booking, day } = await bookings.crewBooking(bookingId, userId);
@@ -444,4 +457,4 @@ function inReport(booking, said) {
   return `${said.length > room ? `${said.slice(0, room - 1).trimEnd()}…` : said.replace(/([^.!?…])$/, '$1.')} ${line}.`;
 }
 
-module.exports = { inReport, shortText, open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };
+module.exports = { inReport, shortText, open, waiting, last, note, propose, priceOf, withdraw, tell, answer, run, spareMinutes };

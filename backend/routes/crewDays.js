@@ -296,6 +296,8 @@ router.get('/business/:businessId/guest-ratings', verifyToken, answer('crew_gues
 router.get('/business/:businessId/packages/:service', verifyToken, answer('crew_packages', (req) => packages.setup(req.params.businessId, req.user.id, req.params.service)));
 // Whether the discount is worth it to the crew: for the form as it stands, or a day that exists. Keeps nothing.
 router.post('/business/:businessId/worth', verifyToken, answer('crew_worth_form', (req) => worthIt.ofForm(req.params.businessId, req.user.id, req.body || {})));
+// What the crew keeps of a price while it types it: an estimate, before sales tax.
+router.post('/business/:businessId/keeps', verifyToken, answer('crew_keeps', (req) => statement.keepsOf(req.params.businessId, req.user.id, req.body || {})));
 router.get('/business/:businessId/results/seasons', verifyToken, answer('crew_seasons', (req) => results.seasons(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/results', verifyToken, answer('crew_results', (req) => results.list(req.params.businessId, req.user.id, req.query.before)));
 // A crew's plan for the season (services/crewDay/seasonPlan.js). 404 until its switch is on.
@@ -374,6 +376,7 @@ router.post('/homes/:id/ask-date-answer', verifyToken, samePress, home('ask_date
 router.post('/homes/:id/decline', verifyToken, home('decline', (id, userId, body) => bookings.declineHome(id, userId, body)));
 router.post('/homes/:id/release', verifyToken, home('release', (id, userId, body) => bookings.release(id, userId, body)));
 router.post('/homes/:id/extra', verifyToken, samePress, forgetPresses, home('extra', (id, userId, body) => extras.propose(id, userId, body)));
+router.post('/homes/:id/extra/price', verifyToken, answer('extra_price', (req) => extras.priceOf(req.params.id, req.user.id, req.body || {})));
 router.post('/homes/:id/extra-note', verifyToken, samePress, home('extra_note', (id, userId, body) => extras.tell(id, userId, body)));
 router.delete('/homes/:id/extra', verifyToken, forgetPresses, home('extra_withdraw', (id, userId) => extras.withdraw(id, userId)));
 router.post('/homes/:id/propose-dates', verifyToken, samePress, home('propose_dates', (id, userId, body) => changes.proposeForHome(id, userId, body)));
