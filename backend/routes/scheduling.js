@@ -49,6 +49,7 @@ const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 const { customerZone, resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
 const { findPage, ensurePage, uniqueViolation } = require('../services/scheduling/bookingPages');
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
+const { samePress } = require('../middleware/samePress');
 const { ilikeContains } = require('../utils/escapeIlike');
 const guestCheckout = require('../services/guestCheckout');
 
@@ -1101,7 +1102,7 @@ router.post('/bookings/rebook-account', withOwner('edit'), validate(rebookAccoun
   }
 }));
 
-router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), asyncHandler(async (req, res) => {
+router.post('/bookings', withOwner('edit'), samePress, validate(manualBookingSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
   if (et.owner_type !== req.scheduling.ownerType || et.owner_id !== req.scheduling.ownerId) {
