@@ -30,14 +30,17 @@ const COLUMNS = 'id, user_id, accepted_by, accepted_at, scheduled_start, status,
 /** Stripe was asked for it, and nobody knows what became of that. */
 const isUnanswered = (one) => Boolean(one.requested_at) && !one.intent_id && !one.provider_status;
 /**
- * From when a try no longer keeps its task waiting: a quarter of an hour after a card was asked or refused. Without an answer it is over once none can come
- * any more (SILENCE_MS), counted from the first time it was asked and not from when somebody noticed. The database writes that down after a quarter of an
- * hour at the earliest (fail_legacy_gig_authorization); a refusal is there within minutes.
+ * From when a try no longer keeps its task waiting: a quarter of an hour after a card was asked or refused, whichever is later.
+ * Of a Need now it is always the 16 minutes after which no answer can come any more (SILENCE_MS), so the time both people were named while the bank hadn't
+ * answered stays when it has. They count from when a card was first asked, not from when somebody noticed the silence: the database writes that down after a
+ * quarter of an hour at the earliest (fail_legacy_gig_authorization), and a refusal within minutes.
  */
-function overAt(one) {
+function overAt(one, needNow) {
   const asked = Date.parse(one.requested_at) || 0;
   const refused = one.provider_status === 'refused' ? Date.parse(one.verified_at) || 0 : 0;
-  return asked && (isUnanswered(one) || refused - asked >= QUARTER_MS) ? asked + SILENCE_MS : Math.max(asked, refused) + QUARTER_MS;
+  if (!needNow) return Math.max(asked, refused) + QUARTER_MS;
+  const silent = asked && refused - asked >= QUARTER_MS;
+  return Math.max(asked + SILENCE_MS, refused && !silent ? refused + QUARTER_MS : 0);
 }
 
 /**
@@ -53,12 +56,13 @@ async function endsOf(gigs, now = Date.now()) {
   if (error) throw new Error(`The last tries of these holds could not be read: ${error.message}`);
   const ends = new Map();
   for (const gig of waiting) {
+    const needNow = priceStyle(gig) === 'need_now';
     const tries = (data || []).filter((one) => one.payment_id === gig.payment_id);
     // Whoever asks at this moment writes the answer down.
     const unanswered = tries.some((one) => !one.superseded && isUnanswered(one) && !(Date.parse(one.lease_until) > now));
     if (!unanswered && !NOT_HELD.includes(gig.payment_status)) continue;
     ends.set(gig.payment_id, { unanswered,
-      at: Math.max(Date.parse(gig.accepted_at) + QUARTER_MS, Date.parse(gig.scheduled_start) - BEFORE_START_MS, ...tries.map(overAt)) });
+      at: Math.max(Date.parse(gig.accepted_at) + QUARTER_MS, Date.parse(gig.scheduled_start) - BEFORE_START_MS, ...tries.map((one) => overAt(one, needNow))) });
   }
   return ends;
 }

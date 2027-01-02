@@ -32,11 +32,10 @@ There are three ways to post a task. The screens and notices for the first two s
 - **The address comes with the held money.** On a paid Need now the helper reads the area at once, and the address, the entry notes and
   the private answers once the bank holds the amount: "You see the address as soon as the money is held." A free one opens as it is
   taken. Every place asks `services/taskAddress.js`.
-- **A Need now whose money can't be held ends after a quarter of an hour**, from when it was taken or from the last try of a card,
-  whichever is later. Both people read that time in `hold_note` on `GET /api/gigs/:id/payment` (`hold_ends_at` is the same moment), and
+- **A Need now whose money can't be held ends 16 minutes after the last try of a card** (the first is when it is taken): after that no
+  answer can come any more. Both people read that time in `hold_note` on `GET /api/gigs/:id/payment` (`hold_ends_at` is the same moment), and
   the round each minute lets the helper go (`services/gigHoldEnd.js`, the same step as the hourly one). It tries no card. When the
-  bank's answer was lost, both read that, the round asks Stripe each minute what became of the hold, and the end comes 16 minutes after
-  the first try: until then an answer can still come.
+  bank's answer was lost, both read that, and the round asks Stripe each minute what became of the hold. The end stays the same.
 - **Bigger than described.** Before starting, the helper can ask for one new price, once a task. If the poster agrees, the
   old hold is released and the poster pays the new price through the usual accept step. If not, the helper does it for the
   agreed price or leaves with the reason "bigger than described". Leaving before the start leaves no mark.
