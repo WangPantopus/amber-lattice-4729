@@ -567,29 +567,29 @@ router.post('/returned-refunds/:id/settled', async (req, res) => {
 });
 
 // ============================================================
-// GET  /api/admin/payment-ops/unended-memberships/:id?subscription=sub_…
-// POST /api/admin/payment-ops/unended-memberships/:id/ended { subscription, note }
+// GET  /api/admin/payment-ops/unended-memberships/:id?subscription=sub_…&creator=1
+// POST /api/admin/payment-ops/unended-memberships/:id/ended { subscription, note, creator }
 // A paid membership that kept somebody from deleting their account because it couldn't be ended at Stripe
-// (services/leavingMemberships.js). The staff notice links here (/app/admin/memberships?membership=…&subscription=…).
+// (services/leavingMemberships.js). `creator`: the creator leaves, not the member. The staff notice links here (/app/admin/memberships?membership=…&subscription=…).
 // ============================================================
 const unendedMembership = (what) => async (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const subscription = req.method === 'POST' ? req.body?.subscription : req.query.subscription;
+  const { subscription, creator } = (req.method === 'POST' ? req.body : req.query) || {};
   if (!REFUND_ROW.test(req.params.id) || typeof subscription !== 'string' || !/^sub_\w{1,200}$/.test(subscription)) return res.status(400).json({ error: 'This membership could not be found.', code: 'INVALID_REQUEST' });
   try {
-    return res.json({ membership: await what(req, require('../services/leavingMemberships'), subscription) });
+    return res.json({ membership: await what(req, require('../services/leavingMemberships'), subscription, creator === true || creator === '1') });
   } catch (err) {
     if (err.statusCode && err.code && err.statusCode < 500 && !err.type) return res.status(err.statusCode).json({ error: err.message, code: err.code });
     logger.error('payment-ops unended membership error', { error: err.message });
     return res.status(503).json({ error: "That didn't work. Please try again.", code: 'UNAVAILABLE' });
   }
 };
-router.get('/unended-memberships/:id', unendedMembership((req, memberships, subscription) => memberships.forStaff(req.params.id, subscription)));
-router.post('/unended-memberships/:id/ended', unendedMembership((req, memberships, subscription) => {
+router.get('/unended-memberships/:id', unendedMembership((req, memberships, subscription, creator) => memberships.forStaff(req.params.id, subscription, creator)));
+router.post('/unended-memberships/:id/ended', unendedMembership((req, memberships, subscription, creator) => {
   const note = typeof req.body.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
   // `by`: Stripe ended it, or the word of staff, with their note.
   return memberships.endedByStaff(req.params.id, subscription, note, (said) => auditLog('membership_ended', req.user.id,
-    { membership_id: req.params.id, subscription_id: subscription, ...said }));
+    { membership_id: req.params.id, subscription_id: subscription, ...(creator ? { creator: true } : {}), ...said }), creator);
 }));
 
 // ============================================================

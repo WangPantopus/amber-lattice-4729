@@ -470,24 +470,19 @@ async function refundPayment(stripe, opts, { source, reason, key, cents, note = 
 // membership with the period as Stripe has it, never as stored here.
 // Returns the refund, or null when nothing is due. When something is due and
 // wasn't given back it throws: NOTHING_PAID for a period nobody paid for,
-// PAYMENT_NOT_FOUND (staff are told) for one without a payment to refund.
+// PAYMENT_NOT_FOUND (staff are told, unless the caller does: `staffHear`) for one
+// without a payment to refund.
 //
 // What Stripe already has is looked up first. A refund made for the same
 // reason is the answer; those we made for another reason come off the sum, so
 // the same days are never given back twice.
-async function issueRefund(membership, { sum = computeProratedRefundCents, reason = 'fan_request' } = {}) {
+async function issueRefund(membership, { sum = computeProratedRefundCents, reason = 'fan_request', staffHear = true } = {}) {
   if (!membership) throw new Error('issueRefund requires membership');
   if (!membership.stripe_subscription_id) return null;
 
-  const stripeAccountId = await getStripeAccountId(membership.persona?.user_id);
-  if (!stripeAccountId) throw new Error('Connected Stripe account not found for persona owner');
-
   const stripe = getStripeClient();
-  const opts = { stripeAccount: stripeAccountId };
-
-  const subscription = await stripe.subscriptions.retrieve(
-    membership.stripe_subscription_id, opts,
-  );
+  const { answer: subscription, account } = await onItsAccount(membership, (on) => stripe.subscriptions.retrieve(membership.stripe_subscription_id, on));
+  const opts = { stripeAccount: account };
   const period = shapes.periodOf(subscription);
   if (!period) throw refundError('PERIOD_UNKNOWN', 'The subscription has no period');
   const due = Math.round(sum({
@@ -502,7 +497,7 @@ async function issueRefund(membership, { sum = computeProratedRefundCents, reaso
   const source = invoice ? await shapes.paymentOf(stripe, invoice, opts) : null;
   if (!source) {
     const err = refundError('PAYMENT_NOT_FOUND', 'No payment was found for this period');
-    await tellStaffRefundNotMade(membership, reason, err);
+    if (staffHear) await tellStaffRefundNotMade(membership, reason, err);
     throw err;
   }
 
@@ -537,6 +532,13 @@ async function refundInvoice(invoice, { stripeAccountId, reason }) {
 /** Stripe's own no, which trying again doesn't change: not a lost connection. */
 const refused = (err) => err?.code === 'REFUND_FAILED' || (err?.statusCode >= 400 && err.statusCode < 500 && ![409, 429].includes(err.statusCode));
 
+/** The period a membership is in, from Stripe: { start, end } in seconds, or null. */
+async function periodAtStripe(membership) {
+  const stripeAccountId = await getStripeAccountId(membership.persona?.user_id);
+  if (!stripeAccountId) throw new Error('Connected Stripe account not found for persona owner');
+  return shapes.periodOf(await getStripeClient().subscriptions.retrieve(membership.stripe_subscription_id, { stripeAccount: stripeAccountId }));
+}
+
 // Compute the prorated refund amount for a fan whose current period
 // has remaining days. Returns 0 when the period is already over.
 function computeProratedRefundCents(membership) {
@@ -557,12 +559,12 @@ const noAccess = (err) => err.statusCode === 403 || err.code === 'account_invali
 /** What Stripe calls one that it doesn't have on the account it was asked on. */
 const notThere = (err) => err.code === 'resource_missing' || /No such subscription/i.test(String(err.message || ''));
 
-/** Stripe told us that this subscription is over. */
+/** The subscription as Stripe told us that it is over, or null. */
 async function endedByStripe(subscriptionId) {
-  const { data, error } = await supabaseAdmin.from('StripeWebhookEvent').select('id').eq('event_type', 'customer.subscription.deleted')
+  const { data, error } = await supabaseAdmin.from('StripeWebhookEvent').select('event_data').eq('event_type', 'customer.subscription.deleted')
     .eq('event_data->object->>id', subscriptionId).limit(1);
   if (error) throw error;
-  return data.length > 0;
+  return data[0]?.event_data.object || null;
 }
 
 /**
@@ -585,55 +587,57 @@ async function nextAccount({ sold_on: soldOn, persona, persona_id: personaId }, 
   return data[0]?.metadata.stripe_account_id || null;
 }
 
-/** Ends it on one account. Null once it is over there, else Stripe's refusal. Throws without an answer. */
-async function endOn(subscriptionId, stripeAccount) {
-  const stripe = getStripeClient();
-  try {
-    await stripe.subscriptions.cancel(subscriptionId, {}, { stripeAccount });
-    return null;
-  } catch (err) {
-    if (/already.*canceled/i.test(String(err?.message || ''))) return null;
-    if (!notThere(err)) return err;
-  }
-  // Stripe answers the same about one that is over and one it never had here. Only the first can still be read.
-  try {
-    const { status } = await stripe.subscriptions.retrieve(subscriptionId, {}, { stripeAccount });
-    return ['canceled', 'incomplete_expired'].includes(status) ? null : new Error(`Stripe did not end it: it is ${status}`);
-  } catch (err) {
-    return err;
-  }
-}
-
-// Hard cancel: immediate (no period-end grace), distinct from the
-// user-initiated cancelAtPeriodEnd in §11.6. Idempotent: one that is over
-// already, by Stripe's word now or earlier, counts as ended.
-//
-// "No such subscription" is no such word: it may run on another account, which
-// the creator had before. Each one that we know is asked. Is it on none, that
-// answer is thrown like any refusal, with `code` 'resource_missing'; the error
-// says on which `account` and which ones were `asked`. 'no_account': none known.
-async function cancelSubscriptionImmediately(membership) {
-  const subscriptionId = membership?.stripe_subscription_id;
-  if (!subscriptionId) return;
+/**
+ * Asks Stripe about a membership's subscription on the account it was sold on: { answer, account }. "No such subscription" says only that it
+ * isn't on this one. The creator may have had another account before, so each one that we know is asked. Is it on none, that answer is
+ * thrown with `nowhere`. Every error says on which `account`, and which ones were `asked`. 'no_account': none is known.
+ */
+async function onItsAccount(membership, ask) {
   const asked = [];
   let refusal = null;
   /* eslint-disable no-await-in-loop -- the next account only when this one doesn't have it */
   for (let account = await nextAccount(membership, asked); account; account = await nextAccount(membership, asked)) {
     asked.push(account);
-    const err = await endOn(subscriptionId, account);
-    if (!err) {
-      logger.info('persona_lifecycle.cancel_immediate', { membershipId: membership.id });
-      return;
+    try {
+      return { answer: await ask({ stripeAccount: account }), account };
+    } catch (err) {
+      Object.assign(err, { account, asked });
+      if (!notThere(err) && !noAccess(err)) throw err;
+      // One that we may not read says more than one that doesn't have it: it is probably there.
+      if (!refusal || (notThere(refusal) && noAccess(err))) refusal = err;
     }
-    err.account = account;
-    if (!notThere(err) && !noAccess(err)) throw err;
-    // One that we may not read says more than one that doesn't have it: it is probably there.
-    if (!refusal || (notThere(refusal) && noAccess(err))) refusal = err;
   }
   /* eslint-enable no-await-in-loop */
-  if (await endedByStripe(subscriptionId)) return;
-  if (!refusal) throw Object.assign(new Error('Connected Stripe account not found for persona owner'), { code: 'no_account' });
-  throw Object.assign(refusal, { asked, ...(notThere(refusal) ? { code: 'resource_missing' } : {}) });
+  if (!refusal) throw Object.assign(new Error('Connected Stripe account not found for persona owner'), { code: 'no_account', asked });
+  throw Object.assign(refusal, notThere(refusal) ? { nowhere: true, code: 'resource_missing' } : {});
+}
+
+// Hard cancel: immediate (no period-end grace), distinct from the
+// user-initiated cancelAtPeriodEnd in §11.6. Idempotent: one that is over
+// already, by Stripe's word now or earlier, counts as ended. Returns the account
+// it was on, or null when only our record of Stripe's word says that it is over.
+async function cancelSubscriptionImmediately(membership) {
+  const subscriptionId = membership?.stripe_subscription_id;
+  if (!subscriptionId) return null;
+  const { subscriptions } = getStripeClient();
+  try {
+    const { account } = await onItsAccount(membership, async (on) => {
+      try {
+        await subscriptions.cancel(subscriptionId, {}, on);
+      } catch (err) {
+        if (/already.*canceled/i.test(String(err?.message || ''))) return;
+        if (!notThere(err)) throw err;
+        // Stripe answers the same about one that is over and one it never had here. Only the first can still be read.
+        const { status } = await subscriptions.retrieve(subscriptionId, on);
+        if (!['canceled', 'incomplete_expired'].includes(status)) throw new Error(`Stripe did not end it: it is ${status}`);
+      }
+    });
+    logger.info('persona_lifecycle.cancel_immediate', { membershipId: membership.id });
+    return account;
+  } catch (err) {
+    if ((err.nowhere || err.code === 'no_account') && await endedByStripe(subscriptionId)) return null;
+    throw err;
+  }
 }
 
 module.exports = {
@@ -646,9 +650,11 @@ module.exports = {
   cancelSubscriptionImmediately,
   endedByStripe,
   noAccess,
+  onItsAccount,
   issueRefund,
   refundInvoice,
   refused,
+  periodAtStripe,
   tellStaffRefundNotMade,
   tellStaff,
   computeProratedRefundCents,
