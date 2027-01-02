@@ -12,7 +12,11 @@ const { recover, tellRefused, tellDeclined } = require('../services/legacyGigAut
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { createNotification } = require('../services/notificationService');
 const { tellPoster } = require('../services/gigSides');
+const alerting = require('../services/alertingService');
 const logger = require('../utils/logger');
+
+/** This many refusals in one run are no coincidence. */
+const REFUSED_TO_ALERT = 3;
 
 async function holdOrCallOff() {
   const now = new Date();
@@ -21,6 +25,8 @@ async function holdOrCallOff() {
 
   // A hold that failed in this run is left to its poster until the next one.
   const justFailed = new Set();
+  // Requests that Stripe itself refused, without trying the card: one can be a single person's, several mean a fault of ours.
+  let refused = 0;
 
   // ─── Part 1: Authorize gigs starting within 24h ───
   try {
@@ -54,6 +60,7 @@ async function holdOrCallOff() {
           logger.info('authorizeUpcomingGigs: authorized', { gigId: gig.id, paymentId: gig.payment_id });
         } else if (result.recoveryState === 'failed') {
           // Stripe made no payment. recover() has told both people.
+          refused += 1;
           justFailed.add(gig.id);
         } else if (result.recoveryState === 'action_required') {
           // Off-session auth failed — notify the requester
@@ -103,6 +110,15 @@ async function holdOrCallOff() {
       }
     }
     } // end if gigsToAuthorize
+    if (refused >= REFUSED_TO_ALERT) {
+      await alerting.sendAlert({
+        severity: alerting.SEVERITY.WARNING,
+        title: 'Stripe refused several card holds',
+        message: `Stripe refused ${refused} of ${gigsToAuthorize.length} card holds for tasks in one run without trying the cards. Check the Stripe account and its keys. These tasks are called off near their start unless their posters hold the money.`,
+        metadata: { refused, tried: gigsToAuthorize.length },
+        dedup_key: 'task-holds-refused',
+      }).catch((err) => logger.error('authorizeUpcomingGigs: alert failed', { error: err.message }));
+    }
   } catch (err) {
     logger.error('authorizeUpcomingGigs: Part 1 failed', { error: err.message });
   }

@@ -70,6 +70,13 @@ async function holdOf(gig) {
   return ends && { ends, day: lastDay(ends), amount: dollars(data.amount_total) };
 }
 
+/** What the helper reads before they say yes to a day that the poster's card hold doesn't reach. */
+async function holdShort(gig, order, poster) {
+  const hold = await holdOf(gig);
+  return hold && Date.parse(order.proposed_start) > hold.ends
+    ? ` The hold on ${poster}’s card lasts until ${hold.day}, before the new time. We ask ${poster} to hold the money again near it.` : '';
+}
+
 /**
  * What one side of a booked task reads about its time, and what they can do; null when there is nothing.
  * @param {object} gig     the task's row
@@ -83,8 +90,9 @@ async function viewFor(gig, { worker }) {
     const until = endsAt(order, old);
     const base = { id: order.id, state: 'asked', start: order.proposed_start, old_start: old, answer_by: until };
     if (worker) {
+      const poster = await posterName(gig);
       return { ...base, mine: false, can: ['yes', 'no'],
-        line: `${askedLine(order, old, await posterName(gig))}${await noteOf(order, gig)} ${old ? `Until you say yes, ${timeWords(old)} stands.` : 'It counts once you say yes.'}` };
+        line: `${askedLine(order, old, poster)}${await noteOf(order, gig)} ${old ? `Until you say yes, ${timeWords(old)} stands.` : 'It counts once you say yes.'}${await holdShort(gig, order, poster)}` };
     }
     const hold = await holdOf(gig);
     const outlasts = hold && Date.parse(order.proposed_start) > hold.ends;
@@ -116,8 +124,8 @@ async function suggest({ gigId, actor, start, note }) {
   const { gig, order, first } = await rpc('suggest_gig_new_time', { p_gig_id: gigId, p_actor_id: actor.id, p_start: at.toISOString(), p_note: note || null });
   if (first) {
     const old = await agreedStartOf(gig);
-    await quietly(gigId, (async () => tell(gig, order, 'worker', 'asked', { title: `A new time for ${titleOf(gig)}?`,
-      body: `${askedLine(order, old, await posterName(gig))}${await noteOf(order, gig)} Say yes or no on the task.` }))());
+    await quietly(gigId, (async () => { const poster = await posterName(gig); return tell(gig, order, 'worker', 'asked', { title: `A new time for ${titleOf(gig)}?`,
+      body: `${askedLine(order, old, poster)}${await noteOf(order, gig)}${await holdShort(gig, order, poster)} Say yes or no on the task.` }); })());
   }
   return gig;
 }
