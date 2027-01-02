@@ -60,7 +60,7 @@ const LACKS = {
   mixed_lengths: async () => ({ missing: when(!await require('./lengths').inDatabase(), 'The database doesn\'t count homes by their length yet.') }),
   package_driveways: tax,
   package_windows: tax,
-  package_yards: async () => ({ missing: [...(await tax()).missing, ...when(require('./pilot').setting.ended(), 'Without the pilot\'s limits yard work stays closed: nobody can confirm here yet that a crew\'s insurance covers it.')] }),
+  package_yards: tax,
   routes_at_once: async () => ({ missing: when(!await require('./busy').inDatabase(), 'The database doesn\'t know each worker\'s time yet (20261231130330).') }),
   calendar_sync: async () => require('./calendars').lacks(),
   season_plan: async () => {
@@ -90,7 +90,7 @@ async function withoutLimits() {
   const [{ missing }, all, free] = await Promise.all([tax(), open(), open().eq('pilot->>no_limits', 'true')]);
   const unread = all.error || free.error;
   if (unread) logger.warn('crewDay.open_days_not_counted', { error: unread.message });
-  return { partly: ['Only gutter cleaning opens on the crew\'s own word for its sales tax.', `Pressure washing and window washing open only with the packages, where the crew confirms its insurance${missing.length ? ', and not yet: their sales tax can\'t be looked up' : ''}.`, ...closedWithoutLimits()],
+  return { partly: ['Only gutter cleaning opens on the crew\'s own word for its sales tax.', `Leaf cleanup, pressure washing and window washing open only with the packages, where the crew confirms its insurance${missing.length ? ', and not yet: their sales tax can\'t be looked up' : ''}.`, ...closedWithoutLimits()],
     open_days: unread ? null : { with_limits: all.count - free.count, without_limits: free.count } };
 }
 

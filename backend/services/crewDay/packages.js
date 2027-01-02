@@ -43,7 +43,7 @@ const KINDS = {
     outside: 'More panes, three stories, a side that is hard to reach, or cracked glass.', can: { takes_screens: 'We take outside screens off' }, proof: BEFORE_AFTER('The windows'),
   },
   leaf_cleanup: {
-    part: 'package_yards', isNew: true, labels: { standard: 'Up to 5 bags of leaves', extended: 'Up to 12 bags of leaves' },
+    part: 'package_yards', isNew: true, covered: 'Our insurance covers yard cleanup.', labels: { standard: 'Up to 5 bags of leaves', extended: 'Up to 12 bags of leaves' },
     outside: 'More bags, a tight way in, or more than leaves.', can: { hauls_away: 'We take the bags away' }, proof: [...BEFORE_AFTER('The yard'), { key: 'haul', label: 'The bags, loaded to go', only: (answers) => answers.haul === true }],
   },
 };

@@ -237,7 +237,9 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   const capacity = integer(pick('capacity'), { field: 'capacity', label: 'How many homes you can take', ...rules.CAPACITY });
   const busy = parseBusy(pick('busy'), windowStart, windowEnd);
   const saidMinutes = pick('minutes_per_home') == null ? null : integer(pick('minutes_per_home'), { field: 'minutes_per_home', label: 'The minutes a home takes', ...MINUTES });
-  const listed = parseOptions(pick('price_options'), base.price_options || [], pick('service'));
+  // That the insurance covers it was said of one kind of work: another kind is asked anew.
+  const stood = (base.price_options || []).map(({ covered, ...option }) => (covered === undefined || base.service !== service ? option : { ...option, covered }));
+  const listed = parseOptions(input.price_options !== undefined ? input.price_options : stood, stood, service);
   const { options: priceOptions, minutes: minutesPerHome } = kindMinutes(listed,
     { raw: packages.rawMinutes(listed, input.price_options), sent: input.minutes_per_home === undefined ? undefined : saidMinutes, before: { options: base.price_options || [], minutes: base.minutes_per_home ?? null } });
   if (minutesPerHome) {
