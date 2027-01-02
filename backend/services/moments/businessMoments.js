@@ -46,9 +46,9 @@ const PUBLIC_LOCATION_TYPES = new Set(['storefront', 'office', 'warehouse']);
 // A pay-link still to be paid.
 const OPEN_PAY_LINK = ['sent', 'viewed', 'overdue'];
 
-/** Whether a pay-link was made for one customer (named, emailed, or a plan's bill), so it is theirs alone to see. */
+/** Whether a pay-link was made for one customer (named, an address typed for it, a plan's bill or a shop order's), so it is theirs alone to see. */
 function madeForSomeone(invoice) {
-  return Boolean(invoice.recipient_user_id || invoice.recipient_email || invoice.customer_label || invoice.plan_post_id);
+  return Boolean(invoice.recipient_user_id || invoice.recipient_email || invoice.customer_label || invoice.plan_post_id || invoice.business_order_id);
 }
 
 function fail(status, code, message, extra = null) {
@@ -241,6 +241,7 @@ async function getActionChoices(businessUserId, availableTypes) {
         .is('recipient_email', null)
         .is('customer_label', null)
         .is('plan_post_id', null)
+        .is('business_order_id', null)
         .in('status', OPEN_PAY_LINK)
         .order('created_at', { ascending: false })
         .limit(10)
@@ -462,7 +463,7 @@ async function validateMomentAction(businessUserId, action) {
     if (!UUID_RE.test(id)) throw fail(400, 'MOMENT_INVALID', 'Choose a valid pay-link for the action chip.');
     const { data: inv, error } = await supabaseAdmin
       .from('BusinessInvoice')
-      .select('id, status, pay_link_token, recipient_user_id, recipient_email, customer_label, plan_post_id')
+      .select('id, status, pay_link_token, recipient_user_id, recipient_email, customer_label, plan_post_id, business_order_id')
       .eq('id', id)
       .eq('business_user_id', businessUserId)
       .maybeSingle();
@@ -739,7 +740,7 @@ async function hydrateBusinessMoments(rows) {
       ? supabaseAdmin.from('Post').select('id, title, event_date, event_end_date').in('id', [...new Set(planIds)])
       : Promise.resolve({ data: [] }),
     payLinkIds.length
-      ? supabaseAdmin.from('BusinessInvoice').select('id, business_user_id, total_cents, memo, status, pay_link_token').in('id', [...new Set(payLinkIds)])
+      ? supabaseAdmin.from('BusinessInvoice').select('id, business_user_id, total_cents, memo, status, pay_link_token, recipient_user_id, recipient_email, customer_label, plan_post_id, business_order_id').in('id', [...new Set(payLinkIds)])
       : Promise.resolve({ data: [] }),
     catalogIds.length
       ? supabaseAdmin.from('BusinessCatalogItem').select('id, business_user_id, name, price_cents, status').in('id', [...new Set(catalogIds)])
@@ -818,9 +819,11 @@ async function hydrateBusinessMoments(rows) {
       } else if (rawAct.type === 'pay_link') {
         const inv = payLinkMap.get(String(rawAct.id || ''));
         const owned = Boolean(inv && String(inv.business_user_id) === bizId && inv.pay_link_token);
-        const active = owned && OPEN_PAY_LINK.includes(inv.status);
+        // Sent to one customer since it was put here: theirs alone now.
+        const theirs = owned && inv.status !== 'paid' && madeForSomeone(inv);
+        const active = owned && !theirs && OPEN_PAY_LINK.includes(inv.status);
         const paid = owned && inv.status === 'paid';
-        const label = inv
+        const label = inv && !theirs
           ? (inv.memo ? `${inv.memo} · ${money(inv.total_cents)}` : `Pay ${money(inv.total_cents)}`)
           : 'Payment link';
         hydratedAction = {
