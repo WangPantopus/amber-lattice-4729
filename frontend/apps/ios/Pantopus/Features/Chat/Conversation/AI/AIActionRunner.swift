@@ -14,9 +14,8 @@
 
 import Foundation
 
-/// The requests an action card may send: these methods and paths, where `:id`
-/// is a uuid and `:system` one of a home's six system keys, with no header
-/// but `x-pantopus-session-scope`.
+/// The requests an action card may send: these methods and paths, where `:id` is a uuid and `:system` one of a
+/// home's six system keys, with no header but `x-pantopus-session-scope`.
 enum AIActionAllowlist {
     static let sessionScopeHeader = "x-pantopus-session-scope"
 
@@ -34,8 +33,7 @@ enum AIActionAllowlist {
         (.post, "/api/posts/:id/comments"),
         (.patch, "/api/posts/:id/solve"),
         (.post, "/api/homes/:id/tasks"),
-        // Phase 2: a system's installed year, a task's status, date or
-        // owner, and an appliance.
+        // Phase 2: a system's installed year, a task's status, date or owner, and an appliance.
         (.put, "/api/homes/:id/systems/:system"),
         (.put, "/api/homes/:id/tasks/:id"),
         (.post, "/api/homes/:id/assets"),

@@ -2,13 +2,12 @@
 //  DispatchDetailView.swift
 //  Pantopus
 //
-//  One request (Track A Sub-Wave 2A), drawn for whoever reads it. The requester: where it stands, the quotes side by
-//  side while one can be picked, who is doing it and when once booked, the proof when they say it's done, and
-//  "Confirm complete", "Something's wrong" and cancel. An invited business: the area, about how far and the allowed
-//  facts (never a street or a name), "Send a quote" or a private pass. A released business: a kind line. The business
-//  doing it: the address and access note only while the server unlocks them (D2-INV-2), "On my way" and "Done".
-//  Opened from Needs you, a notification, Orders & receipts, the Quotes tab or right after sending; it reads again on
-//  every arrival, on coming back to the app and on pull to refresh.
+//  One request (Track A Sub-Wave 2A), drawn for whoever reads it. The requester: where it stands, the quotes side by side while one can
+//  be picked, who is doing it and when once booked, the proof when they say it's done, and "Confirm complete", "Something's wrong" and
+//  cancel. An invited business: the area, about how far and the allowed facts (never a street or a name), "Send a quote" or a private
+//  pass. A released business: a kind line. The business doing it: the address and access note only while the server unlocks them
+//  (D2-INV-2), "On my way" and "Done". Opened from Needs you, a notification, Orders & receipts, the Quotes tab or right after sending;
+//  it reads again on every arrival, on coming back to the app and on pull to refresh.
 //
 
 import SwiftUI
