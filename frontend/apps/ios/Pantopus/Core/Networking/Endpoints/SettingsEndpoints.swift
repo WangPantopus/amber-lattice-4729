@@ -76,7 +76,9 @@ public enum AuthMethodsEndpoints {
     /// (`users.js:4408 / :4422 / :4436`). Persistent login: requires
     /// `X-Step-Up` (purpose `delete_account`, or the wildcard from
     /// `/reauthenticate`) — see `deleteAccount(stepUpToken:)`.
-    public static let deleteAccount = Endpoint(method: .delete, path: "/api/users/account")
+    /// Sent once: the step-up token is good for one request, so a second try after a 503 would be refused
+    /// and ask for the password again. The sheet shows the answer, and the person decides.
+    public static let deleteAccount = Endpoint(method: .delete, path: "/api/users/account", retries: false)
 
     /// `DELETE /api/users/account` with the step-up token attached
     /// (`X-Step-Up`). `nil` sends the bare request — the server then
@@ -84,7 +86,12 @@ public enum AuthMethodsEndpoints {
     /// once through `AuthManager.stepUp` before surfacing `.forbidden`.
     public static func deleteAccount(stepUpToken: String?) -> Endpoint {
         guard let stepUpToken else { return deleteAccount }
-        return Endpoint(method: .delete, path: "/api/users/account", headers: [APIClient.stepUpHeader: stepUpToken])
+        return Endpoint(
+            method: .delete,
+            path: "/api/users/account",
+            headers: [APIClient.stepUpHeader: stepUpToken],
+            retries: false
+        )
     }
 }
 

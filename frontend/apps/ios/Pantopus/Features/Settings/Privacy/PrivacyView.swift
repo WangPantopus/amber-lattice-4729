@@ -17,6 +17,8 @@ public struct PrivacyView: View {
     @State private var neighbors = NeighborsSeeYouViewModel()
     /// Edit profile, opened from that row.
     @State private var showsEditor = false
+    /// "Open your wallet" was tapped in the delete sheet: the wallet opens once the sheet is gone.
+    @State private var opensWallet = false
     /// Settings' "Delete account" opens the screen at its last part, Delete account.
     private let startsAtDelete: Bool
     private let onBack: @MainActor () -> Void
@@ -29,6 +31,24 @@ public struct PrivacyView: View {
         _viewModel = State(initialValue: viewModel)
         self.startsAtDelete = startsAtDelete
         self.onBack = onBack
+    }
+
+    private var deleteSheet: some View {
+        AccountDeleteSheet(
+            isDeleting: viewModel.isDeletingAccount,
+            errorMessage: viewModel.deleteAccountError,
+            organizedLiveTrainCount: viewModel.organizedLiveTrainCount,
+            onOpenWallet: viewModel.deletionWaitsForWallet ? leaveForWallet : nil,
+            onCancel: { viewModel.dismissDeleteSheet() },
+            onConfirm: { await viewModel.confirmDeleteAccount() }
+        )
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+        .interactiveDismissDisabled(viewModel.isDeletingAccount)
+    }
+
+    private func leaveForWallet() {
+        opensWallet = true
+        viewModel.dismissDeleteSheet()
     }
 
     public var body: some View {
@@ -54,17 +74,15 @@ public struct PrivacyView: View {
             onDismiss: { Task { await neighbors.load() } },
             content: { EditProfileView().presentationSizingPageOnIPad() }
         )
-        .sheet(isPresented: $viewModel.isDeleteSheetPresented) {
-            AccountDeleteSheet(
-                isDeleting: viewModel.isDeletingAccount,
-                errorMessage: viewModel.deleteAccountError,
-                organizedLiveTrainCount: viewModel.organizedLiveTrainCount,
-                onCancel: { viewModel.dismissDeleteSheet() },
-                onConfirm: { await viewModel.confirmDeleteAccount() }
-            )
-            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
-            .interactiveDismissDisabled(viewModel.isDeletingAccount)
-        }
+        .sheet(
+            isPresented: $viewModel.isDeleteSheetPresented,
+            onDismiss: {
+                guard opensWallet else { return }
+                opensWallet = false
+                viewModel.openWallet()
+            },
+            content: { deleteSheet }
+        )
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {
                 ToastView(message: toast)

@@ -5113,6 +5113,7 @@ public struct HubTabRoot: View {
                 case .dataExport: push(.dataExport)
                 case .privacyPolicy: push(.legalContent(.privacy))
                 case .knownBusinesses: push(.knownBusinesses)
+                case .wallet: push(.wallet)
                 }
             }) { Task { @MainActor in pop() } }
         case .knownBusinesses:
