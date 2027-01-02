@@ -1093,9 +1093,9 @@ class CrewDayVisitViewModel
             val turn = ++homeSaveRead
             viewModelScope.launch {
                 val answer = repository.homeSave(id)
-                if (turn != homeSaveRead) return@launch
                 when (answer) {
-                    is NetworkResult.Success -> _homeSave.value = answer.data
+                    is NetworkResult.Success -> if (turn == homeSaveRead) _homeSave.value = answer.data
+                    // Also where another read has begun since: the names go now, and only that one's answer can bring them back.
                     is NetworkResult.Failure -> if (answer.error.endsReading) _homeSave.value = null
                 }
             }
