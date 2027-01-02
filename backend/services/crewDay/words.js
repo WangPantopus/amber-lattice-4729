@@ -115,6 +115,8 @@ const ENDED_WORDS = {
 
 /** Reasons whose note only Pantopus's clock writes: about a hold, and so again.truly looks at it like at any sentence of ours. */
 const OUR_NOTES = ['minimum_not_met', 'card_not_fixed'];
+/** Whether what ended a visit says something of its home's card: that is for the home and for Pantopus's staff, never for the crew. */
+const ofItsCard = (reason, note) => reason === 'card_not_fixed' || (Boolean(note) && OUR_NOTES.includes(reason));
 /** Why a home's visit ended, for its household. */
 /** `mark`: what stands around a reason that a person wrote, for a text that passes again.truly. */
 function endedText(b, mark = (said) => said) {
@@ -639,4 +641,4 @@ function threadLine(event, day, side, { money = true } = {}) {
   }
 }
 
-module.exports = { NEVER, extraCard, extraCardText, ranOut, timeOver, OVER, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
+module.exports = { NEVER, ofItsCard, extraCard, extraCardText, ranOut, timeOver, OVER, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };

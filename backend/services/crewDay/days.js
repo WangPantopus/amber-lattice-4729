@@ -704,8 +704,24 @@ async function openDay(dayId, userId, body = {}, { asSent = false } = {}) {
   return open(day, userId, { asSent, checked: body.calendar_checked });
 }
 
+/**
+ * The trip goes without the homes whose lost hold its decision waited for, and they may still join it: from now on with the time that any home has on such a day, and never with less than it was told.
+ * Written before anybody hears that the day goes ahead: a server that stops in between leaves a day that nobody was told about, and the next one begins here again.
+ */
+async function timeToJoin(day) {
+  if (!day.confirmed_at || day.confirm_notified_at || !rules.byHeldCards(day)) return;
+  const money = require('./money');
+  const homes = ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter((b) => b.status === 'booked' && !b.started_at && confirmsLate(b, day));
+  for (const home of homes) {
+    const by = money.fixBy(home, day);
+    // Changed since: it gave its card, or has another time already.
+    if (Date.parse(by) > Date.parse(home.hold_fix_by)) await money.patch(home.id, { hold_fix_by: by }, (q) => q.eq('hold_state', 'failed').eq('hold_failure', home.hold_failure).eq('hold_fix_by', home.hold_fix_by)); // eslint-disable-line no-await-in-loop -- one, as a rule
+  }
+}
+
 /** Every reserved home hears that a conditional day goes ahead, once. */
 async function announceConfirmed(day, { except = null } = {}) {
+  await timeToJoin(day);
   const { data: mine } = await supabaseAdmin.from('CrewDay').update({ confirm_notified_at: new Date().toISOString() }).eq('id', day.id)
     .not('confirmed_at', 'is', null).is('confirm_notified_at', null).select('*').maybeSingle();
   if (!mine) return;
@@ -750,10 +766,7 @@ async function decide(day) {
   }
   if (error) throw store.unavailable('decide', error);
   if (outcome === 'confirmed') {
-    const now = await store.getDay(day.id);
-    // The trip goes without them, and they may still join it: from now on with the time that any home has on such a day.
-    for (const home of lost.filter((b) => confirmsLate(b, day))) await require('./money').patch(home.id, { hold_fix_by: require('./money').fixBy(home, now) }, require('./money').asRead(home)); // eslint-disable-line no-await-in-loop -- one, as a rule
-    await announceConfirmed(now);
+    await announceConfirmed(await store.getDay(day.id));
   } else if (outcome === 'short') {
     // For Pantopus's staff alone: it would have gone with them. The crew reads no reason.
     const held = rows.filter((b) => b.hold_state === 'placed' && !rules.notHeld(b)).length;
@@ -764,6 +777,12 @@ async function decide(day) {
 }
 /** Its bank said that its hold is gone while the decision waited, and it was asked to confirm its card until the end of that (money.confirmBy). */
 const confirmsLate = (b, day) => b.hold_state === 'failed' && b.hold_failure === require('./again').LOST && Date.parse(b.hold_fix_by) > Date.parse(day.decide_by);
+/**
+ * Whether the place of such a home still waits for that decision, although its own time is over: both end at the same moment, and the decision can fail just then, or its server go away before the home has its
+ * new time (timeToJoin). Then its place stays until the day is decided and its homes were told, at most until its visit would begin.
+ */
+const waitsForDecision = (b, day) => rules.byHeldCards(day) && !day.worth?.min_proceeds_cents && day.status === 'open' && !(day.confirmed_at && day.confirm_notified_at) && confirmsLate(b, day)
+  && Date.now() < rules.localInstant(b.service_date, b.window_start, day.timezone).toMillis();
 
 /** A conditional day whose deadline passed short of its minimum: it closes, everyone hears, and nobody pays. */
 async function closeShort(day, now = new Date()) {
@@ -1022,6 +1041,6 @@ async function usualPrices(businessUserId) {
 }
 
 module.exports = {
-  parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, opensHomes, homesOpener, FORM_FIELDS, editableFields, formVersion, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
+  parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, opensHomes, homesOpener, FORM_FIELDS, editableFields, formVersion, freeMinutes, create, edit, openDay, announceConfirmed, waitsForDecision, confirmEarly, closeShort, decide, review, jobsOn,
   usualPrices, update, rainClashes, jobsFor, toShow, homeZone, onDate, editorOf, withUsualPrices: compare.withUsualPrices, homesThatFit, stretchesOf, templatesOf, saveTemplate, removeTemplate, rainDays,
 };
