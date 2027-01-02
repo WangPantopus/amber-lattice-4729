@@ -92,6 +92,13 @@ BEGIN
    ELSE p.metadata-'dispute_excess_cents' END;
   paid:=p.stripe_transfer_id IS NOT NULL OR EXISTS(SELECT FROM public."WalletTransaction" WHERE payment_id=p.id
    AND type IN ('gig_income','tip_income') AND direction='credit');
+  -- An order that left its shop nothing was ended without a wallet line (business_payment_close_without_share), and stays ended. Was it
+  -- nothing only for what the bank took, and that came back: it waits for its payout again, as nothing was paid.
+  IF NOT paid AND p.sold_type='catalog_order' AND p.amount_to_payee=0 AND p.transfer_completed_at IS NOT NULL THEN
+   IF NOT is_open AND NOT pending AND total<coalesce((p.metadata->>'repriced_refunded_amount')::bigint,0) THEN
+    p.transfer_completed_at:=NULL; p.payment_status:='captured_hold';
+   ELSE paid:=true; END IF;
+  END IF;
   p.payment_status:=CASE WHEN base>=charged THEN 'refunded_full'
    WHEN is_open THEN 'disputed'
    WHEN pending THEN 'refund_pending'
@@ -115,7 +122,7 @@ BEGIN
  END IF;
  IF p IS DISTINCT FROM was THEN
   UPDATE public."Payment" SET payment_status=p.payment_status,refunded_amount=p.refunded_amount,dispute_id=p.dispute_id,
-   dispute_status=p.dispute_status,metadata=p.metadata,amount_to_payee=p.amount_to_payee,amount_platform_fee=p.amount_platform_fee,
+   dispute_status=p.dispute_status,metadata=p.metadata,amount_to_payee=p.amount_to_payee,amount_platform_fee=p.amount_platform_fee,transfer_completed_at=p.transfer_completed_at,
    updated_at=clock_timestamp() WHERE id=p.id;
  END IF;
  UPDATE public."Gig" SET payment_status=p.payment_status,updated_at=clock_timestamp()
