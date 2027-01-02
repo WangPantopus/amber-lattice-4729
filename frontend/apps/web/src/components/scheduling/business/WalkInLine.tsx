@@ -44,7 +44,13 @@ const lineKey = (businessId: string, place?: string) =>
   ["walk-in-line", businessId, place ?? ""] as const;
 
 /** The way in from Bookings: only once the line was read, so it never leads to a page this server or this person hasn't got. */
-export function WalkInLineLink({ owner }: { owner: SchedulingOwnerRef }) {
+export function WalkInLineLink({
+  owner,
+  className,
+}: {
+  owner: SchedulingOwnerRef;
+  className: string;
+}) {
   const line = useQuery({
     queryKey: lineKey(owner.ownerId ?? ""),
     queryFn: () => api.scheduling.getWalkInLine(owner),
@@ -55,7 +61,7 @@ export function WalkInLineLink({ owner }: { owner: SchedulingOwnerRef }) {
   return (
     <NextLink
       href={schedulingHref(LINE_PATH, owner)}
-      className="shrink-0 rounded-xl border border-app-border bg-app-surface px-3 py-2 text-sm font-semibold text-primary-600 hover:bg-app-hover"
+      className={`shrink-0 rounded-xl border border-app-border bg-app-surface px-3 py-2 text-sm font-semibold text-primary-600 hover:bg-app-hover ${className}`}
     >
       Walk-in line{line.waiting ? ` · ${line.waiting}` : ""}
     </NextLink>
