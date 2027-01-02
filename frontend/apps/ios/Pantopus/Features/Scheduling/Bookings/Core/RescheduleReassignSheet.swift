@@ -16,10 +16,12 @@ import SwiftUI
 struct RescheduleReassignSheet: View {
     @State private var viewModel: RescheduleReassignViewModel
     @State private var showTimezone = false
+    private let seats: Int?
     let onCompleted: () async -> Void
 
-    init(viewModel: RescheduleReassignViewModel, onCompleted: @escaping () async -> Void) {
+    init(viewModel: RescheduleReassignViewModel, seats: Int? = nil, onCompleted: @escaping () async -> Void) {
         _viewModel = State(wrappedValue: viewModel)
+        self.seats = seats
         self.onCompleted = onCompleted
     }
 
@@ -33,6 +35,7 @@ struct RescheduleReassignSheet: View {
             .background(Theme.Color.appSurface)
             .task { await viewModel.load() }
             .task { await viewModel.readTeam() }
+            .task { await viewModel.readClass(seats: seats) }
             .sheet(isPresented: $showTimezone) {
                 TimezoneSelectorSheet(
                     selectedIdentifier: viewModel.timezoneId,
@@ -107,6 +110,7 @@ struct RescheduleReassignSheet: View {
     /// Android) rather than reusing the month-calendar SlotPicker.
     @ViewBuilder
     private var slotSection: some View {
+        if let stays = viewModel.classStays { ClassStaysNote(text: stays) }
         tzChip.padding(.trailing, WideLayout.isBigScreen ? BookingSheetCloseButton.side + Spacing.s2 : 0)
         monthHeader
         if case let .error(message) = viewModel.phase {

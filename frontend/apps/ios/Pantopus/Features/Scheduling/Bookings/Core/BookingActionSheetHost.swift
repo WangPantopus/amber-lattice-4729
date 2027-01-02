@@ -57,6 +57,8 @@ struct BookingActionSheetView: View {
     /// Opened from the booking, read whole: whether it is a quote's visit is known (`quote_visit`, decision 1).
     var knowsDetail = false
     var quoteVisit: QuoteVisitDTO?
+    /// How many its service seats; nil from the list, where that isn't known.
+    var seats: Int?
     let onCompleted: () async -> Void
     var onSwitchToReschedule: ((BookingDTO) -> Void)?
 
@@ -95,6 +97,7 @@ struct BookingActionSheetView: View {
                 viewModel: RescheduleReassignViewModel(
                     owner: owner, booking: booking, actions: actions, tz: BookingsTime.displayTimeZone
                 ),
+                seats: seats,
                 onCompleted: onCompleted
             )
         case let .reassign(booking):

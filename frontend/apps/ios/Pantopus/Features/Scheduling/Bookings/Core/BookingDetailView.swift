@@ -55,6 +55,7 @@ struct BookingDetailView: View {
                 cancelText: viewModel.detail?.cancelText,
                 knowsDetail: viewModel.detail != nil,
                 quoteVisit: viewModel.detail?.quoteVisit,
+                seats: viewModel.detail?.eventType?.seatCap,
                 onCompleted: {
                     // Not one swiped down before it went through: they have gone on with this booking, so it stays.
                     if sheet.isAnswer, viewModel.activeSheet == sheet { inbox?.openedIsAnswered(viewModel.bookingId) }

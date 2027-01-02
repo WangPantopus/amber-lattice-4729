@@ -76,7 +76,7 @@ final class ServiceBookingModel {
 
     /// What it needs of the business's rooms and equipment; nil from a server that doesn't know them.
     var needs: NeedsChoice? {
-        get { saved?.needs.map { NeedsChoice(needs: $0, changed: changedNeeds) } }
+        get { saved?.needs.map { NeedsChoice(needs: $0, changed: changedNeeds, isClass: saved?.isClass == true) } }
         set {
             changedNeeds = newValue?.changed
             error = nil

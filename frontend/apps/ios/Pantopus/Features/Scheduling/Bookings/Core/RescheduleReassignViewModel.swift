@@ -39,7 +39,7 @@ final class RescheduleReassignViewModel {
 
     let owner: SchedulingOwner
     let booking: BookingDTO
-    private let actions: BookingActions
+    let actions: BookingActions
 
     private(set) var phase: Phase = .loading
     private(set) var rangeSlots: [SlotDTO] = []
@@ -56,6 +56,8 @@ final class RescheduleReassignViewModel {
 
     private(set) var submitting = false
     private(set) var succeeded = false
+    /// Who else is in the class this booking is one of (`ClassStaysNote`).
+    var classmates = 0
     /// The business's team by name, for "Assign to".
     private var team: [AssignmentMember] = []
     var error: String?

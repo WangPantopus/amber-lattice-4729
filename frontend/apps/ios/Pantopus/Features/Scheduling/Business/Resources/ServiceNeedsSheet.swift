@@ -25,11 +25,11 @@ final class ServiceNeedsModel {
     private(set) var isSaving = false
     private(set) var refusal: ResourceRefusal?
 
-    init(businessId: String, eventTypeId: String, needs: ServiceNeedsDTO, client: APIClient = .shared) {
+    init(businessId: String, eventTypeId: String, needs: ServiceNeedsDTO, isClass: Bool, client: APIClient = .shared) {
         self.businessId = businessId
         self.eventTypeId = eventTypeId
         self.client = client
-        choice = NeedsChoice(needs: needs)
+        choice = NeedsChoice(needs: needs, isClass: isClass)
     }
 
     /// Only a real answer locks it; the server checks the save all the same.
@@ -75,12 +75,15 @@ struct ServiceNeedsSheet: View {
         businessId: String,
         eventTypeId: String,
         needs: ServiceNeedsDTO,
+        isClass: Bool,
         onSaved: @escaping @MainActor (ServiceNeedsDTO) -> Void,
         onClose: @escaping @MainActor () -> Void
     ) {
         self.onSaved = onSaved
         self.onClose = onClose
-        _model = State(initialValue: ServiceNeedsModel(businessId: businessId, eventTypeId: eventTypeId, needs: needs))
+        _model = State(initialValue: ServiceNeedsModel(
+            businessId: businessId, eventTypeId: eventTypeId, needs: needs, isClass: isClass
+        ))
     }
 
     private var holdsChoice: Bool {
