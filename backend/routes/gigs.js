@@ -415,6 +415,8 @@ function normalizeGigItems(items) {
 function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   if (!gig) return null;
   const safe = withoutInviteAndSeries(gig);
+  // Agreed between two people: it never opens for offers, so the apps don't offer that. Only these two are ever sent it.
+  if (gig.direct_invite_status || gig.series_occurrence_index != null) safe.private_visit = true;
   if ('items' in safe) safe.items = normalizeGigItems(safe.items);
   // How its price works, for the apps to go by. Which saved card a hold goes on is the server's to know.
   if ('engagement_mode' in safe) safe.price_style = gigPriceRules.priceStyle(safe);
