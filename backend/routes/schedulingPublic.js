@@ -22,7 +22,7 @@ const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
-const { samePress, sameMoment, forgetPresses } = require('../middleware/samePress');
+const { samePress, sameMoment, forgetPresses, forgetPressesOf } = require('../middleware/samePress');
 const { previewLimiter, bookingWriteLimiter } = require('../middleware/rateLimiter');
 const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
@@ -420,9 +420,6 @@ const extrasOf = (result, host, guest, inviteeUserId) => ({
 /** A guest's checkout counts towards their network's limit on guest payments; any other booking doesn't. */
 const guestStart = (req, res, next) => (req.body?.guest_email ? guestCheckout.guestStartLimiter(req, res, next) : next());
 
-/** A signed-in customer booking a time again is answered with their first booking already; a guest isn't known again. */
-const guestPress = (req, res, next) => (req.user ? next() : samePress(req, res, next));
-
 /** The customer's address, or null when this isn't done at theirs; undefined when it was needed and the refusal is sent. */
 function addressOr422(eventType, req, res) {
   try {
@@ -613,7 +610,7 @@ async function assertBookingReview(req, eventType) {
 // req.user?.id || req.ip, so with the old order a signed-in caller was always keyed by IP —
 // one NAT'd office shared a single 20-writes/10-min bucket and one abuser could exhaust it
 // for every neighbor. (Token-manage routes have no auth and stay IP-keyed by design.)
-router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, guestPress, validateBooking, asyncHandler(async (req, res) => {
+router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, samePress, validateBooking, asyncHandler(async (req, res) => {
   const ctx = await loadByOneOffToken(req.params.token, { used: true });
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' });
   const { tok, eventType } = ctx;
@@ -735,7 +732,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   }
 }));
 
-router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, guestPress, validateBooking, asyncHandler(async (req, res) => {
+router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, samePress, validateBooking, asyncHandler(async (req, res) => {
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
   if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
   if (page.is_paused) return res.status(409).json({ error: 'PAGE_PAUSED', message: 'This page is not accepting bookings right now.' });
@@ -1049,6 +1046,7 @@ router.post('/booking/:token/cancel', bookingWriteLimiter, sameMoment, forgetPre
   }
   try {
     const updated = await bookingService.cancelBooking(ctx.booking.id, ctx.booking.invitee_user_id, req.body.reason, 'invitee');
+    if (ctx.booking.invitee_user_id) forgetPressesOf(ctx.booking.invitee_user_id);
     res.json({ booking: { id: updated.id, status: updated.status }, cancellation_payment: updated.cancellation_payment });
   } catch (err) {
     if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });

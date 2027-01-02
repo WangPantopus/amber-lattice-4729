@@ -59,6 +59,9 @@ function forgetPresses(req, res, next) {
   return next();
 }
 
+/** The same for somebody who takes it back without being signed in there: from the link in their email. */
+const forgetPressesOf = (userId) => forget((entry) => entry.who === `user:${userId}`);
+
 function waitFor(entry) {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(null), WAIT_MS);
@@ -115,4 +118,4 @@ function notAfterwards(req, res, next) {
 // For a route that answers a repeat rightly by itself once the first is done, and goes wrong only at the same moment.
 const sameMoment = [samePress, notAfterwards];
 
-module.exports = { samePress, sameMoment, forgetPresses };
+module.exports = { samePress, sameMoment, forgetPresses, forgetPressesOf };
