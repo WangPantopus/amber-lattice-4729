@@ -126,6 +126,10 @@ struct StorefrontHowToGet: View {
                     row(.truck, "Delivery, \(delivery.isFree ? "free" : delivery.feeText)", [brought(delivery)])
                     Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
                 }
+                if let shipping = item.shownShipping(isPaused: shop.storefront.isPaused()) {
+                    row(.package, "Shipping, \(shipping.isFree ? "free" : shipping.feeText)", [shipping.text])
+                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+                }
                 row(.clock, ahead, [cancel])
             }
             .padding(.horizontal, Spacing.s3)

@@ -74,6 +74,7 @@ import app.pantopus.android.data.api.models.scheduling.PollCreatedResponse
 import app.pantopus.android.data.api.models.scheduling.PollDetailResponse
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateRequest
 import app.pantopus.android.data.api.models.scheduling.PreviewTemplateResponse
+import app.pantopus.android.data.api.models.scheduling.ProviderWaitlistRequest
 import app.pantopus.android.data.api.models.scheduling.PublicBookingCreatedResponse
 import app.pantopus.android.data.api.models.scheduling.PublicBookingMutationResponse
 import app.pantopus.android.data.api.models.scheduling.PublicBookingPageResponse
@@ -93,6 +94,7 @@ import app.pantopus.android.data.api.models.scheduling.ReviewedBooking
 import app.pantopus.android.data.api.models.scheduling.RsvpRequest
 import app.pantopus.android.data.api.models.scheduling.RulesRequest
 import app.pantopus.android.data.api.models.scheduling.RulesResponse
+import app.pantopus.android.data.api.models.scheduling.SameProviderResponse
 import app.pantopus.android.data.api.models.scheduling.ScheduleResponse
 import app.pantopus.android.data.api.models.scheduling.SchedulingOkResponse
 import app.pantopus.android.data.api.models.scheduling.TeamPerformanceResponse
@@ -106,6 +108,8 @@ import app.pantopus.android.data.api.models.scheduling.UpdateScheduleRequest
 import app.pantopus.android.data.api.models.scheduling.UpdateSlugRequest
 import app.pantopus.android.data.api.models.scheduling.UpdateWorkflowRequest
 import app.pantopus.android.data.api.models.scheduling.VisitResponse
+import app.pantopus.android.data.api.models.scheduling.WaitlistOfferQuery
+import app.pantopus.android.data.api.models.scheduling.WaitlistOfferReceipt
 import app.pantopus.android.data.api.models.scheduling.WorkflowResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
@@ -540,6 +544,8 @@ open class SchedulingRepository
 
         open suspend fun getMyBookings(): NetworkResult<GetBookingsResponse> = safeApiCall { api.getMyBookings() }
 
+        open suspend fun sameProviderFor(id: String): NetworkResult<SameProviderResponse> = safeApiCall { api.sameProviderFor(id) }
+
         open suspend fun getMyWaitlist(): NetworkResult<MyWaitlistResponse> = safeApiCall { api.getMyWaitlist() }
 
         open suspend fun leaveMyWaitlist(id: String): NetworkResult<MyWaitlistLeaveResponse> = safeApiCall { api.leaveMyWaitlist(id) }
@@ -715,12 +721,34 @@ open class SchedulingRepository
                 api.joinWaitlist(slug, eventTypeSlug, waitlistBody(body.copy(accountOnly = true), current), guard)
             }
 
-        /** Older servers ignore the request ID. Keep every join one-shot, even with a key. */
-        private fun waitlistBody(
-            request: PublicWaitlistJoinRequest,
+        suspend fun waitlistOffer(
+            query: WaitlistOfferQuery,
+            stay: Boolean,
+            guard: AuthenticatedDispatchGuard,
             current: () -> Boolean,
+        ): NetworkResult<WaitlistOfferReceipt> =
+            safeApiCall {
+                val body = waitlistBody(query, current)
+                if (stay) api.continueWaitlist(body, guard) else api.readWaitlistOffer(body, guard)
+            }
+
+        suspend fun joinProviderWaitlist(
+            slug: String,
+            eventTypeSlug: String,
+            body: ProviderWaitlistRequest,
+            guard: AuthenticatedDispatchGuard,
+            current: () -> Boolean,
+        ): NetworkResult<PublicWaitlistJoinResponse> =
+            safeApiCall {
+                api.joinProviderWaitlist(slug, eventTypeSlug, waitlistBody(body, current), guard)
+            }
+
+        /** Older servers ignore the request ID. Keep every join one-shot, even with a key. */
+        private inline fun <reified T : Any> waitlistBody(
+            request: T,
+            noinline current: () -> Boolean,
         ): RequestBody {
-            val json = moshi.adapter(PublicWaitlistJoinRequest::class.java).toJson(request)
+            val json = moshi.adapter(T::class.java).toJson(request)
             val body = json.toRequestBody("application/json; charset=utf-8".toMediaType())
             return object : RequestBody() {
                 override fun contentType() = body.contentType()

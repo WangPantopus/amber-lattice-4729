@@ -12,7 +12,7 @@ import StepUpPasswordModal from '@/components/settings/StepUpPasswordModal';
 import StorageDataSection from '@/components/settings/StorageDataSection';
 import ErrorState from '@/components/ui/ErrorState';
 import { activityHref } from '@/lib/activityHub';
-import { ACCOUNT_DELETED_NOTICE_KEY, accountDeletion, hardNavigate } from '@/lib/session-refresh';
+import { ACCOUNT_DELETED_NOTICE_KEY, hardNavigate } from '@/lib/session-refresh';
 import { signOut } from '@/lib/signOut';
 import { setMe, useMe } from '@/lib/me';
 import { useProfileGuidance } from '@/components/guidance/profileGuidance';
@@ -57,6 +57,8 @@ export default function SettingsPage() {
   const showPhone = (pending.show_phone ?? user?.show_phone ?? false) as boolean;
   const [deleting, setDeleting] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  // Why the last try to delete didn't go through: the dialog comes back with it, as it may say what to do first.
+  const [deleteProblem, setDeleteProblem] = useState<{ text: string; code?: string } | null>(null);
   const deleteOperation = useRef<symbol | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState<{
     operation: symbol; hasPassword: boolean; current: () => boolean;
@@ -123,11 +125,10 @@ export default function SettingsPage() {
       setDeleting(false);
       return;
     }
-    // /login shows the outcome. The server signs this session out before it
-    // deletes the account (and the deletion can still fail after that), so
-    // the client's own sign-out can reload the page at any moment: leave a
-    // one-shot notice rather than a toast that reload would drop. A session
-    // that ends while the DELETE is pending proves only that it started.
+    // /login shows the outcome, from a one-shot notice: a toast would be lost
+    // with this page. The server signs this session out before it answers, so
+    // other reads' 401s wait for that answer (accountDeletion). A session that
+    // ends without one proves only that the deletion started.
     const leaveNotice = (kind: 'deleted' | 'unconfirmed') => {
       try {
         sessionStorage.setItem(ACCOUNT_DELETED_NOTICE_KEY, `${kind}:${Date.now()}`);
@@ -136,12 +137,12 @@ export default function SettingsPage() {
     const stopWatching = api.onTokenChange((nextToken) => {
       if (nextToken === null) leaveNotice('unconfirmed');
     });
-    accountDeletion.pending = true;
+    api.accountDeletion.pending = true;
     try {
       await api.users.deleteAccount(stepUpToken);
       stopWatching();
       leaveNotice('deleted');
-      if (!confirmation.current()) return;
+      if (!confirmation.current()) { api.accountDeletion.pending = false; return; }
       clearPendingPlaces();
       clearAuthToken();
       // The server leaves the session cookies behind on deletion. Drop the
@@ -152,13 +153,16 @@ export default function SettingsPage() {
       document.cookie = `pantopus_session=; Max-Age=0; Path=/; SameSite=Lax${secure}`;
       hardNavigate('/login');
     } catch (err: unknown) {
-      accountDeletion.pending = false;
+      api.accountDeletion.pending = false;
+      const { message, code, statusCode = 0 } = (err || {}) as { message?: string; code?: string; statusCode?: number };
+      // No answer, or none about the account: if the session has ended, this read leaves for /login with the notice.
+      if (!statusCode || statusCode >= 500) await api.users.getMyProfile().catch(() => {});
       stopWatching();
       if (!confirmation.current()) return;
-      toast.error((err as { message?: string })?.message || 'Account deletion failed');
+      setDeleteProblem({ text: message || 'Account deletion failed. Please try again.', code });
       deleteOperation.current = null;
       setDeleting(false);
-      setShowDeleteModal(false);
+      setShowDeleteModal(true);
     }
   };
 
@@ -465,7 +469,7 @@ export default function SettingsPage() {
                   <p className="text-sm text-red-600">Permanently delete your account and all data</p>
                 </div>
                 <button
-                  onClick={() => setShowDeleteModal(true)}
+                  onClick={() => { setDeleteProblem(null); setShowDeleteModal(true); }}
                   disabled={deleting}
                   className="px-6 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                 >
@@ -504,6 +508,7 @@ export default function SettingsPage() {
       />}
       <AccountDeleteModal
         open={showDeleteModal}
+        problem={deleteProblem}
         onClose={() => setShowDeleteModal(false)}
         onConfirm={handleDeleteAccount}
       />

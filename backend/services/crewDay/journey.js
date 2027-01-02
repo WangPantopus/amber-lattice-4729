@@ -138,9 +138,11 @@ function tally({ days, visits, wishes = [], later = [], payments = [], refusals 
   const byDay = visits.reduce((map, v) => map.set(v.day_id, [...(map.get(v.day_id) || []), v]), new Map());
   const tried = days.map((day) => {
     const mine = byDay.get(day.id) || [];
+    const paidHere = mine.flatMap((v) => paidOf.get(v.id) || []);
     const ran = mine.some((v) => v.done_at);
     const isOver = ran || day.status === 'cancelled' || day.status === 'done' || time(`${day.service_date}T23:59:59Z`) + 12 * HOUR < now;
-    return { day, ran, failed: isOver && !ran ? whyFailed(day, mine) : null, crew_cents: ran ? add(mine.flatMap((v) => paidOf.get(v.id) || []), (p) => p.crew_cents) : null };
+    return { day, ran, failed: isOver && !ran ? whyFailed(day, mine) : null, // A route with a share that nobody can say yet has no sum.
+      crew_cents: ran && paidHere.every((p) => p.crew_cents !== null) ? add(paidHere, (p) => p.crew_cents) : null };
   });
   const earned = tried.filter((one) => one.crew_cents).map((one) => one.crew_cents);
   const failed = tried.filter((one) => one.failed);
@@ -200,7 +202,7 @@ async function read({ from, to } = {}, now = Date.now()) {
   const paid = visits.filter((v) => v.paid_at).map((v) => v.id);
   const [reservedAnywhere, payments, exposure] = await Promise.all([
     inParts(addresses, 'journey_again', (some) => supabaseAdmin.from('CrewDayBooking').select('address_key, quote_accepted_at').in('address_key', some).not('quote_accepted_at', 'is', null).in('status', rules.COMMITTED).limit(1000)),
-    everyOf(paid, 'journey_payments', (some) => supabaseAdmin.from('Payment').select('id, amount_total, amount_to_payee, amount_platform_fee, refunded_amount, transfer_completed_at, metadata').in('metadata->>crew_day_booking_id', some).not('captured_at', 'is', null)),
+    everyOf(paid, 'journey_payments', (some) => supabaseAdmin.from('Payment').select('id, gig_id, sold_type, fee_pct, tip_cents, payment_status, amount_processing_fee, amount_total, amount_to_payee, amount_platform_fee, refunded_amount, transfer_completed_at, stripe_transfer_id, metadata').in('metadata->>crew_day_booking_id', some).not('captured_at', 'is', null)),
     ids.length ? require('./paidRoutes').exposure() : { losses: [] },
   ]);
   // Drawn anew each time and forgotten: the keys can't be compared with those of another answer.
@@ -217,7 +219,7 @@ async function read({ from, to } = {}, now = Date.now()) {
     visits: visits.map((v) => ({ id: v.id, home: homeKey(v.address_key, v.id), day_id: v.crew_day_id, status: v.status, ended: String(v.cancel_reason || '').split('|')[0], cancel_reason: String(v.cancel_reason || '').split('|')[0], ended_at: v.cancelled_at, created_at: v.created_at, priced: v.price_cents !== null, offered_at: v.price_cents === null ? null : quoted.get(v.id) || v.created_at,
       reserved_at: accepted.get(v.id) || null, held_at: held.get(v.id) || null, done_at: v.done_at, paid_at: v.paid_at })),
     wishes: [...asked.map((r) => ({ home: homeKey(addressOf.get(String(r.request_home_id)), r.id), at: r.created_at, request: r.status, offered_at: firstOffer.get(r.id) || null })), ...wanted.map((w) => ({ home: homeKey(w.address_key, w.id), at: w.created_at, request: w.request?.status, offered_at: firstOffer.get(w.request_id) || null }))],
-    later: reservedAnywhere.map((b) => ({ home: homeKey(b.address_key), reserved_at: b.quote_accepted_at })), payments: payments.map((p) => ({ visit_id: p.metadata.crew_day_booking_id, sent_at: p.transfer_completed_at, crew_cents: p.refunded_amount >= p.amount_total ? 0 : keptOf(p, null).net })),
+    later: reservedAnywhere.map((b) => ({ home: homeKey(b.address_key), reserved_at: b.quote_accepted_at })), payments: payments.map((p) => ({ visit_id: p.metadata.crew_day_booking_id, sent_at: p.transfer_completed_at, crew_cents: p.refunded_amount >= p.amount_total ? 0 : keptOf(p).net })),
     refusals: events.filter((e) => e.kind === KINDS.refused).map((e) => ({ visit_id: e.booking_id, day_id: e.crew_day_id, gate: e.data.gate })),
     minutes: [...events.filter((e) => e.kind === 'case_minutes').map((e) => ({ of: 'case', minutes: e.data.minutes })), ...days.flatMap((d) => ['support_minutes', 'outreach_minutes'].map((key) => ({ of: key, minutes: Number(d.pilot?.[key]) || 0 })))],
     costs: costs.map((e) => ({ kind: e.data.kind, cents: e.data.cents, repeats: e.data.repeats === true })), losses: exposure.losses.filter((one) => mine.has(one.day_id)),

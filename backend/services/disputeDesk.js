@@ -53,7 +53,7 @@ const fail = (statusCode, code, message) => Object.assign(new Error(message), { 
 
 // A charge can be disputed more than once. The note is the dispute that staff look at now, and `earlier` has the others the same way, by their id.
 // These fields are of the charge, whichever dispute is in front. What a look finds out anew each time (`on_way`, `stuck`) isn't among them.
-const OF_CHARGE = ['rev', 'owed_cents', 'owed_at', 'paid_back', 'frozen_from', 'refunded_before', 'late_win'];
+const OF_CHARGE = ['rev', 'owed_cents', 'owed_at', 'paid_back', 'frozen_from', 'refunded_before', 'late_win', 'part_due', 'part_told'];
 const entriesOf = (note) => {
   if (!note?.id) return [];
   const { earlier, on_way: onWay, stuck, ...own } = note;
@@ -226,16 +226,17 @@ function lastRound(note) {
 // ─── Telling the admins ────────────────────────────────────────────────────
 
 /** The notice that is due, as { id, due }: 'told' (the first), 'reminded' (the deadline is near and nothing was sent), 'owed' (won after a loss), 'late_win' (what
- * a person should look at after that: noteLateWin). Null for none. */
+ * a person should look at after that: noteLateWin), 'part' (the bank took a part of what an open refund is for: notePart). Null for none. */
 function nextNotice(note, now = Date.now()) {
   const all = entriesOf(note);
-  if (all.length && all.every((one) => isClosed(one.status))) return note.owed_cents && !note.owed_at ? { id: note.id, due: 'owed' } : note.late_win?.due ? { id: note.id, due: 'late_win' } : null;
+  const part = note?.part_due ? { id: note.id, due: 'part' } : null;
+  if (all.length && all.every((one) => isClosed(one.status))) return note.owed_cents && !note.owed_at ? { id: note.id, due: 'owed' } : note.late_win?.due ? { id: note.id, due: 'late_win' } : part;
   for (const one of all.filter((each) => !isClosed(each.status))) {
     if (!one.told_at) return { id: one.id, due: 'told' };
     const left = Date.parse(one.due_by) - now;
     if (waitsForUs(one) && !one.reminded_at && left > 0 && left <= SOON_MS && now - Date.parse(one.told_at) >= REMIND_AFTER_MS) return { id: one.id, due: 'reminded' };
   }
-  return null;
+  return part;
 }
 const noticeDue = (note, now) => nextNotice(note, now)?.due || null;
 
@@ -252,14 +253,15 @@ async function tell(table, id) {
     });
     if (!claim.changed) return false;
     const { kind } = await rowOf(table, id);
-    const told = await send({ note: focus(claim.note, next.id), kind, id, again: next.due === 'reminded', owed: next.due === 'owed', lateWin: next.due === 'late_win' && claim.note.late_win.due }).catch((err) => {
+    const told = await send({ note: focus(claim.note, next.id), kind, id, again: next.due === 'reminded', owed: next.due === 'owed', lateWin: next.due === 'late_win' && claim.note.late_win.due, part: next.due === 'part' && claim.note.part_due }).catch((err) => {
       logger.error('disputeDesk.notice_failed', { id, error: err.message });
       return false;
     });
     await change(table, id, (now) => (entryOf(now, next.id)?.telling_at === began
       ? { ...withEntry(now, next.id, { telling_at: null, ...(told && ['told', 'reminded'].includes(next.due) ? { [`${next.due}_at`]: new Date().toISOString() } : {}) }),
         ...(told && next.due === 'owed' ? { owed_at: new Date().toISOString() } : {}),
-        ...(told && next.due === 'late_win' && now.late_win?.key === claim.note.late_win.key ? { late_win: { key: now.late_win.key } } : {}) } : null));
+        ...(told && next.due === 'late_win' && now.late_win?.key === claim.note.late_win.key ? { late_win: { key: now.late_win.key } } : {}),
+        ...(told && next.due === 'part' && now.part_due === claim.note.part_due ? { part_due: null, part_told: [...(now.part_told || []), now.part_due] } : {}) } : null));
     return told;
   } catch (err) {
     logger.error('disputeDesk.tell_failed', { id, error: err.message });
@@ -280,8 +282,17 @@ async function noteLateWin(id, about) {
   if (changed && about) await tell('Payment', id);
 }
 
+/**
+ * The bank took a part of what an open refund is for (paymentRefundService.partOpen), and nothing more of it is sent by itself: kept in the note until an
+ * admin was told, once for each refund, however often Stripe's message comes.
+ */
+async function notePart(id, requestId) {
+  const { changed } = await change('Payment', id, (note) => (!note || note.part_due === requestId || note.part_told?.includes(requestId) ? null : { ...note, part_due: requestId }));
+  if (changed) await tell('Payment', id);
+}
+
 /** By email and by the payment alerts. True when at least one of them was taken. No names and nothing of the sale: the page has that. */
-async function send({ note, kind, id, again, owed, lateWin = null }) {
+async function send({ note, kind, id, again, owed, lateWin = null, part = null }) {
   const { sendAlert, SEVERITY } = require('./alertingService');
   const { money } = require('./businessMoney/shared');
   if (owed) {
@@ -296,10 +307,22 @@ async function send({ note, kind, id, again, owed, lateWin = null }) {
     ]);
     return heard(mail, alert);
   }
+  if (part) {
+    const about = await require('./paymentRefundService').partToTell(id, part);
+    // Settled in the meantime, or that dispute was won since: the notice of the late win names the refund then.
+    if (!about?.part?.tookCents) return true;
+    const [mail, alert] = await Promise.all([
+      require('./adminAlerts').notifyRefundNotThrough(about),
+      sendAlert({ severity: SEVERITY.WARNING, title: 'The bank took a part of what an open refund is for: a person has to finish it',
+        message: `${kind}. A refund of ${money(about.request.amount_cents)} is open, the bank took ${money(about.part.tookCents)}, and ${about.part.missingCents ? `${money(about.part.missingCents)} is still missing` : 'the rest was given back at Stripe'}. Nothing more is sent by itself. It is on the list of open money in the admin pages.`,
+        metadata: { paymentId: id, disputeId: note.id, requestId: part }, dedup_key: `dispute-part:${part}`, report: true }),
+    ]);
+    return heard(mail, alert);
+  }
   if (lateWin) {
     const words = [
       ...(lateWin.closed ? [`The ${lateWin.closed} was closed or changed when the bank took the money. The money is back now. Look if it has to be opened again.`] : []),
-      ...lateWin.refunds.map((one) => `A refund of ${money(one.amountCents)} ${one.open ? 'is still open and isn’t sent by itself' : 'ended when the bank took the money'}. The bank gave that money back to us, so the customer ${one.hasCents ? `has only ${money(one.hasCents)} of this refund now` : 'has nothing of this refund now'}. ${one.open ? 'Give back what is missing at Stripe, and then close the refund on the list.' : 'If they must still get it, give it back at Stripe.'}`),
+      ...lateWin.refunds.map((one) => `A refund of ${money(one.amountCents)} ${one.task ? 'that belongs to calling off a task is still open' : one.open ? 'is still open and isn’t sent by itself' : 'ended when the bank took the money'}. The bank gave that money back to us, so the customer ${one.hasCents ? `has only ${money(one.hasCents)} of this refund now` : 'has nothing of this refund now'}. ${one.goesOut ? 'Please don’t give it back at Stripe: Pantopus sends it by itself, usually within minutes, and the task ends with it.' : one.task ? 'Please don’t give it back at Stripe: the task ends only with our own refund. Whoever looks after Pantopus’s code finishes it together with the task.' : one.open ? 'Give back what is missing at Stripe, and then close the refund on the list.' : 'If they must still get it, give it back at Stripe.'}`),
     ];
     const [mail, alert] = await Promise.all([
       require('./adminAlerts').notifyLateWin({ id, kind, words }),
@@ -395,7 +418,7 @@ async function openRows() {
 
 /** What needs a person, or Stripe's word, once the bank is done: money owed after a late win, a refund on its way, and what our books refused. */
 const needRows = async () => (await Promise.all(TABLES.map(async (table) => (await rows(supabaseAdmin.from(table).select('*')
-  .or('dispute->>owed_cents.not.is.null,dispute->>on_way.not.is.null,dispute->>stuck.not.is.null,dispute->late_win->>due.not.is.null')
+  .or('dispute->>owed_cents.not.is.null,dispute->>on_way.not.is.null,dispute->>stuck.not.is.null,dispute->late_win->>due.not.is.null,dispute->>part_due.not.is.null')
   .order('updated_at', { ascending: false }).limit(100)) || []).map((row) => ({ table, row }))))).flat();
 
 async function closedRows(limit = 20) {
@@ -551,10 +574,10 @@ async function withNames(shown, note) {
 // ─── Won after a loss ──────────────────────────────────────────────────────
 
 const payeeOf = ({ table, row }) => (table === 'AdCampaign' ? row.business_user_id : row.payee_id);
-/** What was put into the payee's wallet by hand since the win: one of these may be the money. Nothing that a sale paid. */
+/** What was put into the payee's wallet by hand since the win: one of these may be the money. Nothing that a sale paid, and no corrected fee (businessMoney/feeCorrection.js). */
 const BY_HAND = ['adjustment', 'transfer_in', 'deposit', 'refund'];
 const creditsQuery = (found) => supabaseAdmin.from('WalletTransaction').select('id, amount, type, description, created_at').eq('user_id', payeeOf(found))
-  .eq('direction', 'credit').eq('status', 'completed').in('type', BY_HAND).gte('created_at', returnedAt(noteOf(found.row)));
+  .eq('direction', 'credit').eq('status', 'completed').in('type', BY_HAND).is('metadata->fee_correction', null).gte('created_at', returnedAt(noteOf(found.row)));
 /** When the first of what we had lost came back. */
 const returnedAt = (note) => entriesOf(note).filter((one) => one.lost_cents && one.status !== 'lost' && one.closed_at).map((one) => one.closed_at).sort()[0] || note.closed_at;
 
@@ -707,4 +730,4 @@ async function submit({ id, version, include = [], adminId }) {
   return { sent: true, already: false, dispute: shown, disputeId: note.id };
 }
 
-module.exports = { merged, look, entriesOf, focus, wonLate, noteLateWin, givenBack, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };
+module.exports = { merged, look, entriesOf, focus, wonLate, noteLateWin, notePart, givenBack, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };

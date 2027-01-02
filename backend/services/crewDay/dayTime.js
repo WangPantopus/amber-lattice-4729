@@ -94,7 +94,10 @@ function routeTime(date, rows, day, { taking, none = false, places, joining = nu
   const now = date === local.toISODate() ? local.hour * 60 + local.minute : null;
   const busy = (own ? day.busy || [] : []).map((job) => ({ from: minutesOf(rules.hhmm(job.start)), to: minutesOf(rules.hhmm(job.end)) })).sort((a, b) => a.from - b.from);
   const stops = layout(rows, day, busy, now);
-  const spans = stretches([...stops.map((s, i) => ({ kind: 'stop', home_id: s.b.id, label: `Stop ${i + 1}`, from: s.from, to: s.to })), ...busy.map((job) => ({ kind: 'busy', label: 'Other job', ...job }))], opens, closes);
+  // Somebody is busy outside Pantopus then. It takes from what is free, and moves no stop: whoever only works the route would read other times.
+  const outside = (own ? day.outside || [] : []).map((job) => ({ kind: 'busy', label: 'Other job', from: minutesOf(rules.hhmm(job.start)), to: minutesOf(rules.hhmm(job.end)) }));
+  const spans = stretches([...stops.map((s, i) => ({ kind: 'stop', home_id: s.b.id, label: `Stop ${i + 1}`, from: s.from, to: s.to })), ...busy.map((job) => ({ kind: 'busy', label: 'Other job', ...job }))], opens, closes)
+    .flatMap((s) => (s.kind === 'free' && outside.length ? stretches(outside.filter((one) => one.from < s.to && one.to > s.from), s.from, s.to) : [s]));
   // Time that has passed is nobody's to book any more.
   const over = date < local.toISODate();
   const ahead = over ? [] : spans.filter((s) => s.kind === 'free').map((s) => s.to - Math.max(s.from, now ?? 0)).filter((n) => n > 0);
@@ -107,7 +110,7 @@ function routeTime(date, rows, day, { taking, none = false, places, joining = nu
       spans: spans.map((s) => ({ kind: s.kind, home_id: s.home_id || null, label: s.label || null, minutes: s.to - s.from, from_text: clock(s.from) })),
       free_minutes: free, free_text: said(free), short_text: short,
       // Also of a home that is off the route until its card is repaired: it has its place, and its card doesn't hold.
-      cards_text: `${cardsOf.filter((b) => (b.hold_state === 'placed' && !rules.changingCard(b)) || rules.workDone(b)).length} of ${cardsOf.length}`,
+      cards_text: cardsOf && `${cardsOf.filter((b) => (b.hold_state === 'placed' && !rules.changingCard(b)) || rules.workDone(b)).length} of ${cardsOf.length}`,
       ...(own ? newHomes(day, { joining: over ? null : joining, taking: taking && !over, none, places, longest: short ? 0 : Math.max(0, ...ahead) }) : { new_homes_text: null, note: null }),
     },
     // The longest stretch in one piece, for ./grow.js: a home has to fit into it whole.

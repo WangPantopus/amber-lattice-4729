@@ -39,9 +39,10 @@ const paidOut = (payment) => Boolean(payment.transfer_completed_at) || PAID_OUT.
 
 /** Where its money is, in one word, and why nothing can be decided here, if so. */
 function moneyOf(list, row) {
-  const live = list.filter((payment) => stillTaken(payment) || payment.payment_status === 'disputed' || paidOut(payment));
+  const live = list.filter((payment) => stillTaken(payment) || ['disputed', 'refund_pending'].includes(payment.payment_status) || paidOut(payment));
   const has = (status) => live.some((payment) => payment.payment_status === status);
   if (has('disputed')) return { state: 'disputed', stop: 'The card’s bank is looking at this payment. It decides first.' };
+  if (has('refund_pending')) return { state: 'checking', stop: 'A refund of this was asked for. Nothing can be decided until the bank has confirmed it.' };
   // A charge Stripe never answered leaves the card held: support's own decision takes it up, or lets it go.
   const under = live.filter((payment) => payment.payment_status === 'capture_pending');
   if (under.some((payment) => row.linked_quote_id || isItem(row) || !payments().stalled(payment))) return { state: 'checking', stop: 'A payment for this is going through. Try again in a few minutes.' };
@@ -102,6 +103,8 @@ async function decide({ dispatchId, adminId, what, note }) {
   const proof = { ...(row.completion_proof || {}), decision: { ...decision, begun: undefined } };
   if (row.linked_quote_id && !isItem(row) && row.status === 'needs_attention' && !before?.begun) await begin(row, proof);
   const after = isItem(row) ? await decideItem(row, proof) : what === 'confirm' ? await confirm(row, proof, all) : await giveBack(row, proof);
+  // Its refund isn't confirmed yet: the two are told when it ends (goods/money.js afterGiveBack).
+  if (after.completion_proof?.giving_back) return after;
   await tell(after, decision).catch((err) => logger.warn('dispatch.decision_not_told', { dispatchId: row.id, error: err.message }));
   return after;
 }
@@ -171,7 +174,8 @@ async function decideItem(row, proof) {
     if (now.status === 'recorded') await goods.settleRecorded(now);
     return now;
   }
-  const { refunded } = isPaid(row.route_mode) ? await rail.giveBackAll(row) : { refunded: false };
+  const { refunded, pending } = isPaid(row.route_mode) ? await rail.giveBackAll(row) : { refunded: false };
+  if (pending && row.status === 'needs_attention') return rail.awaitRefund(row, { how: 'support', keep: { resolved, decision: proof.decision } });
   const now = row.status === 'needs_attention' ? (await store.transition(row.id, ['needs_attention'], refunded ? 'refunded' : 'cancelled', patch)).dispatch : row;
   await require('./goods/floor').endFloor(row.id);
   return now;
@@ -238,4 +242,4 @@ async function tellSupport(row, { side, notes = null }) {
   }
 }
 
-module.exports = { list, decide, finishBegun, noteFor, tellSupport };
+module.exports = { list, decide, finishBegun, noteFor, tell, tellSupport };

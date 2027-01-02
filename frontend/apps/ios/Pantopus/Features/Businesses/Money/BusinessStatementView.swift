@@ -161,7 +161,8 @@ public struct BusinessStatementView: View {
                 .foregroundStyle(Theme.Color.error)
         }
         let noSales = statement.totals.sales == 0 && statement.payouts.isEmpty
-        let hasPayouts = !noSales || (statement.giftCardOrders?.orders ?? 0) > 0
+        let corrected = !statement.feeCorrections.isEmpty
+        let hasPayouts = !noSales || corrected || (statement.giftCardOrders?.orders ?? 0) > 0
         let hasMore = !(statement.mailSpend?.campaigns.isEmpty ?? true) || !statement.newFromPantopus.isEmpty
         // On a wide window: who Pantopus brought, what was sold and how it adds up in one column; the four tiles, the
         // payouts and the rest beside them. Elsewhere one column, in this order, as on a phone.
@@ -189,6 +190,9 @@ public struct BusinessStatementView: View {
                         refunded: statement.totals.refundedCents > 0,
                         hasRecorded: statement.recordedByYou != nil
                     )
+                }
+                // A month with no sales can still have had a fee of an earlier sale corrected.
+                if !noSales || corrected {
                     StatementAddsUpSection(totals: statement.totals)
                 }
             }
@@ -234,9 +238,12 @@ public struct BusinessStatementView: View {
         }
     }
 
-    /// The payouts and what gift cards paid.
+    /// The fees corrected in the month, the payouts and what gift cards paid.
     @ViewBuilder
     private func payouts(_ statement: BusinessStatementDTO, noSales: Bool) -> some View {
+        if !statement.feeCorrections.isEmpty {
+            StatementFeeCorrectionsSection(corrections: statement.feeCorrections)
+        }
         if !noSales {
             StatementPayoutsSection(payouts: statement.payouts, waitingCents: statement.totals.waitingCents)
         }
