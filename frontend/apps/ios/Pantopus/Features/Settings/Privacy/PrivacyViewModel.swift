@@ -485,7 +485,7 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
                 auth.setSessionEndReason(.accountDeletionUnconfirmed)
                 appLock.clearTransientState()
             } else {
-                deleteAccountError = Self.message(
+                deleteAccountError = Self.isWithoutAnswer(error) ? Self.unconfirmed : Self.message(
                     for: error,
                     fallback: "Failed to delete account. Please try again."
                 )
@@ -508,14 +508,23 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
     /// success came back: the DELETE's answer was lost (timeout, dropped
     /// connection) or a retry was refused as signed out. The server revokes
     /// the account's sessions before it deletes it, so a rejected refresh
-    /// means the deletion started; a working session means it never did.
+    /// means the deletion started. A working session leaves it open: the
+    /// server may not have come that far yet.
     private func signedOutByDeletion(despite error: any Error) async -> Bool {
-        guard let apiError = error as? APIError else { return false }
-        switch apiError {
-        case .transport, .unauthorized:
+        if case .unauthorized? = error as? APIError {
             return await auth.refreshIfPossible() == .authRejected
-        default:
-            return false
+        }
+        guard Self.isWithoutAnswer(error) else { return false }
+        return await auth.refreshIfPossible() == .authRejected
+    }
+
+    /// Nothing says whether the account is gone: no answer came back, or a fault on the way spoke for the server,
+    /// whose own "not right now" carries a code.
+    private static func isWithoutAnswer(_ error: any Error) -> Bool {
+        switch error as? APIError {
+        case .transport?: true
+        case let .server(_, body)?: APIError.code(in: body) == nil
+        default: false
         }
     }
 
@@ -545,6 +554,11 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         case let .server(message): message
         }
     }
+
+    /// The session still works, or the phone is offline: the account may be gone, or still going. Close to what
+    /// the login screen says once the session has ended.
+    private static let unconfirmed =
+        "We couldn't confirm your account was deleted. Check your connection, wait a moment, then try again."
 
     /// The server refused because there is money in the wallet.
     private static func isAboutWallet(_ error: any Error) -> Bool {

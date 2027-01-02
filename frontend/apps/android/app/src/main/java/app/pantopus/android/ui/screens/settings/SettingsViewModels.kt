@@ -898,8 +898,8 @@ class PrivacySettingsViewModel
                         when (result) {
                             is NetworkResult.Success -> false
                             is NetworkResult.Failure -> {
-                                val noAnswer = result.error is NetworkError.Transport || result.error == NetworkError.Unauthorized
-                                noAnswer && authRepository.refreshTokens() is AuthRepository.RefreshOutcome.AuthRejected
+                                val mayBeGone = result.error.isWithoutAnswer() || result.error == NetworkError.Unauthorized
+                                mayBeGone && authRepository.refreshTokens() is AuthRepository.RefreshOutcome.AuthRejected
                             }
                         }
                     if (authRepository.hasReplacementSession(generation)) return@launch
@@ -1183,8 +1183,22 @@ private const val ROW_FINDABLE_BY_NAME = "findableByName"
 private const val ROW_USAGE_ANALYTICS = "usageAnalytics"
 private const val ROW_DELETE_ACCOUNT = "deleteAccount"
 
+/**
+ * Nothing says whether the account is gone: no answer came back, or a fault on the way spoke for the server, whose own
+ * "not right now" carries a code.
+ */
+private fun NetworkError.isWithoutAnswer(): Boolean = this is NetworkError.Transport || (this is NetworkError.Server && serverCode == null)
+
+/**
+ * The session still works, or the phone is offline: the account may be gone, or still going. Close to what the login screen
+ * says once the session has ended.
+ */
+private const val DELETION_UNCONFIRMED =
+    "We couldn't confirm your account was deleted. Check your connection, wait a moment, then try again."
+
 /** The server's own sentence, also where it says with a 503 that it can't be done right now (nothing went wrong then). */
 private fun NetworkError.deletionRefusal(): String {
+    if (isWithoutAnswer()) return DELETION_UNCONFIRMED
     val unavailable = (this as? NetworkError.Server)?.takeIf { serverCode == "ACCOUNT_DELETE_UNAVAILABLE" }
     return NetworkError.ClientError.friendlyClientMessage(unavailable?.body) ?: message
 }
