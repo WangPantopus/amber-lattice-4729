@@ -56,6 +56,8 @@ internal val NetworkError.endsReading: Boolean get() = code == SIGNED_OUT || Cre
 data class CrewDayDone(
     val key: String,
     val notice: String? = null,
+    /** A read found it out, and not the tap: another sheet may be open by now, and stays. */
+    val late: Boolean = false,
 )
 
 /**
@@ -113,6 +115,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         _unread.value = false
         _problem.value = null
         _busy.value = null
+        unheard.forget()
     }
 
     /** What is on the page may not be this person's any more: it goes, and only a read asked from here on fills the page again. */
@@ -120,6 +123,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         if (accessLost) return
         shown = ++asked
         exits++
+        unheard.forget()
         _state.value = CrewDayUiState.Loading
     }
 
@@ -158,7 +162,13 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
                 _unread.value = false
                 // A read that began before a step can't put back the page from before it, nor cut in while one runs.
                 val first = _state.value !is CrewDayUiState.Loaded
-                if (turn > shown && (first || mayRefresh)) put(turn, result.data)
+                if (turn > shown && (first || mayRefresh)) {
+                    put(turn, result.data)
+                    unheard.late(result.data)?.let {
+                        clearProblem()
+                        _done.tryEmit(it)
+                    }
+                }
             }
             is NetworkResult.Failure -> {
                 _unread.value = result.error.hasNoAnswer
@@ -170,6 +180,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
                     // A read that began before this one can't bring it back either.
                     shown = turn
                     exits++
+                    unheard.forget()
                     hasLeft()
                 }
             }
@@ -243,6 +254,9 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
             }
         }
     }
+
+    /** For steps that the other side would be told of twice if they went out twice. */
+    protected val unheard = CrewDayUnheard<T> { read() }
 
     /** Says why, and reads the page again when the server answered: a refusal often means the page is an old one. */
     protected open suspend fun refused(error: NetworkError) {

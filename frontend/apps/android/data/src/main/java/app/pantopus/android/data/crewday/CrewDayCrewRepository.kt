@@ -318,7 +318,8 @@ open class CrewDayCrewRepository
         open suspend fun messageAll(
             dayId: String,
             text: String,
-        ): NetworkResult<CrewDayStep> = presses.once("message $dayId", text) { stepOf { api.messageAll(dayId, CrewDayTextBody(text, it)) } }
+        ): NetworkResult<CrewDayStep> =
+            presses.once("message $dayId", text, WORDS_AGAIN_MS) { stepOf { api.messageAll(dayId, CrewDayTextBody(text, it)) } }
 
         /** Whether homes may join on the day itself, and the minutes kept free after each. */
         open suspend fun setWalkUps(

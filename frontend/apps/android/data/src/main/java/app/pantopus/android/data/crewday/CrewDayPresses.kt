@@ -13,8 +13,8 @@ private const val NANOS_IN_MS = 1_000_000L
 /** A 409 with this code: something else was written in between. The page reads again, and the same press may go out once more. */
 private const val CHANGED = "CHANGED"
 
-/** So long after a press without an answer, the same words are meant to go out once more. */
-private const val GIVEN_UP_MS = 30 * 60 * 1000L
+/** So long after the last press without an answer, the same words of a message are meant to go out once more. */
+internal const val WORDS_AGAIN_MS = 30 * 60 * 1000L
 
 /** Nobody can say from this whether the server did it. */
 internal val NetworkError.isSilent: Boolean
@@ -22,17 +22,16 @@ internal val NetworkError.isSilent: Boolean
 
 /**
  * One press, one message to the homes. Its number goes with the request and stays while no answer came, so that pressing again, also minutes
- * later or from a page opened anew, says the same once. An answer ends it, and so do other words, minutes, another date or half an hour. In memory only.
+ * later or from a page opened anew, says the same once. An answer ends it, and so do other words, minutes or another date. In memory only.
  */
 internal class CrewDayPresses {
     /** [said]: what went out, only as a fingerprint. */
     private data class Press(
         val said: UUID,
         val id: String,
-        val at: Long = System.nanoTime() / NANOS_IN_MS,
-    ) {
-        val stands: Boolean get() = System.nanoTime() / NANOS_IN_MS - at < GIVEN_UP_MS
-    }
+        /** When it was last sent. */
+        val at: Long,
+    )
 
     private val open = ConcurrentHashMap<String, Press>()
 
@@ -40,10 +39,14 @@ internal class CrewDayPresses {
         /** Which button, of which day. */
         of: String,
         said: String,
+        /** So long it stays without an answer; null for as long as none comes. */
+        lasts: Long? = null,
         call: suspend (clientRequestId: String) -> NetworkResult<T>,
     ): NetworkResult<T> {
         val print = UUID.nameUUIDFromBytes(said.toByteArray())
-        val press = open[of]?.takeIf { it.said == print && it.stands } ?: Press(print, UUID.randomUUID().toString())
+        val now = System.nanoTime() / NANOS_IN_MS
+        val before = open[of]?.takeIf { it.said == print && (lasts == null || now - it.at < lasts) }
+        val press = Press(print, before?.id ?: UUID.randomUUID().toString(), now)
         open[of] = press
         val answer = call(press.id)
         val error = (answer as? NetworkResult.Failure)?.error

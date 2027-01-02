@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotoOutDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
+import app.pantopus.android.data.api.models.crewday.CrewDayProblemDto
 import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.net.NetworkError
@@ -27,6 +28,7 @@ import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.data.crewday.takesAway
+import app.pantopus.android.ui.screens.crewday.CrewDayOnce
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
@@ -299,22 +301,44 @@ class CrewDayHomeViewModel
                 if (canUpload()) upload(it, "answer") else NetworkResult.Failure(NetworkError.Forbidden)
             }
 
+        private fun stepOnce(
+            step: CrewDayOnce<CrewDayHomeDto>,
+            call: suspend () -> NetworkResult<CrewDayHomeDto>,
+        ) {
+            var said = step.notice
+            stepSaying(step.key, { said(it) }) { unheard.send(step, call) { said = { FIRST_ARRIVED } } }
+        }
+
         fun answerProblem(
             key: String,
             body: CrewDayProblemAnswerBody,
-        ) = stepSaying(key, {
-            val checking = it.problem?.offer?.isChecking == true
-            if (checking) "Sent. Pantopus checks that somebody is on duty then." else "Sent. The household and Pantopus support have it."
-        }) {
-            repository.answerProblem(id, body.copy(photoPaths = answerPhotos.paths)).also(::answered)
+        ) {
+            val whole = body.copy(photoPaths = answerPhotos.paths)
+            val before = state.value.loaded?.problem
+            val said: (CrewDayHomeDto) -> String = {
+                val checking = it.problem?.offer?.isChecking == true
+                "Sent. " + if (checking) "Pantopus checks that somebody is on duty then." else "The household and Pantopus support have it."
+            }
+            stepOnce(CrewDayOnce(key, whole, said) { it.problem?.has(whole, before) == true }) {
+                repository.answerProblem(id, whole).also(::answered)
+            }
         }
 
-        fun finishProblem(note: String) =
-            step("problem_done", "Sent. The household can look at it now.") {
-                repository.finishProblem(id, CrewDayProblemDoneBody(note.trim(), answerPhotos.paths)).also(::answered)
+        fun finishProblem(note: String) {
+            val body = CrewDayProblemDoneBody(note.trim(), answerPhotos.paths)
+            // It arrived once it can't be reported any more, while the household's report is still open.
+            val arrived: (CrewDayHomeDto) -> Boolean = { home -> home.problem?.let { it.status == "open" && !it.can.finishDone } == true }
+            stepOnce(CrewDayOnce("problem_done", body, { "Sent. The household can look at it now." }, arrived)) {
+                repository.finishProblem(id, body).also(::answered)
             }
+        }
 
-        fun appeal(note: String) = step("problem_appeal", "Pantopus support looks again.") { repository.appealProblem(id, note.trim()) }
+        fun appeal(note: String) {
+            val words = note.trim()
+            stepOnce(CrewDayOnce("problem_appeal", words, { "Pantopus support looks again." }) { it.problem?.can?.appeal == false }) {
+                repository.appealProblem(id, words)
+            }
+        }
 
         private fun answered(result: NetworkResult<*>) {
             if (result is NetworkResult.Success) answerPhotos.clear()
@@ -553,6 +577,7 @@ class CrewDayHomeViewModel
 
         companion object {
             private const val PHOTO_OUT = "photo_out"
+            private const val FIRST_ARRIVED = "Your first one got through. Look at it here before you send another."
             const val HOME_ID_KEY = "homeId"
 
             /** Opened on a step: [DONE] from a notice, which goes on to the report. */
@@ -563,6 +588,18 @@ class CrewDayHomeViewModel
             const val TOLD = "They know when to expect you."
         }
     }
+
+/** Whether the case has this very answer and hadn't in [before]: an offer of its kind and sum with another id, or its words. */
+private fun CrewDayProblemDto.has(
+    sent: CrewDayProblemAnswerBody,
+    before: CrewDayProblemDto?,
+): Boolean {
+    if (sent.kind == "explain") return timesSaid(sent.note) > (before?.timesSaid(sent.note) ?: 0)
+    val now = offer ?: return false
+    return now.id != before?.offer?.id && now.kind == sent.kind && (sent.totalCents == null || now.totalCents == sent.totalCents)
+}
+
+private fun CrewDayProblemDto.timesSaid(note: String): Int = history.count { it.who == "you" && it.text.trim() == note.trim() }
 
 /** Steps of a stop that are done with the tap, and what is said after them. */
 internal val SIMPLE_STEPS =
