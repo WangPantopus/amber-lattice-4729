@@ -15,6 +15,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
+import { selectHeroDoor } from '../homeHeroSelect';
 import { tabKeyDown } from './sandboxTabs';
 import styles from './pulseAi.module.css';
 
@@ -103,36 +104,28 @@ const ATLAS_MOMENTS = [
 ] as const;
 type MomentId = (typeof ATLAS_MOMENTS)[number]['id'];
 
-type AiKey = 'radon' | 'plan' | 'card' | 'rule';
+type AiKey = 'home' | 'plan' | 'crew' | 'watch';
 const AI_PROMPTS: { key: AiKey; label: string }[] = [
-  { key: 'radon', label: 'Is radon a risk at my address?' },
-  { key: 'plan', label: 'Plan a Friday game night for 8' },
-  { key: 'card', label: 'Write a warm thank-you card to Maya' },
-  { key: 'rule', label: 'Remind us every Monday before bin day' },
+  { key: 'home', label: 'What should I take care of at home this month?' },
+  { key: 'plan', label: 'Plan something fun this Saturday.' },
+  { key: 'crew', label: 'Could I save on window cleaning?' },
+  { key: 'watch', label: 'Watch Saturday’s sourdough box.' },
 ];
 const AI_KEYS = AI_PROMPTS.map((p) => p.key);
 
-const CARD_MOODS = {
-  Heartfelt: '“Maya — thank you for the soup, the walks and checking in all week. It meant more than I can say.”',
-  Light: '“Maya, you’re the soup fairy we didn’t know we needed. Thank you!”',
-  Brief: '“Thank you for everything this week, Maya.”',
-} as const;
-type Mood = keyof typeof CARD_MOODS;
-
-const AI_THINK_MS = 650;
+const AI_THINK_MS = 480;
 
 export default function PulseAiSection() {
   return (
     <section className={styles.section} id="pulse" aria-labelledby="home-pulse-title">
       <div className={styles.wrap}>
         <header className={styles.head} id="moments">
-          <span className={styles.eyebrow}>Level 4 · The world · Pulse · Atlas · Pantopus AI</span>
+          <span className={styles.eyebrow}>Level 4 · The world · Pulse · Atlas · Ask Pantopus</span>
           <h2 className={styles.title} id="home-pulse-title">
-            What’s alive around you&nbsp;— and one AI that <em>connects it all.</em>
+            See what’s happening <em>around you.</em>
           </h2>
           <p className={styles.lede}>
-            Switch between the List, a live Map and the 3D Atlas of Moments. Ask Pantopus on any screen: it drafts
-            tasks, plans, cards and replies, and nothing happens without your yes.
+            Explore the map, hear a Moment or turn something you discover into a plan.
           </p>
         </header>
 
@@ -225,14 +218,23 @@ function PulseCard() {
               <strong>The farmers market moves to the north lawn — the peach stand is back</strong>
               <div className={styles.postRow}>
                 <p>{going ? 29 : 28} going · shown by area, never a front door</p>
-                <button
-                  type="button"
-                  className={styles.goingBtn}
-                  aria-pressed={going}
-                  onClick={() => setGoing((v) => !v)}
-                >
-                  {going ? '✓ Going' : 'Going?'}
-                </button>
+                <div className={styles.postBtns}>
+                  <button
+                    type="button"
+                    className={styles.planBtn}
+                    onClick={() => selectHeroDoor({ door: 'plan', prefill: 'Farmers market picnic', scroll: true, focusInput: true })}
+                  >
+                    Make a plan
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.goingBtn}
+                    aria-pressed={going}
+                    onClick={() => setGoing((v) => !v)}
+                  >
+                    {going ? '✓ Going' : 'Going?'}
+                  </button>
+                </div>
               </div>
             </li>
             <li className={styles.post}>
@@ -380,10 +382,9 @@ function PulseCard() {
 }
 
 function AskCard() {
-  const [ask, setAsk] = useState<AiKey>('radon');
+  const [ask, setAsk] = useState<AiKey>('home');
   const [thinking, setThinking] = useState(false);
-  const [approved, setApproved] = useState<Partial<Record<AiKey, boolean>>>({});
-  const [mood, setMood] = useState<Mood>('Heartfelt');
+  const [tried, setTried] = useState<Partial<Record<AiKey, boolean>>>({});
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -400,14 +401,14 @@ function AskCard() {
     timer.current = window.setTimeout(() => setThinking(false), AI_THINK_MS);
   };
 
-  const approve = (key: AiKey) => setApproved((prev) => ({ ...prev, [key]: true }));
+  const toggleTry = (key: AiKey) => setTried((prev) => ({ ...prev, [key]: !prev[key] }));
 
   return (
     <article className={styles.card} id="ai" aria-labelledby="home-ai-title">
       <div>
-        <span className={styles.aiKicker}>✦ Ask Pantopus · on every screen</span>
+        <span className={styles.aiKicker}>✦ Ask Pantopus · Fictional public demo</span>
         <h3 className={styles.aiTitle} id="home-ai-title">
-          Tap a question to see an approval card.
+          What would make today better?
         </h3>
       </div>
 
@@ -454,80 +455,69 @@ function AskCard() {
               </p>
             ) : (
               <div className={styles.answer}>
-                {key === 'radon' ? (
+                {key === 'home' ? (
                   <>
                     <p>
-                      This sample address is in <strong>EPA radon zone 1</strong>, where indoor levels are predicted to
-                      be highest. No radon test is logged in its Home Record yet.
+                      “Your sample home has a <strong>furnace filter change due Friday</strong>.” Source: sample home
+                      heating schedule · Audience: private until you choose to share with your household.
                     </p>
                     <ActionCard
-                      title="Add a household task: order a radon test kit"
-                      sub="Due Saturday · shared with your household in Today"
-                      cta="Approve & add task"
-                      done="✓ Added to Today for your household"
-                      approved={!!approved.radon}
-                      onApprove={() => approve('radon')}
+                      title="Review reminder · Replace furnace filter"
+                      sub="Choose private or permitted household sharing before saving"
+                      cta="Try the example"
+                      manualHref="#place"
+                      manualLabel="Check Home manually →"
+                      tried={!!tried.home}
+                      onToggle={() => toggleTry('home')}
                     />
                   </>
                 ) : key === 'plan' ? (
                   <>
                     <p>
-                      Drafted a private <strong>Friday game night</strong> for 8 at 7:00 PM, with a snack bring list and
-                      an invite link guests open in any browser.
+                      “There’s a <strong>farmers market at 10 AM</strong>. Here’s a private picnic draft for afterward.”
+                      Copies only public event context — no RSVP, purchase or invite is sent.
                     </p>
-                    <ul className={styles.draftList} aria-label="Bring list draft">
-                      <li>Chips &amp; salsa</li>
-                      <li>Drinks</li>
-                      <li>A favorite board game</li>
-                    </ul>
                     <ActionCard
-                      title="Plan draft · Friday game night"
-                      sub="Spot hidden until you approve each guest · bring list ready"
-                      cta="Create plan & invite link"
-                      done="✓ Plan created · invite link ready"
-                      approved={!!approved.plan}
-                      onApprove={() => approve('plan')}
+                      title="Review plan · Saturday park picnic"
+                      sub="Spot stays hidden until you approve each guest · you choose who gets the link"
+                      cta="Try the example"
+                      manualHref="/plans"
+                      manualLabel="Draft manually in Plans →"
+                      tried={!!tried.plan}
+                      onToggle={() => toggleTry('plan')}
                     />
                   </>
-                ) : key === 'card' ? (
+                ) : key === 'crew' ? (
                   <>
-                    <p>Three drafts for the linen thank-you card. Pick a mood, then sign and seal it yourself:</p>
-                    <div className={styles.moods} role="group" aria-label="Mood">
-                      {(Object.keys(CARD_MOODS) as Mood[]).map((md) => (
-                        <button
-                          key={md}
-                          type="button"
-                          className={styles.mood}
-                          aria-pressed={mood === md}
-                          onClick={() => setMood(md)}
-                        >
-                          {md}
-                        </button>
-                      ))}
-                    </div>
-                    <p className={styles.draft}>{CARD_MOODS[mood]}</p>
+                    <p>
+                      “For the same scope, the group option could save <strong>$25</strong> ($120 Thursday vs. $145
+                      Friday) if one more home joins.” Rain backup Saturday · Deal Agent compares eligible totals
+                      independently of sponsorship.
+                    </p>
                     <ActionCard
-                      title="Open on the card table · for Maya"
-                      sub={`${mood} draft · nothing is sent until you seal it`}
-                      cta="Open to sign & seal"
-                      done="✓ Opened on the card table · nothing sent yet"
-                      approved={!!approved.card}
-                      onApprove={() => approve('card')}
+                      title="Compare choices · Individual vs. Crew Day"
+                      sub="Any existing booking remains unchanged during review"
+                      cta="Try the example"
+                      manualHref="#businesses"
+                      manualLabel="Compare manually on Street →"
+                      tried={!!tried.crew}
+                      onToggle={() => toggleTry('crew')}
                     />
                   </>
                 ) : (
                   <>
                     <p>
-                      Your household’s garbage pickup is <strong>Tuesday</strong>. I can remind everyone Monday at 7:00
-                      PM, every week.
+                      “Watch Eastside Bakery for <strong>one Saturday sourdough box</strong> until Friday at 6 PM. I’ll
+                      ask before you order.” Autopilot watches use explicit expiry, pause and stop controls.
                     </p>
                     <ActionCard
-                      title="Standing rule · weekly bin reminder"
-                      sub="Weekly · Mondays 7:00 PM · pause or delete it any time"
-                      cta="Turn rule on"
-                      done="✓ Rule on · find it in Settings"
-                      approved={!!approved.rule}
-                      onApprove={() => approve('rule')}
+                      title="Review watch · Saturday sourdough box"
+                      sub="Confirms seller, expiry and notification choice — every purchase needs fresh confirmation"
+                      cta="Try the example"
+                      manualHref="/pickup"
+                      manualLabel="Check local pickups manually →"
+                      tried={!!tried.watch}
+                      onToggle={() => toggleTry('watch')}
                     />
                   </>
                 )}
@@ -538,9 +528,11 @@ function AskCard() {
       </div>
 
       <p className={styles.trust}>
-        Works by voice with Siri and Android shortcuts. You choose what it remembers and which rules run —{' '}
-        <strong>nothing is sent, posted or paid without your tap.</strong>
+        Every action works manually even when AI is off — <strong>nothing is sent, booked or paid without your tap.</strong>
       </p>
+      <div className={styles.links}>
+        <Link href="/businesses#for-businesses">See how a business can fill an opening →</Link>
+      </div>
     </article>
   );
 }
@@ -549,25 +541,36 @@ function ActionCard({
   title,
   sub,
   cta,
-  done,
-  approved,
-  onApprove,
+  manualHref,
+  manualLabel,
+  tried,
+  onToggle,
 }: {
   title: string;
   sub: string;
   cta: string;
-  done: string;
-  approved: boolean;
-  onApprove: () => void;
+  manualHref: string;
+  manualLabel: string;
+  tried: boolean;
+  onToggle: () => void;
 }) {
   return (
-    <div className={styles.action} data-approved={approved ? '' : undefined}>
+    <div className={styles.action} data-approved={tried ? '' : undefined}>
       <div>
         <strong>{title}</strong>
-        <span>{sub}</span>
+        <span>{tried ? 'Example complete. Nothing was sent or booked.' : sub}</span>
+        {manualHref.startsWith('#') ? (
+          <a href={manualHref} className={styles.manualLink}>
+            {manualLabel}
+          </a>
+        ) : (
+          <Link href={manualHref} className={styles.manualLink}>
+            {manualLabel}
+          </Link>
+        )}
       </div>
-      <button type="button" className={styles.approveBtn} onClick={approved ? undefined : onApprove}>
-        {approved ? done : cta}
+      <button type="button" className={styles.approveBtn} onClick={onToggle}>
+        {tried ? 'Reset example' : cta}
       </button>
     </div>
   );

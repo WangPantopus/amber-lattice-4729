@@ -979,6 +979,136 @@
   }
 }
 
+.transcript {
+  margin: 6px 0 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(34, 24, 14, 0.09);
+  color: #3a2d20;
+  font-family: var(--mc-sans);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.mailPanel {
+  padding: 20px;
+  display: grid;
+  gap: 14px;
+}
+
+.mailHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mailTime {
+  font-size: 0.78rem;
+  color: var(--mc-muted);
+}
+
+.mailTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mailTabBtn {
+  min-height: 38px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(160, 195, 255, 0.22);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--mc-cool);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mailTabBtn[aria-selected='true'] {
+  background: rgba(92, 200, 255, 0.16);
+  border-color: #5cc8ff;
+  color: var(--mc-ink);
+}
+
+.mailBody {
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(4, 8, 20, 0.72);
+  border: 1px solid rgba(160, 195, 255, 0.16);
+}
+
+.mailItem {
+  display: grid;
+  gap: 6px;
+}
+
+.mailMeta {
+  font-family: var(--mc-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mc-gold);
+}
+
+.mailItem b {
+  font-size: 0.96rem;
+  color: var(--mc-ink);
+}
+
+.mailItem p {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--mc-cool);
+}
+
+.mailItemBtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.mailChipGold,
+.mailChip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.mailChipGold {
+  background: var(--mc-gold);
+  color: #1f1302;
+  border: 1px solid var(--mc-gold);
+}
+
+.mailChip {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(160, 195, 255, 0.24);
+  color: var(--mc-cool);
+}
+
+.mailChip:hover {
+  border-color: var(--mc-gold);
+  color: var(--mc-gold);
+}
+
+.mailFootnote {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--mc-muted);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .env,
   .hinge,

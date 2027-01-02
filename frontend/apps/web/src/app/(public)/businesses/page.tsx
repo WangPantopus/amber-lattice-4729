@@ -12,6 +12,7 @@
 import { Suspense } from 'react';
 import Link from 'next/link';
 import BusinessLookupHero from '@/components/business/BusinessLookupHero';
+import BusinessOwnerIntro from '@/components/business/BusinessOwnerIntro';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import { feeAnswer, fetchBusinessFees, saleLine, type BusinessFees } from '@/lib/site/businessFees';
 import { jsonLd, ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from '@/lib/site/jsonLd';
@@ -206,7 +207,7 @@ export default async function BusinessesPage() {
           }),
         }}
       />
-      <header className={styles.hero}>
+      <header id="for-businesses" className={styles.hero} style={{ paddingTop: 'clamp(28px, 4vw, 56px)', paddingBottom: 'clamp(36px, 5vw, 64px)' }}>
         <div className={styles.wrap}>
           <div className={styles.heroCopy}>
             <Breadcrumb
@@ -215,60 +216,62 @@ export default async function BusinessesPage() {
                 { name: 'Businesses', path: '/businesses' },
               ]}
             />
-            <Kicker icon="shield">Businesses</Kicker>
+            <Kicker icon="shield">For local businesses</Kicker>
             <h1 className={styles.h1}>
-              Your business is probably <em>already on Pantopus.</em>
+              Have an opening or something <em>ready to sell?</em>
             </h1>
             <p className={styles.lede}>
-              Check your official license, bond and inspection records from 50 public registries, claim your free page
-              in 60 seconds, and get paid by card — zero ads, nobody pays to rank.{fees ? ` ${fees.summary.founding}` : ''}
+              Share one offer. See what you’ll keep before you publish. Bring customers back when you’re ready.
+              {fees ? ` ${fees.summary.founding}` : ''}
             </p>
-            <Suspense fallback={null}>
-              <BusinessLookupHero />
-            </Suspense>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '20px', alignItems: 'center' }}>
+
+            {/* Primary working actions immediately under the headline (above the fold on 390×844 phones). */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '18px', alignItems: 'center' }}>
+              <a
+                href="#find-business"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  minHeight: '46px',
+                  padding: '10px 20px',
+                  borderRadius: '999px',
+                  background: '#ffc867',
+                  color: '#211502',
+                  fontWeight: 700,
+                  fontSize: '15px',
+                  textDecoration: 'none',
+                }}
+              >
+                Find or claim my business
+              </a>
               <Link
                 href="/list-your-business"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
+                  justifyContent: 'center',
+                  minHeight: '46px',
                   padding: '10px 18px',
-                  borderRadius: '10px',
-                  border: '1px solid rgba(255,255,255,0.22)',
-                  color: 'inherit',
+                  borderRadius: '999px',
+                  border: '1px solid rgba(255,255,255,0.28)',
+                  background: 'rgba(255,255,255,0.06)',
+                  color: '#f4f1e8',
                   fontWeight: 600,
-                  fontSize: '14px',
+                  fontSize: '14.5px',
                   textDecoration: 'none',
                 }}
               >
-                Not listed? Add your business free
+                List my business free
               </Link>
-              {isLaunchCutPath('/businesses/explore') ? null : (
-                <Link
-                  href="/businesses/explore"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    padding: '10px 18px',
-                    borderRadius: '10px',
-                    border: '1px solid rgba(255,255,255,0.22)',
-                    color: 'inherit',
-                    fontWeight: 600,
-                    fontSize: '14px',
-                    textDecoration: 'none',
-                  }}
-                >
-                  Looking for a business?
-                </Link>
-              )}
               <Link
                 href="/pricing#businesses"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  padding: '10px 16px',
-                  borderRadius: '10px',
-                  color: '#ffc867',
+                  minHeight: '44px',
+                  padding: '8px 12px',
+                  color: '#5cc8ff',
                   fontWeight: 600,
                   fontSize: '14px',
                   textDecoration: 'none',
@@ -276,11 +279,43 @@ export default async function BusinessesPage() {
               >
                 See honest fees →
               </Link>
+              {isLaunchCutPath('/businesses/explore') ? null : (
+                <Link
+                  href="/businesses/explore"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    minHeight: '44px',
+                    padding: '8px 12px',
+                    color: '#c4cee6',
+                    fontWeight: 500,
+                    fontSize: '14px',
+                    textDecoration: 'none',
+                  }}
+                >
+                  Looking for a business?
+                </Link>
+              )}
             </div>
+
+            <Suspense fallback={null}>
+              <BusinessLookupHero />
+            </Suspense>
+
             <AppButtons caption="Manage your business on iPhone, Android or the web:" />
           </div>
         </div>
       </header>
+
+      <Section
+        id="offer-preview"
+        kicker="One offer · real server fees"
+        icon="shield"
+        title={<>See what you’ll keep <em>before you publish.</em></>}
+        intro="Compare a single pickup batch, cleaning visit, Crew Day route stop or shop item — no catalog migration, ad spend or forced upgrades."
+      >
+        <BusinessOwnerIntro fees={fees} />
+      </Section>
 
       <Section
         id="what-you-get"

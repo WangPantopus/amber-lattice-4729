@@ -1,5 +1,5 @@
 import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL } from '@pantopus/utils';
-import { isLaunchCutPath } from '@/lib/featureFlags';
+import { isLaunchCutPath, launchFeatures } from '@/lib/featureFlags';
 
 export const SITE_URL = 'https://pantopus.com';
 export const ORGANIZATION_ID = `${SITE_URL}/#organization`;
@@ -23,9 +23,15 @@ const APP_SCREENSHOTS = [
 const APP_FEATURES = [
   'Public property records and hazard checks for any U.S. address',
   'Shared household Today view, reminders and cited local news briefs',
-  'Digital home mailbox delivered at 7:00 a.m. and hand-sealed Christmas cards',
+  ...(launchFeatures.mailbox
+    ? [
+        launchFeatures.holidayCards
+          ? 'Digital home mailbox delivered at 7:00 a.m. and keepsake cards'
+          : 'Digital home mailbox delivered at 7:00 a.m.',
+      ]
+    : []),
   'Local Pulse feed and map with no crime alerts',
-  'Verified local business pages, Business File and invoices',
+  'Verified local business pages, Business File, local pickup orders and invoices',
   'Plans with friends, family and people nearby',
   'Support Train meal calendars for families in need',
   ...(isLaunchCutPath('/gigs') ? [] : ['Gigs: local help with bids to compare, paid when the work is done']),

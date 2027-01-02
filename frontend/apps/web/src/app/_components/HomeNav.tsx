@@ -1,31 +1,25 @@
 'use client';
 
 // ============================================================
-// The homepage's top bar (docs/product/homepage-redesign/DESIGN.md, section 3.1).
+// Area 1 · Homepage top bar (Pantopus Homepage Blueprint v1, Ch. 02).
 //
-// Wide (960 px and up): the mark, the scale pill, the six engines (Address · Plans · Cards · Businesses · Today ·
-// Pulse), Sign in and Try free. Narrower: the mark, Sign in, Try free and a menu button that opens a slide-over with every
-// engine, Support Train, Pricing, Get the app, Help and Sign in. The slide-over is a modal dialog: the focus stays in
-// it, Escape or the backdrop closes it, the page under it doesn't scroll, and the focus goes back to the menu button.
-//
-// The scale pill replaces the old rail on the right edge, which collided with the words: it says what scale the
-// stage behind the page is at for the section in the middle of the screen (Orbit, One home, Street, Town, Orbital
-// atlas, Dawn), and where the Earth turned when the hero focused it on a place (globeFocus.ts). It lives in the bar,
-// so it can never cover a card or a footer link.
+// Wide (960 px and up): Pantopus mark & name, scale pill (drops first if width narrows),
+// Home · Explore · Find help · Shop · Plans & cards (two-choice menu) · For businesses · Sign in · Try free.
+// Compact (< 960 px): mark & name, Sign in, Try free, Menu dialog with For businesses first in its own group.
+// Preserves keyboard focus trapping, Escape/backdrop dismiss, scroll position, and non-JS link fallbacks.
 // ============================================================
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { PantopusMark } from '@/components/brand/PantopusMark';
+import { PantopusLockup, PantopusMark } from '@/components/brand/PantopusMark';
 import { isLaunchCutPath } from '@/lib/featureFlags';
-import { HOME_MENU } from './pillarLinks';
 import { GLOBE_FOCUS_EVENT, type GlobeFocus } from './globeFocus';
+import { selectHeroDoor, type HeroDoorKey } from './homeHeroSelect';
 import styles from './homeShell.module.css';
 
-/** The bar's breakpoint (DESIGN.md, section 4); homeShell.module.css uses the same number. */
 const WIDE = 960;
 
-/** Each scale, and the homepage sections (CONTRACT.md, section 4) the stage shows it behind; first match wins. */
+/** Each scale, and the homepage sections the stage shows it behind; first match wins. */
 const SCALES: Array<{ ids: string[]; label: string }> = [
   { ids: ['get-the-app'], label: 'Dawn orbit · 12,742 km' },
   { ids: ['pulse', 'moments', 'ai', 'world'], label: 'Orbital atlas · live' },
@@ -35,7 +29,6 @@ const SCALES: Array<{ ids: string[]; label: string }> = [
 ];
 const ORBIT = 'Orbit · 12,742 km';
 
-/** The scale for the section under the middle of the screen. */
 function scaleAtMiddle(): string {
   const mid = window.innerHeight / 2;
   for (const scale of SCALES) {
@@ -49,30 +42,29 @@ function scaleAtMiddle(): string {
   return ORBIT;
 }
 
-/** The slide-over's rows: the engines first, then the rest of the site. Pages switched off for launch are left out. */
-const DRAWER_LINKS: Array<{ label: string; href: string; hint?: string }> = [
-  { label: 'Address & home', href: '/start' },
-  { label: 'Plans', href: '/plans' },
-  { label: 'Keepsake cards & Mail', href: '/cards' },
-  { label: 'Businesses', href: '/businesses' },
-  { label: 'Today & Around you', href: '/today' },
-  { label: 'Pulse & Atlas', href: '/pulse' },
-  { label: 'Support Train', href: '/support-train' },
-  { label: 'Pricing', href: '/pricing' },
-  { label: 'Get the app', href: '#get-the-app', hint: 'iPhone · Android' },
-  { label: 'Help', href: '/help' },
-].filter((link) => link.href.startsWith('#') || !isLaunchCutPath(link.href));
-
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export default function HomeNav() {
   const [open, setOpen] = useState(false);
+  const [plansMenuOpen, setPlansMenuOpen] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
   const [scale, setScale] = useState(ORBIT);
   const [focused, setFocused] = useState<string | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
+  const plansWrap = useRef<HTMLDivElement>(null);
   const drawerId = useId();
   const titleId = useId();
+  const plansPopId = useId();
+
+  const cardsOpen = !isLaunchCutPath('/cards');
+  const mailOpen = !isLaunchCutPath('/mail');
+  const marketplaceOpen = !isLaunchCutPath('/marketplace');
+  const gigsOpen = !isLaunchCutPath('/gigs');
+
+  useEffect(() => {
+    setSignedIn(/(?:^|;\s*)pantopus_session=1(?:;|$)/.test(document.cookie));
+  }, []);
 
   // ---------- the scale pill ----------
   useEffect(() => {
@@ -96,11 +88,28 @@ export default function HomeNav() {
       window.removeEventListener(GLOBE_FOCUS_EVENT, onFocus);
     };
   }, []);
-  // The Earth's focus holds while the hero is on screen; scrolling to another scale clears it.
+
   useEffect(() => {
     if (scale !== ORBIT) setFocused(null);
   }, [scale]);
   const pill = focused ? `Focused · ${focused}` : scale;
+
+  // ---------- Plans & cards popover ----------
+  useEffect(() => {
+    if (!plansMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (plansWrap.current && !plansWrap.current.contains(e.target as Node)) setPlansMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPlansMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [plansMenuOpen]);
 
   // ---------- the slide-over ----------
   const close = useCallback(() => setOpen(false), []);
@@ -135,7 +144,6 @@ export default function HomeNav() {
       }
     };
     document.addEventListener('keydown', onKey);
-    // Widening the window past the breakpoint puts the links back in the bar.
     const wide = window.matchMedia(`(min-width: ${WIDE}px)`);
     const onWide = () => {
       if (wide.matches) setOpen(false);
@@ -145,43 +153,163 @@ export default function HomeNav() {
       root.style.overflow = before;
       document.removeEventListener('keydown', onKey);
       wide.removeEventListener('change', onWide);
-      // Back to the button that opened it, unless a link took the focus somewhere else on purpose.
       if (opener && (document.activeElement === document.body || panel?.contains(document.activeElement))) opener.focus();
     };
   }, [open]);
 
+  const jumpDoor = (door: HeroDoorKey) => {
+    setPlansMenuOpen(false);
+    close();
+    selectHeroDoor({ door, scroll: true, focusInput: true });
+  };
+
+  const focusTryFree = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    close();
+    const el = document.getElementById('try-pantopus');
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' });
+    window.setTimeout(() => {
+      const target = el?.querySelector<HTMLElement>('input, [role="tab"][aria-selected="true"]');
+      target?.focus({ preventScroll: true });
+    }, still ? 0 : 220);
+  };
+
+  const drawerExplore: Array<{ label: string; href: string; hint?: string }> = [
+    { label: 'Place & Home record', href: '/place' },
+    { label: 'Today & Around you', href: '/today' },
+    { label: 'Local pickup', href: '/pickup' },
+    { label: 'Pulse & Atlas', href: '/pulse' },
+    { label: 'Plans', href: '/plans' },
+    ...(cardsOpen ? [{ label: 'Keepsake cards', href: '/cards' }] : []),
+    ...(mailOpen ? [{ label: 'Mail', href: '/mail' }] : []),
+    { label: 'Support Train', href: '/support-train' },
+    ...(gigsOpen ? [{ label: 'Find work (Gigs)', href: '/gigs' }] : []),
+    ...(marketplaceOpen ? [{ label: 'Personal Marketplace', href: '/marketplace' }] : []),
+    { label: 'Pricing & fees', href: '/pricing' },
+    { label: 'Get the app', href: '#get-the-app', hint: 'iPhone · Android' },
+    { label: 'Help', href: '/help' },
+  ].filter((link) => link.href.startsWith('#') || !isLaunchCutPath(link.href));
+
   return (
     <>
+      <a className={styles.skipLink} href="#try-pantopus">
+        Skip to Pantopus actions
+      </a>
       <nav className={styles.nav} data-nav="" aria-label="Main">
         <div className={styles.navInner}>
           <a className={styles.brand} href="#top" aria-label="Pantopus, back to the top">
-            <PantopusMark size={26} variant="reverse" />
-            <span className={styles.brandWord}>Pantopus</span>
+            <span className={styles.brandLockup}>
+              <PantopusLockup size={21} variant="reverse" />
+            </span>
+            <span className={styles.brandMarkOnly}>
+              <PantopusMark size={26} variant="reverse" title="Pantopus" />
+            </span>
           </a>
           <span className={styles.hud} aria-hidden="true">
             <i className={styles.hudDot} />
             <span className={styles.hudText}>{pill}</span>
           </span>
+
           <div className={styles.navLinks}>
-            {HOME_MENU.map(({ href, label, page }) =>
-              page ? (
-                <Link key={href} href={href}>
-                  {label}
-                </Link>
-              ) : (
-                <a key={href} href={href}>
-                  {label}
-                </a>
-              ),
-            )}
-          </div>
-          <div className={styles.navActions}>
-            <Link className={styles.signIn} href="/login">
-              Sign in
-            </Link>
-            <a className={styles.navCta} href="#try-pantopus">
-              Try free
+            <a
+              href="#place"
+              onClick={(e) => {
+                e.preventDefault();
+                jumpDoor('address');
+              }}
+            >
+              Home
             </a>
+            <a
+              href="#pulse"
+              onClick={(e) => {
+                e.preventDefault();
+                jumpDoor('explore');
+              }}
+            >
+              Explore
+            </a>
+            <a
+              href="#businesses"
+              onClick={(e) => {
+                e.preventDefault();
+                jumpDoor('help');
+              }}
+            >
+              Find help
+            </a>
+            <a
+              href="#businesses"
+              onClick={(e) => {
+                e.preventDefault();
+                jumpDoor('shop');
+              }}
+            >
+              Shop
+            </a>
+
+            <div className={styles.navMenuWrap} ref={plansWrap}>
+              <button
+                type="button"
+                className={styles.navMenuTrigger}
+                aria-expanded={plansMenuOpen}
+                aria-haspopup="menu"
+                aria-controls={plansPopId}
+                onClick={() => setPlansMenuOpen((v) => !v)}
+              >
+                {cardsOpen ? 'Plans & cards' : 'Plans'} <span aria-hidden="true">▾</span>
+              </button>
+              {plansMenuOpen ? (
+                <div id={plansPopId} role="menu" className={styles.navPopover}>
+                  <button type="button" role="menuitem" className={styles.navPopItem} onClick={() => jumpDoor('plan')}>
+                    <strong>Make a plan</strong>
+                    <span>Private, repeating or online · RSVP in browser</span>
+                  </button>
+                  {cardsOpen ? (
+                    <button type="button" role="menuitem" className={styles.navPopItem} onClick={() => jumpDoor('card')}>
+                      <strong>Send a card</strong>
+                      <span>Keepsake cards sealed by hand · free by link</span>
+                    </button>
+                  ) : null}
+                  <div className={styles.navPopDivider} aria-hidden="true" />
+                  <Link href="/support-train" role="menuitem" className={styles.navPopItem} onClick={() => setPlansMenuOpen(false)}>
+                    <strong>Support Train</strong>
+                    <span>Organize meals &amp; help when life gets busy</span>
+                  </Link>
+                  {mailOpen ? (
+                    <Link href="/mail" role="menuitem" className={styles.navPopItem} onClick={() => setPlansMenuOpen(false)}>
+                      <strong>Mail</strong>
+                      <span>Household mail, receipts &amp; offers you choose</span>
+                    </Link>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            <Link href="/businesses#for-businesses" className={styles.navBizLink}>
+              For businesses
+            </Link>
+          </div>
+
+          <div className={styles.navActions}>
+            <Link className={styles.navBizMobile} href="/businesses#for-businesses">
+              For businesses
+            </Link>
+            {signedIn ? (
+              <Link className={styles.navCta} href="/app/today">
+                Open Pantopus
+              </Link>
+            ) : (
+              <>
+                <Link className={styles.signIn} href="/login">
+                  Sign in
+                </Link>
+                <a className={`${styles.navCta} ${styles.navTryFree}`} href="#try-pantopus" onClick={focusTryFree}>
+                  Try free
+                </a>
+              </>
+            )}
             <button
               ref={menuButton}
               type="button"
@@ -209,7 +337,6 @@ export default function HomeNav() {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        // Closed, it is off screen and out of the tab order and the accessibility tree.
         inert={!open}
       >
         <div className={styles.drawerHead}>
@@ -221,8 +348,46 @@ export default function HomeNav() {
             ✕
           </button>
         </div>
+
+        <nav className={styles.drawerList} aria-label="For business owners">
+          <span className={styles.drawerGroup}>Business owners</span>
+          <Link href="/businesses#for-businesses" className={styles.drawerBiz} onClick={close}>
+            For businesses
+            <span>Share an offer · claim</span>
+          </Link>
+          <Link href="/list-your-business" onClick={close}>
+            List a new business
+            <span>Free</span>
+          </Link>
+        </nav>
+
+        <nav className={styles.drawerList} aria-label="Six ways to start">
+          <span className={styles.drawerGroup}>Start on Pantopus</span>
+          <button type="button" className={styles.drawerBtn} onClick={() => jumpDoor('address')}>
+            Check a home
+          </button>
+          <button type="button" className={styles.drawerBtn} onClick={() => jumpDoor('explore')}>
+            Explore nearby
+          </button>
+          <button type="button" className={styles.drawerBtn} onClick={() => jumpDoor('help')}>
+            Find help
+          </button>
+          <button type="button" className={styles.drawerBtn} onClick={() => jumpDoor('shop')}>
+            {marketplaceOpen ? 'Buy & sell' : 'Shop nearby'}
+          </button>
+          <button type="button" className={styles.drawerBtn} onClick={() => jumpDoor('plan')}>
+            Make plans
+          </button>
+          {cardsOpen ? (
+            <button type="button" className={styles.drawerBtn} onClick={() => jumpDoor('card')}>
+              Send a card
+            </button>
+          ) : null}
+        </nav>
+
         <nav className={styles.drawerList} aria-label="Everything on Pantopus">
-          {DRAWER_LINKS.map((link) =>
+          <span className={styles.drawerGroup}>Explore</span>
+          {drawerExplore.map((link) =>
             link.href.startsWith('#') ? (
               <a key={link.href} href={link.href} onClick={close}>
                 {link.label}
@@ -235,13 +400,22 @@ export default function HomeNav() {
             ),
           )}
         </nav>
+
         <div className={styles.drawerActions}>
-          <a className={styles.lightBtn} href="#try-pantopus" onClick={close}>
-            Try Pantopus free
-          </a>
-          <Link className={styles.ghostBtn} href="/login" onClick={close}>
-            Sign in
-          </Link>
+          {signedIn ? (
+            <Link className={styles.lightBtn} href="/app/today" onClick={close}>
+              Open Pantopus
+            </Link>
+          ) : (
+            <>
+              <a className={styles.lightBtn} href="#try-pantopus" onClick={focusTryFree}>
+                Try Pantopus free
+              </a>
+              <Link className={styles.ghostBtn} href="/login" onClick={close}>
+                Sign in
+              </Link>
+            </>
+          )}
         </div>
       </div>
     </>

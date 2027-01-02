@@ -77,7 +77,7 @@ export default function BusinessLookupHero() {
   const looking = search.isFetching || (submitted != null && submitted.q !== qInput.trim());
 
   return (
-    <div style={{ marginTop: 28, maxWidth: 740 }}>
+    <div id="find-business" style={{ marginTop: 22, maxWidth: 740, scrollMarginTop: 80 }}>
       <form
         onSubmit={onSubmit}
         style={{
@@ -88,12 +88,13 @@ export default function BusinessLookupHero() {
         }}
       >
         <input
+          id="business-lookup-input"
           autoCorrect="off"
           type="text"
           value={qInput}
           onChange={(e) => setQInput(e.target.value)}
-          placeholder="Search your business name or state license #…"
-          aria-label="Business name or state license number"
+          placeholder="Business name or license number…"
+          aria-label="Business name or license number"
           style={{
             flex: '1 1 260px',
             minWidth: 0,
@@ -164,8 +165,10 @@ export default function BusinessLookupHero() {
         </button>
       </form>
 
-      <p style={{ marginTop: 10, fontSize: 13, color: 'rgba(201,206,226,0.85)' }}>
-        Searches 30.9M U.S. businesses &amp; 50 public registries — no account needed. Zero ads, zero paid ranking.
+      <p style={{ marginTop: 10, fontSize: 13, color: 'rgba(201,206,226,0.85)', lineHeight: 1.45 }}>
+        Checks Pantopus’s business catalog and official federal, state &amp; local registries — no account needed.
+        Claimed pages, checked credentials and live openings are labeled separately. Businesses can’t pay to rank higher
+        in regular search results.
       </p>
 
       {searched && (
@@ -229,6 +232,9 @@ export default function BusinessLookupHero() {
                 }}
               >
                 <div style={{ minWidth: 200, flex: '1 1 280px' }}>
+                  <div style={{ fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', color: item.already_claimed ? '#6ee7b7' : '#c9cee2', marginBottom: 3 }}>
+                    {item.already_claimed ? 'On Pantopus · Claimed' : 'Registry record · Unclaimed (not bookable)'}
+                  </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8 }}>
                     <strong style={{ fontSize: 16, color: '#f4f1e8' }}>{item.name}</strong>
                     {(item.category || place) && (

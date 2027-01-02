@@ -486,6 +486,7 @@
   transition:
     background 0.18s ease,
     border-color 0.18s ease,
+    color 0.18s ease,
     box-shadow 0.18s ease,
     transform 0.18s ease;
 }
@@ -697,6 +698,52 @@
   .week ul {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.storyStrip {
+  margin-bottom: 20px;
+  padding: 11px 16px;
+  border-radius: 14px;
+  background: rgba(7, 12, 27, 0.72);
+  border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 0.84rem;
+  color: var(--soft);
+}
+.storyBadge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(92, 200, 255, 0.14);
+  border: 1px solid rgba(92, 200, 255, 0.36);
+  color: var(--sky);
+  font-family: var(--mono-face);
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.townLinks {
+  margin-top: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+}
+.townLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--gold);
+  text-decoration: none;
+}
+.townLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 @media (prefers-reduced-motion: reduce) {

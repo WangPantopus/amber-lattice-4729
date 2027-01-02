@@ -806,6 +806,39 @@
   }
 }
 
+.postBtns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.planBtn {
+  min-height: 36px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 200, 103, 0.4);
+  background: rgba(255, 200, 103, 0.1);
+  color: var(--gold);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.planBtn:hover {
+  background: rgba(255, 200, 103, 0.2);
+}
+.manualLink {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--sky);
+  text-decoration: none;
+}
+.manualLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .section *,
   .section *::before,

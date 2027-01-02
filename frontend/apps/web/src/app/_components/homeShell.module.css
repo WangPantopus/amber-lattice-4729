@@ -4,6 +4,22 @@
    in frosted glass (DESIGN.md, section 1). The colours and fonts are the page's (.page in home.module.css).
    ============================================================ */
 
+.skipLink {
+  position: fixed;
+  left: -9999px;
+  top: 12px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #1c1202;
+  font-weight: 700;
+  text-decoration: none;
+}
+.skipLink:focus {
+  left: 16px;
+}
+
 .srOnly {
   position: absolute;
   width: 1px;
@@ -109,6 +125,14 @@
   font-size: 1.1rem;
   color: var(--text);
 }
+.brandLockup {
+  display: inline-flex;
+  align-items: center;
+}
+.brandMarkOnly {
+  display: none;
+  align-items: center;
+}
 .hud {
   display: inline-flex;
   align-items: center;
@@ -160,11 +184,130 @@
 .signIn:hover {
   color: #fff;
 }
+.navBizLink {
+  color: var(--sky) !important;
+  font-weight: 600;
+}
+.navBizLink:hover {
+  color: #9ce0ff !important;
+}
+.navMenuWrap {
+  position: relative;
+}
+.navMenuTrigger {
+  background: none;
+  border: 0;
+  padding: 8px 0;
+  font: inherit;
+  color: var(--soft);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.navMenuTrigger:hover {
+  color: #fff;
+}
+.navPopover {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 268px;
+  padding: 8px;
+  border-radius: 16px;
+  background: rgba(6, 11, 24, 0.96);
+  border: 1px solid rgba(160, 195, 255, 0.28);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.68);
+  display: grid;
+  gap: 4px;
+  z-index: 60;
+}
+.navPopItem {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  text-decoration: none;
+  cursor: pointer;
+}
+.navPopItem:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(160, 195, 255, 0.18);
+}
+.navPopItem strong {
+  font-size: 0.88rem;
+  color: var(--text);
+}
+.navPopItem span {
+  font-size: 0.76rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.navPopDivider {
+  height: 1px;
+  margin: 4px 6px;
+  background: rgba(160, 195, 255, 0.14);
+}
+.drawerGroup {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 6px 12px 2px;
+}
+.drawerBtn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  font: inherit;
+  font-size: 0.96rem;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.drawerBtn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--gold);
+}
+.drawerBiz {
+  background: rgba(92, 200, 255, 0.1) !important;
+  border: 1px solid rgba(92, 200, 255, 0.3);
+  color: var(--sky) !important;
+  font-weight: 600;
+}
 .navActions {
   display: flex;
   align-items: center;
   gap: 14px;
   flex: none;
+}
+.navBizMobile {
+  display: none;
+  align-items: center;
+  min-height: 36px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(92, 200, 255, 0.36);
+  background: rgba(92, 200, 255, 0.1);
+  color: var(--sky);
+  font-size: 0.78rem;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.navBizMobile:hover {
+  border-color: var(--sky);
+  color: #a6e3ff;
 }
 .signIn {
   font-size: 0.88rem;
@@ -285,8 +428,8 @@
   min-height: 92svh;
   display: flex;
   align-items: center;
-  padding-block: 100px 56px;
-  --hero-title: clamp(3rem, 6.4vw, 5.65rem);
+  padding-block: 80px 44px;
+  --hero-title: clamp(2.75rem, 5.4vw, 4.9rem);
 }
 .heroGrid {
   position: relative;
@@ -303,7 +446,7 @@
 }
 .heroCopy {
   display: grid;
-  gap: 20px;
+  gap: 15px;
   min-width: 0;
   /* the open sky beside it lets the pointer reach the Earth (.main in home.module.css) */
   pointer-events: auto;
@@ -329,9 +472,33 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 22px;
-  font-size: 0.86rem;
-  color: var(--muted);
+  gap: 10px 20px;
+  font-size: 0.88rem;
+  color: var(--soft);
+}
+.heroMetaLink {
+  color: var(--soft);
+  text-decoration: none;
+  font-weight: 500;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.heroMetaLink:hover {
+  color: var(--gold);
+}
+.heroMetaBiz {
+  color: var(--sky);
+  text-decoration: none;
+  font-weight: 600;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.heroMetaBiz:hover {
+  color: #a6e3ff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .play {
   display: inline-flex;
@@ -363,43 +530,258 @@
   color: var(--gold);
 }
 
-/* ---------- the 4-door launcher ---------- */
+/* ---------- the 6-choice launcher ---------- */
 .launcher {
   composes: glass;
   display: grid;
-  gap: 14px;
-  margin-top: 4px;
-  padding: 18px;
+  gap: 10px;
+  margin-top: 2px;
+  padding: 15px 16px;
   background: rgba(6, 11, 24, 0.84);
   border-color: rgba(160, 195, 255, 0.28);
   scroll-margin-top: 88px;
 }
-.doorBar {
+.promptHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.promptTitle {
+  font-family: var(--serif);
+  font-size: 1.18rem;
+  color: var(--text);
+}
+.promptToggle {
+  min-height: 34px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(160, 195, 255, 0.28);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--sky);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.promptToggle:hover {
+  border-color: var(--sky);
+  color: #a6e3ff;
+}
+.helpModeRow {
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
 }
-.doorPill {
-  min-height: 36px;
-  padding: 7px 14px;
-  border-radius: 999px;
+.resultRecovery {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(160, 195, 255, 0.16);
+}
+.intentRow {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.intentInputWrap {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 0;
+}
+.intentInput {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 36px 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(160, 195, 255, 0.24);
+  background: rgba(4, 8, 20, 0.8);
+  color: var(--text);
+  font-size: 0.92rem;
+}
+.intentInput::placeholder {
+  color: var(--muted);
+}
+.intentInput:focus {
+  outline: none;
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px rgba(255, 200, 103, 0.16);
+}
+.intentClear {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--soft);
+  cursor: pointer;
+}
+.intentGo {
+  composes: btn goldBtn;
+  min-height: 46px;
+  padding-inline: 18px;
+}
+.intentBox {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(7, 13, 29, 0.94);
+  border: 1px solid rgba(255, 200, 103, 0.36);
+  display: grid;
+  gap: 6px;
+}
+.intentBoxHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.intentBoxHead strong {
+  font-size: 0.9rem;
+  color: var(--gold);
+}
+.intentBox p {
+  font-size: 0.82rem;
+  color: var(--soft);
+  text-shadow: none;
+}
+.intentDismiss {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  cursor: pointer;
+}
+.intentActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 2px;
+}
+.sixGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.sixGrid[data-count='5'] {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.sixGrid[data-count='5'] .choiceTile {
+  grid-column: span 2;
+}
+.sixGrid[data-count='5'] .choiceTile:nth-child(4),
+.sixGrid[data-count='5'] .choiceTile:nth-child(5) {
+  grid-column: span 3;
+}
+.sixGrid[data-count='4'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.choiceTile {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 13px;
   border: 1px solid rgba(180, 208, 255, 0.18);
   background: rgba(255, 255, 255, 0.04);
   color: var(--soft);
-  font-size: 0.84rem;
-  font-weight: 500;
+  font-size: 0.86rem;
+  font-weight: 550;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  text-align: left;
   cursor: pointer;
-  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
-.doorPill:hover {
-  border-color: rgba(255, 200, 103, 0.65);
+.choiceTile:hover {
+  border-color: rgba(255, 200, 103, 0.55);
   color: #fff;
 }
-.doorPill[aria-selected='true'] {
-  background: var(--text);
-  border-color: var(--text);
-  color: #080d1d;
-  font-weight: 600;
+.choiceTile[aria-selected='true'] {
+  background: rgba(255, 200, 103, 0.14);
+  border-color: var(--gold);
+  color: var(--text);
+  font-weight: 650;
+  box-shadow: inset 0 -2px 0 var(--gold);
+}
+.choiceCheck {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1px solid rgba(180, 208, 255, 0.28);
+  display: grid;
+  place-items: center;
+  font-size: 0.66rem;
+  flex: none;
+}
+.choiceTile[aria-selected='true'] .choiceCheck {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #1f1402;
+}
+.areaInputSmall {
+  flex: 0 1 148px;
+  min-width: 110px;
+  height: 50px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(190, 205, 255, 0.22);
+  background: rgba(4, 8, 20, 0.78);
+  color: var(--text);
+  font-size: 0.92rem;
+}
+.areaInputSmall::placeholder {
+  color: var(--muted);
+}
+.exploreLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 0.84rem;
+}
+.exploreLinks a {
+  color: var(--sky);
+  text-decoration: none;
+  font-weight: 500;
+}
+.exploreLinks a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.shopModeGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+.shopModeCard {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1px solid rgba(180, 208, 255, 0.18);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  cursor: pointer;
+}
+.shopModeCard strong {
+  font-size: 0.86rem;
+}
+.shopModeCard span {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.shopModeCard[aria-pressed='true'] {
+  border-color: var(--gold);
+  background: rgba(255, 200, 103, 0.12);
 }
 .doorPanel,
 .doorForm {
@@ -676,6 +1058,86 @@
   margin-inline: auto;
   padding: 26px clamp(18px, 3vw, 30px);
 }
+.proofTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-bottom: 18px;
+}
+.proofEyebrow {
+  display: block;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold);
+  margin-bottom: 4px;
+}
+.proofHeading {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+  line-height: 1.15;
+  color: var(--text);
+}
+.proofTopActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.proofLink {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--sky);
+  text-decoration: none;
+}
+.proofLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.proofAreaBtn {
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(92, 200, 255, 0.4);
+  background: rgba(92, 200, 255, 0.12);
+  color: var(--sky);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.proofGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sourcesDisclosure {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(160, 195, 255, 0.16);
+}
+.sourcesDisclosure summary {
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--sky);
+}
+.sourcesDisclosure .sourcePills {
+  margin-top: 10px;
+}
+.sourcePills a {
+  color: inherit;
+  text-decoration: none;
+}
+.sourcePills a:hover {
+  color: var(--gold);
+}
 .proofGrid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -782,13 +1244,18 @@
 .promise {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 24px;
+  align-items: center;
+  gap: 6px 12px;
   font-family: var(--mono);
   font-size: 0.75rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--soft);
   text-shadow: 0 1px 14px rgba(4, 6, 13, 0.9);
+}
+.promiseDot {
+  color: var(--gold);
+  opacity: 0.65;
 }
 .quickStart {
   composes: glass;
@@ -831,6 +1298,19 @@
   background: rgba(7, 12, 27, 0.74);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
+}
+.chooseAnotherLink {
+  width: auto !important;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--sky);
+  text-decoration: none;
+  text-shadow: 0 1px 12px rgba(4, 6, 13, 0.9);
+}
+.chooseAnotherLink:hover {
+  color: var(--gold);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* ---------- footer ---------- */
@@ -935,7 +1415,7 @@
 
 /* ---------- widths ---------- */
 /* The scale pill only where the bar has room for it beside the six links. */
-@media (max-width: 1099px) {
+@media (max-width: 1200px) {
   .hud {
     display: none;
   }
@@ -950,6 +1430,11 @@
   .navActions {
     margin-left: auto;
     gap: 10px;
+  }
+  .navBizMobile {
+    display: inline-flex;
+    min-height: 44px;
+    padding: 6px 11px;
   }
   .burger {
     display: inline-flex;
@@ -976,11 +1461,9 @@
     overflow: visible;
     translate: none;
   }
-  .proofGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .proofStat:last-child {
-    grid-column: 1 / -1;
+  .proofGrid,
+  .proofGrid3 {
+    grid-template-columns: minmax(0, 1fr);
   }
   .footerGrid {
     grid-template-columns: minmax(0, 1fr);
@@ -1008,7 +1491,7 @@
     padding-block: 14px;
     margin-block: -14px;
   }
-  .doorPill,
+  .choiceTile,
   .sampleChip,
   .quickToggle button {
     min-height: 44px;
@@ -1022,7 +1505,24 @@
     min-height: 44px;
   }
 }
-@media (max-width: 520px) {
+@media (max-width: 599px) {
+  .sixGrid,
+  .sixGrid[data-count='5'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sixGrid[data-count='5'] .choiceTile {
+    grid-column: span 1;
+  }
+  .sixGrid[data-count='5'] .choiceTile:nth-child(4) {
+    grid-column: span 1;
+  }
+  .sixGrid[data-count='5'] .choiceTile:nth-child(5) {
+    grid-column: 1 / -1;
+  }
+  .areaInputSmall {
+    flex: 1 1 100%;
+    width: 100%;
+  }
   .cardTiles {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1033,9 +1533,17 @@
   .launcher {
     padding: 14px;
   }
-  .doorPill {
-    padding-inline: 11px;
-    font-size: 0.8rem;
+  .choiceTile {
+    padding-inline: 10px;
+    font-size: 0.82rem;
+  }
+  /* On phone widths, the hero launcher sits right below the bar; give "For businesses" clear room beside Sign in & Menu. */
+  .navTryFree {
+    display: none;
+  }
+  .navBizMobile {
+    font-size: 0.78rem;
+    padding: 5px 10px;
   }
 }
 @media (max-width: 380px) {
@@ -1052,10 +1560,13 @@
     gap: 8px;
   }
 }
-/* The narrowest phones: the mark alone, so that Sign in, Try free and the menu keep their size. */
-@media (max-width: 345px) {
-  .brandWord {
+/* Tight phone widths: switch to the mark alone with its accessible name so For businesses, Sign in and Menu keep room. */
+@media (max-width: 380px) {
+  .brandLockup {
     display: none;
+  }
+  .brandMarkOnly {
+    display: inline-flex;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -10,14 +10,17 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { isLaunchCutPath } from '@/lib/featureFlags';
 import { PILLAR_PAGES } from '@/lib/site/pillarPages';
 import { tabKeyDown } from './sandboxTabs';
 import styles from './plansTrain.module.css';
 
-/** Help and things between people, each while its page is on. */
-const NEARBY = [
-  { path: '/gigs', name: 'Gigs', head: 'Get it done by someone nearby.', text: 'Post a job, compare bids and pay when it’s done. Or get paid for one.' },
-  { path: '/marketplace', name: 'Marketplace', head: 'Buy, sell and give things away.', text: 'Make an offer. Your card is charged once you have it in your hands.' },
+const CARDS_OPEN = !isLaunchCutPath('/cards');
+
+/** Compact links for Find work and Buy or sell nearby, shown only while enabled (Blueprint Ch. 06). */
+const TOWN_LINKS = [
+  { path: '/gigs', label: 'Find work →' },
+  { path: '/marketplace', label: 'Buy or sell nearby →' },
 ].filter((one) => PILLAR_PAGES.some((page) => page.path === one.path));
 
 type PlanState = 'before' | 'after';
@@ -49,31 +52,38 @@ export default function PlansTrainSection() {
         <header className={styles.head}>
           <span className={styles.eyebrow}>Level 3 · The town · Plans · Support Train</span>
           <h2 className={styles.title} id="home-plans-title">
-            Plans people actually show up to&nbsp;— and help when <em>life happens.</em>
+            Make a plan people <em>can join.</em>
           </h2>
           <p className={styles.lede}>
-            Private, repeating or online plans, game-day watch parties, a business’s group deal, or two weeks of dinners
-            after a new baby. Guests RSVP from one link in any browser — no app to download.
+            Pick a time, see who’s coming and work out who’s bringing what. Guests RSVP from one link in any browser —
+            no app to download.
           </p>
         </header>
+
+        <div className={styles.storyStrip} aria-label="One Saturday story across Pulse, Plans and Mail">
+          <span className={styles.storyBadge}>One Saturday story (example)</span>
+          <span>Public Farmers Market on Pulse</span>
+          <span aria-hidden="true">→</span>
+          <span>Private picnic plan</span>
+          <span aria-hidden="true">→</span>
+          <span>Browser RSVP &amp; bring list</span>
+          <span aria-hidden="true">→</span>
+          <span>{CARDS_OPEN ? 'Thank-you card in Mail' : 'Follow-up note in Mail'}</span>
+        </div>
 
         <div className={styles.grid}>
           <PlanCard />
           <TrainCard />
         </div>
 
-        {NEARBY.length ? (
-          <ul className={styles.nearby} aria-label="Between people nearby">
-            {NEARBY.map((one) => (
-              <li key={one.path}>
-                <Link href={one.path}>
-                  <span className={styles.kickerGold}>{one.name}</span>
-                  <strong>{one.head}</strong>
-                  <span>{one.text}</span>
-                </Link>
-              </li>
+        {TOWN_LINKS.length ? (
+          <div className={styles.townLinks} aria-label="More nearby">
+            {TOWN_LINKS.map((one) => (
+              <Link key={one.path} href={one.path} className={styles.townLink}>
+                {one.label}
+              </Link>
             ))}
-          </ul>
+          </div>
         ) : null}
       </div>
     </section>
@@ -194,12 +204,12 @@ function PlanCard() {
 
         <div className={styles.planFoot}>
           <span className={styles.browserBadge}>Guests RSVP in any browser — no app needed</span>
-          <span>Private, repeating &amp; online plans</span>
+          <span>Paid tickets, food orders and RSVPs stay separate</span>
         </div>
       </div>
 
       <Link className={styles.cardLink} href="/plans">
-        Draft an invite link →
+        Draft an invite →
       </Link>
     </article>
   );
@@ -222,11 +232,11 @@ function TrainCard() {
   return (
     <article className={styles.trainBox} id="train" aria-labelledby="train-sample-title">
       <div>
-        <span className={styles.kickerGreen}>Sample Support Train · tap an open day</span>
+        <span className={styles.kickerGreen}>Support Train · Help when life gets busy</span>
         <h3 className={styles.cardTitle} id="train-sample-title">
           Dinners for the Parkers after surgery
         </h3>
-        <p className={styles.trainNote}>Organized by Lee · no nuts · porch drop-off 5–6 PM</p>
+        <p className={styles.trainNote}>Sample calendar · tap an open day to try taking it (tap again to undo)</p>
       </div>
 
       <div className={styles.days} role="group" aria-label="Two weeks of dinners">
