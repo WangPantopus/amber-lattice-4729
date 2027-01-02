@@ -6259,6 +6259,7 @@ const ACCOUNT_DELETE_NULLIFY = [
   { table: 'GigIncident', column: 'reported_by' },
   { table: 'GigIncident', column: 'reported_against' },
   { table: 'GigIncident', column: 'resolved_by' },
+  { table: 'GigIncident', column: 'owner_user_id' },
   { table: 'GigQuestion', column: 'asked_by' },
   { table: 'GigQuestion', column: 'answered_by' },
   // Home audit columns
