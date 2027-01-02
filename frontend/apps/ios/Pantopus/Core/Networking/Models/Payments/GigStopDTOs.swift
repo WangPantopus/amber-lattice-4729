@@ -14,8 +14,14 @@ enum GigStopAction: String, Codable {
         }
     }
 
+    /// What it comes to on an ordinary task.
     var resultingStatus: String {
         self == .reopenBidding || self == .workerRelease ? "open" : "cancelled"
+    }
+
+    /// A visit that two people agreed on in private has nobody else to go to: without its helper it is cancelled, never open.
+    func canEnd(as status: String) -> Bool {
+        status == resultingStatus || status == "cancelled"
     }
 }
 
@@ -219,7 +225,7 @@ struct GigStopReceipt: Decodable {
         requestId == request.requestId && gigId == request.gigId && paymentId == request.terms.paymentId
             && ownerId == request.terms.ownerId && workerId == request.terms.workerId
             && amountCents == request.terms.amountCents && currency == "usd" && action == request.action
-            && gigStatus == request.action.resultingStatus && financialStatus == Self.completedStatus(self, request)
+            && request.action.canEnd(as: gigStatus) && financialStatus == Self.completedStatus(self, request)
     }
 
     /// A fee request completes with the charged fee, or released with nothing
@@ -272,7 +278,7 @@ struct GigStopProgress: Decodable {
             default: return "The task action is pending. Check its status before continuing."
             }
         }
-        let result = request.action.resultingStatus == "open" ? "The task is open for offers again." : "The task is cancelled."
+        let result = receipt?.gigStatus == "open" ? "The task is open for offers again." : "The task is cancelled."
         if let feeReview { return result + " " + feeReview.line }
         switch financialStatus {
         case "released": return result + " The payment hold release is confirmed."
