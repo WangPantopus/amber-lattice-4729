@@ -23,6 +23,9 @@ final class CrewDaysTabModel {
     private(set) var teamNames: [String: String]?
     private var askedForTeams = false
     var showsCalendars = false
+    private var readNumber = 0
+    /// A step was refused. The next read says what may still be here, and without an answer nothing stays.
+    private var isDoubted = false
     var problem: String?
     var toast: ToastMessage?
 
@@ -31,17 +34,21 @@ final class CrewDaysTabModel {
     }
 
     func load() async {
+        readNumber += 1
+        let number = readNumber
         do {
             let list: CrewDayListDTO = try await CrewDayReports.shared.current {
                 try await APIClient.shared.request(CrewDayCrewEndpoints.list(businessId: businessId))
             }
+            // An older answer never brings back what a newer one took away.
+            guard number == readNumber else { return }
+            isDoubted = false
             phase = .loaded(list)
             if let stops = list.myStops { CrewDayReports.shared.heard(stops, of: businessId, asked: CrewDayReports.shared.asked) }
             await season.look(businessId, available: true)
-        } catch is CancellationError {
-            return
         } catch {
-            phase = .after(error, showing: phase)
+            guard number == readNumber, isDoubted || !(error is CancellationError) else { return }
+            phase = .after(error, showing: isDoubted ? .loading : phase)
             await season.look(businessId, available: false)
         }
     }
@@ -83,6 +90,7 @@ final class CrewDaysTabModel {
             _ = try await APIClient.shared.request(CrewDayCrewEndpoints.withdraw(offer: offer.id), as: CrewDayProposalAnswer.self)
             toast = ToastMessage(text: "Taken back.", kind: .success)
         } catch {
+            if CrewDayErrors.deniesAccess(error) { isDoubted = true }
             toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)
         }
         await load()
@@ -101,6 +109,10 @@ final class CrewDaysTabModel {
             return true
         } catch {
             problem = CrewDayErrors.message(error)
+            if CrewDayErrors.deniesAccess(error) {
+                isDoubted = true
+                await load()
+            }
             return false
         }
     }
@@ -140,6 +152,7 @@ struct CrewDaysTabView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
+        .onChange(of: model.phase.isRefused) { _, refused in if refused { declining = nil } }
         .sheet(item: $declining) { street in
             CrewDayDeclineStreetSheet(street: street, model: model) { declining = nil }
         }
@@ -350,11 +363,18 @@ struct CrewDaysTabView: View {
     private func mine(_ offer: CrewDayProposalDTO, askedAgain: Bool) -> some View {
         // Enough homes said yes: that is the news, no longer that the offer was sent.
         let enough = isReady(offer) ? offer.worksText : nil
+        // Homes that reserved and wait for this crew's yes come before everything else.
+        let group = askedAgain ? nil : offer.group
         return CrewDayStateCard(
-            tone: isReady(offer) ? "good" : offer.status == "chosen" && !offer.waitsForPantopus ? "warn" : ["pending", "chosen"]
+            tone: group != nil ? (group?.state == "short" ? "warn" : "info") : isReady(offer) ? "good" : offer.status == "chosen" && !offer
+                .waitsForPantopus ? "warn" : [
+                    "pending",
+                    "chosen"
+                ]
                 .contains(offer.status) ? "info" : "neutral",
-            title: askedAgain ? "They ask if you're still free" : enough ?? offer.title ?? "Your offer",
-            words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
+            title: askedAgain ? "They ask if you're still free" : group?.title ?? enough ?? offer.title ?? "Your offer",
+            words: askedAgain ? "Your offer ended. A new one says yes." : group?.text ?? offer.text ?? "",
+            deadline: group.flatMap { $0.short?.untilText ?? $0.answerByText }
         ) {
             let team = offer.teamId.flatMap { model.teamNames?[$0] }
             CrewDayWords(text: [offer.dateText, offer.windowText, team].compactMap(\.self).joined(separator: ", "), isQuiet: true)
@@ -365,9 +385,10 @@ struct CrewDaysTabView: View {
                 // Why it can't be opened; where it can, the button says enough.
                 if !offer.canOpen, let text = offer.openText, !text.isEmpty { CrewDayQuietLine(icon: .info, text: text) }
             }
+            if let reserved = offer.reserved.text, !reserved.isEmpty { CrewDayQuietLine(icon: .users, text: reserved) }
             let check: @MainActor () -> Void = { open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id))) }
-            if offer.can?.confirm == true || isReady(offer) {
-                PrimaryButton(title: offer.canOpen ? "Open this day" : "Check your calendar") { check() }
+            if group != nil || offer.can?.confirm == true || isReady(offer) {
+                PrimaryButton(title: offer.canOpen && group == nil ? "Open this day" : "Check your calendar") { check() }
                     .accessibilityIdentifier("crewDay.street.check")
             } else if offer.canOpen || (offer.waitsForPantopus && offer.can?.decline == true) {
                 // Fewer than it needs said yes so far. Or its yes comes later, but its calendar and a no are there already.

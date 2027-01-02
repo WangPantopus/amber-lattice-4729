@@ -91,6 +91,16 @@ public enum BusinessesEndpoints {
         Endpoint(method: .get, path: "/api/businesses/\(businessId)/dashboard")
     }
 
+    /// `GET /api/businesses/:businessId/needs-you` — what waits for this member at the business, in one list, by what
+    /// their role may open at this read. 403 without a role there. Route `backend/routes/businesses.js:1680`.
+    public static func needsYou(businessId: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/businesses/\(businessId)/needs-you",
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
     /// `GET /api/businesses/:businessId/insights` — the owner analytics fetch: views / followers / reviews with
     /// trends against the previous window, and with `business_insights_v2` on the Wave F sections (funnel, Moments and
     /// Pulse, quotes and bookings, customers, revenue for `finance.view`, Local Potential, the action queue). `period`

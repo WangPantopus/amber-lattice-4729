@@ -322,7 +322,7 @@ export interface EarnSummary {
     threshold_cents: number;
     remaining_to_threshold_cents: number;
     threshold_reached: boolean;
-    /** True past the threshold with no tax ID on the payout account: withdrawals answer 400 `tax_info_required`. */
+    /** True past the threshold with no tax ID on the payout account: the rewards stay in the wallet, other income can leave. */
     tax_info_required: boolean;
   };
 }

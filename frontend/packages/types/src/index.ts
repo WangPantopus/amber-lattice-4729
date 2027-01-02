@@ -101,6 +101,7 @@ export type {
   OrderAsk,
   AIHistoryItem,
   AIConversationMessages,
+  AIAskBusiness,
   AIConversation,
   AIStreamEvent,
   AIChatRequest,
@@ -614,6 +615,11 @@ export type {
   HomeCalendarUnionEvent,
   ValidationDetail,
   DecodedSchedulingError,
+  BusinessResource,
+  BusinessResourceList,
+  BusinessResourceInput,
+  ServiceNeeds,
+  VisitInTheWay,
 } from './scheduling';
 
 export type {

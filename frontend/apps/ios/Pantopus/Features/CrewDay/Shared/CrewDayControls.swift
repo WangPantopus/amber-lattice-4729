@@ -358,10 +358,12 @@ struct CrewDayPicker<Value: Hashable>: View {
                 .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
                 .contentShape(Rectangle())
                 .pointerHighlight()
+                // On the label: what is said of the menu itself never reaches VoiceOver on iOS 27, and the picker has no name.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(label)
+                .accessibilityValue(choices.first { $0.value == selection }?.words ?? "")
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(label)
-            .accessibilityValue(choices.first { $0.value == selection }?.words ?? "")
             .accessibilityIdentifier(identifier)
         }
     }

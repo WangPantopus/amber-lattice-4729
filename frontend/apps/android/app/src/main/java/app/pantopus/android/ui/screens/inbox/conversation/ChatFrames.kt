@@ -76,10 +76,11 @@ internal fun EmptyFrame(
     fanEntitlement: ChatFanEntitlement? = null,
     onCapabilityTap: (ChatPromptChip) -> Unit = {},
     aiStarters: List<String> = emptyList(),
+    aiBusiness: String? = null,
 ) {
     val isAi = conversationMode == ChatConversationMode.AiAssistant || counterparty is ChatCounterparty.Ai
     when {
-        isAi -> AiWelcomeFrame(onCapabilityTap = onCapabilityTap, starters = aiStarters)
+        isAi -> AiWelcomeFrame(onCapabilityTap = onCapabilityTap, starters = aiStarters, business = aiBusiness)
         conversationMode == ChatConversationMode.FanThread ->
             FanEmptyFrame(
                 counterparty = counterparty,

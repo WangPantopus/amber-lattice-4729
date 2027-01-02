@@ -231,6 +231,7 @@ async function listMine(customerId, { status = null, cursor = null, limit = 20 }
       room_id: row.quote.room_id || null,
       message_id: row.quote.id,
       created_at: new Date(row.quote.created_at).toISOString(),
+      task_id: row.quote.source_gig_id || null,
       deep_link: row.quote.room_id ? `/app/chat/${row.quote.room_id}` : null,
       deposit_invoice_id: row.deposit?.paid_at ? row.deposit.id : null,
       booking: row.visit ? { id: row.visit.id, status: row.visit.status, start_at: row.quote.start_at ? new Date(row.quote.start_at).toISOString() : null } : null,
@@ -261,8 +262,8 @@ function depositError(subtotal, tax, deposit) {
  * When the quote stops being good: the end of that day where the business is, so "Good until Dec 22" is true. A day
  * asked for ("2026-12-22") is the business's own day, not midnight in London.
  */
-function goodUntil(asked, zone) {
-  const now = DateTime.now().setZone(zone);
+function goodUntil(asked, zone, at = DateTime.now()) {
+  const now = at.setZone(zone);
   const day = !asked ? now.plus({ days: GOOD_FOR_DAYS }) : DAY.test(asked) ? DateTime.fromISO(asked, { zone }) : DateTime.fromISO(asked).setZone(zone);
   if (!day.isValid) throw fail(422, 'VALIDATION', 'Choose a day.', { field: 'expires_at' });
   // To the second, as it is saved: in the day's last second the day is over.
@@ -271,6 +272,9 @@ function goodUntil(asked, zone) {
   if (day.startOf('day') > now.plus({ days: MAX_GOOD_FOR_DAYS })) throw fail(422, 'VALIDATION', `A quote can be good for up to ${MAX_GOOD_FOR_DAYS} days.`, { field: 'expires_at' });
   return until.toUTC().toISO();
 }
+
+/** Nobody accepts a job whose time has come: a quote with an earlier start is good until then. */
+const endOf = (startAt, until) => (startAt && Date.parse(startAt) < Date.parse(until) ? startAt : until);
 
 const cleanText = (value) => String(value || '').replace(/\s+/g, ' ').trim();
 const cleanLines = (items) => items.map((item) => ({ description: cleanText(item.description), amount_cents: item.amount_cents, quantity: item.quantity || 1 }));
@@ -313,14 +317,16 @@ async function checkedQuote(businessId, body) {
     deposit_cents: deposit,
     start_at: startAt,
     duration_min: startAt ? body.duration_min || null : null,
-    // Nobody accepts a job whose time has come.
-    expires_at: startAt && Date.parse(startAt) < Date.parse(until) ? startAt : until,
+    expires_at: endOf(startAt, until),
     catalog_item_id: body.catalog_item_id || null,
   };
 }
 
-/** POST /businesses/:id/quotes/preview — what the customer pays and the business gets; nothing saved. */
-async function preview(businessId, body) {
+/**
+ * POST /businesses/:id/quotes/preview — what the customer pays and the business gets; nothing saved. `basis` when the
+ * caller has decided who brought the customer (a quote for a task, services/gig/localRequests).
+ */
+async function preview(businessId, body, { basis: given = null } = {}) {
   const lines = cleanLines(body.line_items || []);
   const subtotal = invoiceSending.subtotalOf(lines);
   const tax = Math.min(Number(body.tax_cents || 0), subtotal);
@@ -330,7 +336,7 @@ async function preview(businessId, body) {
   const wrong = total > 0 ? depositError(subtotal, tax, asked) : null;
   const deposit = wrong || total === 0 ? 0 : asked;
   const [basis, ready, zone] = await Promise.all([
-    quoteFeeBasis({ businessUserId: businessId, customerUserId: body.customer_user_id || null }),
+    given || quoteFeeBasis({ businessUserId: businessId, customerUserId: body.customer_user_id || null }),
     shared.payoutAccountReady(businessId).then(Boolean),
     shared.businessClock(businessId),
   ]);
@@ -354,6 +360,8 @@ async function preview(businessId, body) {
     deposit_error: wrong,
     deposit_choices: choices.map((choice) => ({ ...choice, text: money(choice.cents) })),
     time_zone: zone,
+    // Who brought the customer, as priced here: a changed quote for a task sends it back.
+    fee_basis: basis,
   };
 }
 
@@ -385,11 +393,55 @@ function sameQuote(saved, wanted) {
   return key(saved) === key(wanted);
 }
 
+/** To the letter: `sameQuote` reads past capitals, which is right for a retry and not for a correction. */
+const sameWords = (saved, columns) => JSON.stringify([saved.title, saved.line_items.map((l) => l.description)]) === JSON.stringify([columns.title, columns.line_items.map((l) => l.description)]);
+
+/** What a quote says, but for how long it is good for. */
+const sameButDay = (saved, columns) => sameWords(saved, columns)
+  && sameQuote(saved, { ...columns, customer_user_id: saved.customer_user_id, replaces_quote_id: saved.replaces_quote_id });
+
+// Two presses this far apart are one answer, also when midnight falls between them.
+const SAME_PRESS_MS = 2 * 60 * 1000;
+
+/**
+ * Whether `body` says just what this quote says already, its last day included, while the customer can still accept it.
+ * Throws what sending it would refuse. The last day is compared as the end of the day it was turned into; with no day
+ * chosen, as the usual end counted from now or from two minutes ago.
+ */
+async function alreadySays(businessId, saved, body) {
+  const open = () => saved.status === 'sent' && Date.parse(saved.expires_at) > Date.now();
+  if (!open() || !same(saved.customer_user_id, body.customer_user_id)) return false;
+  const columns = await checkedQuote(businessId, body);
+  if (!open() || !sameButDay(saved, columns)) return false;
+  const ends = [columns.expires_at];
+  if (!body.expires_at) ends.push(endOf(columns.start_at, goodUntil(null, await shared.businessClock(businessId), DateTime.now().minus(SAME_PRESS_MS))));
+  return ends.some((end) => Date.parse(end) === Date.parse(saved.expires_at));
+}
+
+/** What is new in a changed quote, for the customer's words: its price, only its last day (written out), or the rest. */
+async function whatChanged(businessId, old, columns) {
+  if (old.total_cents !== columns.total_cents) return { price: true };
+  if (!sameButDay(old, columns)) return {};
+  return { goodUntil: shared.dayText(columns.expires_at, await shared.businessClock(businessId)) };
+}
+
+/**
+ * Whether this changes the business's quote for a task of theirs that still waits for an answer: it may be changed although
+ * they never wrote to the business. Not once it is answered or over, nor by a business they have hidden from.
+ */
+async function answersTheirTask(businessId, customerId, quoteId) {
+  const old = await readQuote(quoteId);
+  return Boolean(old?.source_gig_id) && same(old.business_user_id, businessId) && same(old.customer_user_id, customerId)
+    && old.status === 'sent' && Date.parse(old.expires_at) > Date.now() && !(await invoiceSending.hidFrom(businessId, customerId));
+}
+
 /**
  * POST /businesses/:id/quotes — sends a quote, or (replacesQuoteId) changes one. The caller has checked quotes.manage.
  * Answers { quote, made }: made is false when a retry found the first.
+ * `source` is { gigId, basis } for the answer to a public task shown to the business (services/gig/localRequests): the task
+ * and who brought the customer are fixed on the quote as it is written.
  */
-async function send({ businessId, businessName, actorId, body, invited = false }) {
+async function send({ businessId, businessName, actorId, body, invited = false, source = null }) {
   const { customer_user_id: customerId, client_request_id: clientRequestId, replaces_quote_id: replacesId = null } = body;
   const { data: earlier, error: earlierError } = await supabaseAdmin.from('BusinessQuote').select('*')
     .eq('business_user_id', businessId).eq('client_request_id', clientRequestId).maybeSingle();
@@ -407,20 +459,29 @@ async function send({ businessId, businessName, actorId, body, invited = false }
   const customer = await invoiceSending.readRecipient(customerId);
   // Never says why: someone the business doesn't know, a block either way, or one of its own team.
   // `invited`: the quote answers a private dispatch invite the customer chose to send this business (services/dispatch).
-  if (!customer || !(await invoiceSending.mayBeSentTo(businessId, actorId, customer, { asking: true, agreed: invited }))) throw fail(422, 'UNABLE_TO_QUOTE', "You can't send this person a quote.");
+  const agreed = invited || (customer && replacesId ? await answersTheirTask(businessId, customerId, replacesId) : false);
+  if (!customer || !(await invoiceSending.mayBeSentTo(businessId, actorId, customer, { asking: true, agreed }))) throw fail(422, 'UNABLE_TO_QUOTE', "You can't send this person a quote.");
   const columns = await checkedQuote(businessId, body);
   if (columns.deposit_cents > 0 && !(await shared.payoutAccountReady(businessId))) {
     throw fail(409, 'PAYOUTS_NOT_READY', 'Set up payouts for this business before asking for a deposit.');
   }
+  let changed = null;
   if (replacesId) {
     const old = await businessQuote(businessId, replacesId);
     if (!same(old.customer_user_id, customerId)) throw notFound();
+    // A changed quote for a task stays one. It is charged as its own form showed: if that has changed since, nothing is sent.
+    if (old.source_gig_id) {
+      source = { gigId: old.source_gig_id, basis: await quoteFeeBasis({ businessUserId: businessId, customerUserId: customerId }) };
+      if (body.fee_basis && body.fee_basis !== source.basis) throw fail(409, 'QUOTE_TERMS_CHANGED', 'What you get for this has changed. Check it and send again.');
+    }
     await settlePayments(old);
+    changed = await whatChanged(businessId, old, columns);
   }
 
   const { data, error } = await supabaseAdmin.rpc('send_business_quote', {
-    p_quote: { ...columns, business_user_id: businessId, customer_user_id: customerId, created_by_user_id: actorId, replaces_quote_id: replacesId, client_request_id: clientRequestId },
-    p_message: quoteCards.readableLine({ businessName, totalCents: columns.total_cents, title: columns.title, replaces: Boolean(replacesId) }),
+    p_quote: { ...columns, business_user_id: businessId, customer_user_id: customerId, created_by_user_id: actorId, replaces_quote_id: replacesId, client_request_id: clientRequestId,
+      ...(source ? { source_gig_id: source.gigId, fee_basis: source.basis } : {}) },
+    p_message: quoteCards.readableLine({ businessName, totalCents: columns.total_cents, title: columns.title, changed, forTask: Boolean(source) }),
   });
   if (error) {
     // Blocked since it was checked: the database refused the card, and the quote with it.
@@ -438,7 +499,7 @@ async function send({ businessId, businessName, actorId, body, invited = false }
   if (replacesId && !invited) await dispatchLink().quoteReplaced(replacesId, quote);
   void audit({ businessUserId: businessId, actorUserId: actorId, action: replacesId ? 'quotes.revise' : 'quotes.send', targetType: 'BusinessQuote',
     targetId: quote.id, metadata: { total_cents: quote.total_cents, deposit_cents: quote.deposit_cents, ...(replacesId ? { replaces_quote_id: replacesId } : {}) } });
-  void quoteNotices.quoteArrived(quote, businessName);
+  void quoteNotices.quoteArrived(quote, businessName, changed);
   return { quote, made: true };
 }
 
@@ -754,7 +815,7 @@ async function accept({ quoteId, customerId, expectedTotalCents, fromDispatch = 
     if (!(await shared.payoutAccountReady(quote.business_user_id))) {
       throw fail(shared.CANNOT_RECEIVE.status, shared.CANNOT_RECEIVE.code, "This business can't take card payments right now, so the deposit can't be paid.", { quoteId });
     }
-    basis = await quoteFeeBasis({ businessUserId: quote.business_user_id, customerUserId: customerId, at: quote.created_at });
+    basis = quote.fee_basis || await quoteFeeBasis({ businessUserId: quote.business_user_id, customerUserId: customerId, at: quote.created_at });
     const whole = quote.deposit_cents === quote.total_cents;
     fee = await invoiceSending.feeEstimate(quote.business_user_id, 'invoice', basis, whole ? quote.subtotal_cents : quote.deposit_cents, whole ? quote.tax_cents : 0);
   }
@@ -800,6 +861,7 @@ const WAY_IN_OF_SOURCE = {
   search: 'search', global_search: 'global_search', mcp_agent: 'mcp_agent', business_page: 'business_page',
   // A visit from mail is the business's own page, as it was before these had names of their own.
   mail_offer: 'business_page', mail_note: 'business_page',
+  task_match: 'task_match',
 };
 const WAY_IN_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -828,10 +890,11 @@ async function firstInquirySourceRow(businessUserId, customerUserId, until = nul
 
 // The places a customer opens a conversation from where Pantopus found them the business (founder decisions, Wave F):
 // the Business Map, Search (its items too), a Business Moment and a Pulse reply; and an outside AI assistant that found
-// it through Pantopus's MCP server ('mcp_agent', Wave 1). A quote's customer who came from one of them and is new to
+// it through Pantopus's MCP server ('mcp_agent', Wave 1); and a public task Pantopus showed the business, which it answered
+// with a quote ('task_match', read from that quote). A quote's customer who came from one of them and is new to
 // the business is charged as one Pantopus brought (feeBasisFor's `discovered`, as a booking from the directory
 // is). Every other place (the business's own page, a Plan, a direct link, a mail coupon) keeps the business's own rate.
-const DISCOVERED_SOURCES = new Set(['business_map', 'search', 'global_search', 'mcp_agent', 'business_moment', 'pulse_reply']);
+const DISCOVERED_SOURCES = new Set(['business_map', 'search', 'global_search', 'mcp_agent', 'business_moment', 'pulse_reply', 'task_match']);
 
 /**
  * Server-side discovery cross-check: reads the customer's earliest BusinessProfileView of this business in the 30-day
@@ -855,6 +918,24 @@ async function firstDiscoveryViewSource(businessUserId, customerUserId, until = 
 }
 
 /**
+ * When the business first answered a public task of this person's that Pantopus had shown it, if the quote was written as
+ * one Pantopus brought; null otherwise. Later quotes to them (a changed one too) are read by it, like any first meeting.
+ */
+async function firstTaskAnswerAt(businessUserId, customerUserId, until = null) {
+  if (!businessUserId || !customerUserId) return null;
+  const end = Date.parse(until || '') || Date.now();
+  const { data, error } = await supabaseAdmin.from('BusinessQuote').select('created_at')
+    .eq('business_user_id', businessUserId).eq('customer_user_id', customerUserId).eq('fee_basis', 'pantopus').not('source_gig_id', 'is', null)
+    .gte('created_at', new Date(end - WAY_IN_LOOKBACK_MS).toISOString()).lte('created_at', until || new Date(end).toISOString())
+    .order('created_at', { ascending: true }).limit(1);
+  if (error) {
+    logger.warn('quotes.task_source_unread', { businessUserId, error: error.message });
+    return null;
+  }
+  return data?.[0]?.created_at || null;
+}
+
+/**
  * Reconciled first-touch attribution source for a customer/business pair: keeps a discovered inquiry source as-is,
  * otherwise checks whether the customer's earliest recent BusinessProfileView (at or before the first inquiry, or up
  * to `until` if there was no `inbox/start`) was from a Pantopus discovery surface. Bounding by `inquiry.createdAt`
@@ -865,7 +946,10 @@ async function resolveAttributionSource(businessUserId, customerUserId, until = 
   if (inquiry && DISCOVERED_SOURCES.has(inquiry.source)) return inquiry.source;
   const viewUpperBound = inquiry?.createdAt || until;
   const discoveredView = await firstDiscoveryViewSource(businessUserId, customerUserId, viewUpperBound);
-  return discoveredView || inquiry?.source || null;
+  if (discoveredView) return discoveredView;
+  const answered = await firstTaskAnswerAt(businessUserId, customerUserId, until);
+  if (answered && (!inquiry?.createdAt || Date.parse(answered) < Date.parse(inquiry.createdAt))) return 'task_match';
+  return inquiry?.source || null;
 }
 
 /** The way in an accepted quote's customer came by: the first conversation or discovery view with a source, or null. */
@@ -1836,11 +1920,11 @@ async function markDone({ businessId, quoteId, actorId }) {
 
 module.exports = {
   listMine, endBySupport,
-  cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
+  cardFor, detail, list, preview, send, alreadySays, withdraw, accept, decline, billPreview, bill, markDone,
   customerCancel, setVisitAddress, sweepHeldVisits, letGoForVisit, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
   checkVisitFree,
   checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid, onInvoiceRefunded,
-  quoteFeeBasis, wayInOf, firstDiscoveryViewSource, DISCOVERED_SOURCES,
+  quoteFeeBasis, wayInOf, firstDiscoveryViewSource, DISCOVERED_SOURCES, attributionSource: resolveAttributionSource,
   // For a dispatch that needs attention: the payout hold an unscheduled visit already uses.
   holdPayouts, restorePayouts, releaseHeld, stopClock,
 };

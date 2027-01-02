@@ -9,20 +9,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -49,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.dispatch.DispatchCancelReason
 import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.ui.components.DestructiveButton
 import app.pantopus.android.ui.components.EmptyState
@@ -62,6 +67,8 @@ import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteSheet
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteSheetViewModel
+import app.pantopus.android.ui.screens.homes.finishedjob.FinishedJobHomeSave
+import app.pantopus.android.ui.screens.homes.finishedjob.finishedJob
 import app.pantopus.android.ui.screens.place.components.placeSurface
 import app.pantopus.android.ui.screens.place.detail.TodayHairline
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
@@ -92,6 +99,8 @@ fun DispatchScreen(
     onOpenCrewDay: (groupId: String, businessId: String?) -> Unit = { _, _ -> },
     /** 2C: the request is an item; its own page takes over. */
     onOpenItem: (String) -> Unit = {},
+    /** The requester's own profile, when "Save to my home" misses their date of birth. */
+    onEditProfile: () -> Unit = {},
     viewModel: DispatchViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -152,7 +161,7 @@ fun DispatchScreen(
                 dispatch == null -> PagePlaceholder()
                 else ->
                     PullToRefreshBox(isRefreshing = false, onRefresh = viewModel::load, modifier = Modifier.fillMaxSize()) {
-                        PageBody(dispatch, ui, viewModel, onOpenRoom, onBack, onOpenCrewDay)
+                        PageBody(dispatch, ui, viewModel, onOpenRoom, onBack, onOpenCrewDay, onEditProfile)
                     }
             }
         }
@@ -192,6 +201,7 @@ private fun PageBody(
     onOpenRoom: (roomId: String, name: String, asBusinessId: String?) -> Unit,
     onBack: () -> Unit,
     onOpenCrewDay: (groupId: String, businessId: String?) -> Unit,
+    onEditProfile: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -209,7 +219,7 @@ private fun PageBody(
                     },
             )
             when (dispatch.viewerRole) {
-                DispatchViewModel.ROLE_REQUESTER -> RequesterBody(dispatch, ui, viewModel, onOpenRoom)
+                DispatchViewModel.ROLE_REQUESTER -> RequesterBody(dispatch, ui, viewModel, onOpenRoom, onEditProfile)
                 DispatchViewModel.ROLE_INVITED ->
                     if (dispatch.invite?.pool != null) {
                         HelperInviteAnswer(
@@ -243,6 +253,7 @@ private fun RequesterBody(
     ui: DispatchPageUi,
     viewModel: DispatchViewModel,
     onOpenRoom: (roomId: String, name: String, asBusinessId: String?) -> Unit,
+    onEditProfile: () -> Unit,
 ) {
     val quotes = dispatch.quotes.orEmpty()
     val pending = dispatch.pendingApproval?.pay != null
@@ -281,8 +292,8 @@ private fun RequesterBody(
             modifier = Modifier.fillMaxWidth().testTag("dispatch.confirm"),
         )
     }
-    if (dispatch.homeLogId != null && dispatch.status in setOf("confirmed", "recorded")) {
-        IconLine(PantopusIcon.CheckCircle, "Saved to your home's record")
+    dispatch.finishedJob(addressText(dispatch.address)?.replace("\n", ", "))?.let { job ->
+        FinishedJobHomeSave(job, onEditProfile, isSaved = dispatch.homeLogId != null, onSaved = viewModel::load)
     }
 }
 
@@ -354,20 +365,58 @@ private fun ColumnScope.AttentionAndCancel(
         )
     }
     if (cancelling) {
-        AlertDialog(
-            onDismissRequest = { cancelling = false },
-            title = { Text(if (dispatch.viewerRole == DispatchViewModel.ROLE_FULFILLER) "Cancel this job?" else "Cancel this request?") },
-            text = { Text(cancelWords(dispatch)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    cancelling = false
-                    viewModel.cancel()
-                }) { Text("Cancel it", color = PantopusColors.error) }
-            },
-            dismissButton = { TextButton(onClick = { cancelling = false }) { Text("Keep it") } },
-        )
+        CancelDialog(dispatch, onKeep = { cancelling = false }) { reason ->
+            cancelling = false
+            viewModel.cancel(reason)
+        }
     }
     ui.depositPaid?.let { refused -> DepositPaidDialog(refused, viewModel, onMessage) }
+}
+
+/** Asked once. The requester may also say why, or not: only they read it again. */
+@Composable
+private fun CancelDialog(
+    dispatch: DispatchDto,
+    onKeep: () -> Unit,
+    onCancel: (DispatchCancelReason?) -> Unit,
+) {
+    val doesTheJob = dispatch.viewerRole == DispatchViewModel.ROLE_FULFILLER
+    var reason by rememberSaveable { mutableStateOf<DispatchCancelReason?>(null) }
+    AlertDialog(
+        onDismissRequest = onKeep,
+        title = { Text(if (doesTheJob) "Cancel this job?" else "Cancel this request?") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(cancelWords(dispatch))
+                if (!doesTheJob) {
+                    Text(
+                        "Why, if you’d like to say. Only you see it here.",
+                        fontSize = 13.sp,
+                        color = PantopusColors.appTextSecondary,
+                        modifier = Modifier.padding(top = Spacing.s3, bottom = Spacing.s1),
+                    )
+                    DispatchCancelReason.entries.forEach { option ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    // Tapped again, a chosen one is taken back: none is needed.
+                                    .selectable(selected = reason == option, role = Role.RadioButton) {
+                                        reason = option.takeIf { it != reason }
+                                    }.testTag("dispatch.cancel.${option.wireValue}"),
+                        ) {
+                            RadioButton(selected = reason == option, onClick = null)
+                            Text(option.label, modifier = Modifier.padding(start = Spacing.s3))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onCancel(reason) }) { Text("Cancel it", color = PantopusColors.error) } },
+        dismissButton = { TextButton(onClick = onKeep) { Text("Keep it") } },
+    )
 }
 
 /** A cancel refused because the deposit is paid: the server's words and both doors (the business, or the team). */

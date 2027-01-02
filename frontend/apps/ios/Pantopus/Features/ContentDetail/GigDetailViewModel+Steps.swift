@@ -36,6 +36,48 @@ extension GigDetailViewModel {
         await step(GigTaskStepsEndpoints.reportProblem(gigId: gigId, message: message))
     }
 
+    enum CaseOutcome: Equatable {
+        /// `isIn`: what they wrote is in it. It isn't when a case was open already.
+        case open(words: String, isIn: Bool)
+        case failed(String)
+    }
+
+    /// The case row isn't shown where "Report a problem" stands for the same moment: it opens the same case.
+    var canOpenCase: Bool {
+        rawGig?.words?.supportCases?.takesAnother == true && !canReportProblem
+    }
+
+    /// A pickup and a drop-off: a case can be about one of them.
+    var hasStops: Bool {
+        guard let gig = rawGig else { return false }
+        return gig.taskArchetype == "delivery_errand" || (gig.pickupAddress?.isEmpty == false && gig.dropoffAddress?.isEmpty == false)
+    }
+
+    /// "Something went wrong": a person at Pantopus reads it. Sent again with the same `requestId`, it stays one case.
+    func openCase(_ message: String, leg: String?, requestId: String) async -> CaseOutcome {
+        let outcome: CaseOutcome
+        do {
+            let response: GigCaseOpenedResponse = try await api.request(
+                GigTaskStepsEndpoints.openCase(gigId: gigId, message: message, leg: leg, requestId: requestId)
+            )
+            outcome = Self.openedWords(response.now, said: message)
+        } catch {
+            let refusal = (error as? APIError).flatMap { $0.isPlainNo ? $0.errorDescription : nil }
+            outcome = .failed(refusal ?? "We couldn’t tell if that arrived. Send it again: it stays one case.")
+        }
+        await refreshSilently()
+        return outcome
+    }
+
+    private static func openedWords(_ now: GigCaseDTO?, said: String) -> CaseOutcome {
+        guard let now else { return .open(words: "We have it.", isIn: true) }
+        if let before = now.said, before != said {
+            let words = "Case \(now.caseNo) is open already, and what you wrote now isn’t in it. Tell support when they write to you."
+            return .open(words: words, isIn: false)
+        }
+        return .open(words: "We have it. Your case is \(now.caseNo).", isIn: true)
+    }
+
     func suggestEnding(reason: String, note: String?) async -> StepOutcome {
         await step(GigTaskStepsEndpoints.suggestEnding(gigId: gigId, reason: reason, note: note))
     }

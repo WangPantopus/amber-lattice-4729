@@ -281,12 +281,17 @@ extension CrewDayHomeModel {
 
     /// For what a sheet over this page sends by itself: a refusal takes the home away, also when no read follows.
     /// A 404 can be about one thing in it, like a photo somebody took out meanwhile. Then the home's own read decides, and
-    /// without an answer it closes. True: it closed.
+    /// without an answer nothing of it stays on screen. True: it closed.
     @discardableResult
     func heardNo(_ error: any Error) async -> Bool {
         guard CrewDayErrors.deniesAccess(error), page != nil else { return page == nil }
-        if CrewDayErrors.isGone(error), await readHome() { return false }
-        if page != nil { _ = denied(error) }
+        guard CrewDayErrors.isGone(error) else { return denied(error) }
+        if await readHome() { return false }
+        if page != nil {
+            // Nobody said that the home is gone, so what is kept for it stays. The page waits for an answer without its contents.
+            clearPage()
+            phase = .failed("We couldn't check this home. Check your connection and try again.")
+        }
         return true
     }
 
