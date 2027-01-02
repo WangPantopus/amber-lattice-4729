@@ -67,7 +67,7 @@ extension CrewDayFormModel {
     var taxWords: String? {
         if draft.isNotTaxed { return "You said that this work isn't taxed." }
         guard let rate = taxRateBp, rate > 0 else { return nil }
-        return "Sales tax of \((Double(rate) / 100).formatted())% is inside your prices. You report and pay it."
+        return "Sales tax of \((Double(rate) / 100).formatted())% is inside your prices."
     }
 
     /// A rate takes the word back, and the word clears the rate.
