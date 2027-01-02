@@ -39,6 +39,7 @@ import {
   type Pillar,
 } from "@/components/scheduling/pillarTokens";
 import MyDay from "@/components/scheduling/bookings/MyDay";
+import { WalkInLineLink } from "@/components/scheduling/business/WalkInLine";
 import BookingRow, {
   type InboxRow,
 } from "@/components/scheduling/bookings/BookingRow";
@@ -392,6 +393,7 @@ function BookingsInbox() {
               My day
             </Link>
           )}
+          {focus && <WalkInLineLink owner={focus.owner} className="hidden sm:block" />}
           {!lost && <button
             type="button"
             onClick={() => {
@@ -411,6 +413,8 @@ function BookingsInbox() {
             )}
           </button>}
         </div>
+        {/* On a phone a row of its own: beside the others it leaves the heading no room. */}
+        {focus && <WalkInLineLink owner={focus.owner} className="mt-3 block text-center sm:hidden" />}
 
         {searchOpen && !lost && (
           <div className="mt-3">
