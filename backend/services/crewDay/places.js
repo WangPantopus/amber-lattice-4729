@@ -99,20 +99,26 @@ const seen = (jobs) => jobs.slice(0, 5).map(({ what, start, end }) => ({ what, s
 
 /** Before a day opens. What it remembers of the calendar. */
 async function atOpening(day, { asSent = false } = {}) {
+  const every = inPilot(day.business_user_id) || ofTeam(day);
   if (!day.minutes_per_home) {
-    if ((inPilot(day.business_user_id) || ofTeam(day)) && !asSent) mustSayMinutes(day);
+    if (every && !asSent) mustSayMinutes(day);
+    // Without minutes nothing can be counted beside a calendar outside Pantopus, and the form no longer writes its hours down (./days.js, jobsOn).
+    const outside = asSent || !require('./calendars').on() ? [] : (await jobsOf(day)).filter((job) => job.calendar);
+    if (outside.length) mustSayMinutes(day, because(outside));
     return {};
   }
-  const { jobs, zone: other } = await calendarOf(day);
+  const { jobs: all, zone: other } = await calendarOf(day);
   const zone = other ? { zone: other } : {};
-  if (!inPilot(day.business_user_id) && !ofTeam(day)) return { places: { known: inside(jobs).flatMap(keysOf), ...zone, ...withMixes((await mixed(day, [])).mixes) } };
+  // Outside the pilot and without a team the crew had its own other jobs in view when it set its number. Times of a calendar outside Pantopus count for everybody.
+  const jobs = every ? all : all.filter((job) => job.calendar);
+  if (!jobs.length && !every) return { places: { known: inside(all).flatMap(keysOf), ...zone, ...withMixes((await mixed(day, [])).mixes) } };
   const { mixes: kept, fits } = await mixed(day, jobs);
   // An offer that a home chose already: it opens with what it said, and the number goes down by itself.
   if (day.capacity > fits && !asSent) throw new CrewDayError(422, 'VALIDATION', onlyFit(fits, day.minutes_per_home, kept, jobs), { field: 'capacity' });
-  return { places: { known: [], ...zone, ...withMixes(kept) } };
+  return { places: { known: every ? [] : inside(all).flatMap(keysOf), ...zone, ...withMixes(kept) } };
 }
-function mustSayMinutes(form) {
-  if (RULES.asked && !form.minutes_per_home) throw new CrewDayError(422, 'VALIDATION', 'Say how many minutes one home takes, your way there included. A day never takes more homes than fit.', { field: 'minutes_per_home' });
+function mustSayMinutes(form, also = '') {
+  if (RULES.asked && !form.minutes_per_home) throw new CrewDayError(422, 'VALIDATION', 'Say how many minutes one home takes, your way there included. A day never takes more homes than fit.' + also, { field: 'minutes_per_home' });
 }
 
 /**

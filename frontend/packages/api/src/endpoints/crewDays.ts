@@ -719,6 +719,8 @@ export const crewJobs = (businessId: string, date: string, about: CrewJobQuery =
   const { day, rainFor, start, end, assigned_user_ids: people, equipment_ids: equipment, ...place } = about;
   return get<{
     date: string; timezone: string; jobs: CrewJob[];
+    /** Only while outside calendars are on. To show, never to save in `busy`: the server counts them live. */
+    calendar_times?: Omit<CrewJob, 'id' | 'calendar'>[];
     pilot_day?: CrewDayPilotDate | null;
     daylight?: { fits: boolean | null; text: string } | null;
     team?: { free: boolean; text: string; code?: string; user_ids?: string[] } | null;

@@ -60,6 +60,11 @@ times and the keys.
 
 Staff's list of switches names whatever is still missing.
 
+## What the forms do with it
+
+`GET /business/:id/jobs` names these times in a list of their own, `calendar_times`: `{ what, start, end, time_text }`, for a business with teams also `team_name` and `other_team`.
+A form shows them and never copies them into the day's own other work (`busy`). Opening the day counts them as they are then, and the refusal names them.
+
 ## When a calendar ends
 
 - **The person's yes is over** (they disconnect it here, take Pantopus off over there, leave, or their team ends): keys and times
