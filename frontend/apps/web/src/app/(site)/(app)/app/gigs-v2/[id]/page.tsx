@@ -880,7 +880,7 @@ function GigDetailV2Content() {
           {/* Offers / Bids panel */}
           {newPriceHere && (
             <NewPrice gigId={gigId!} price={Number(gig.price || 0)} assigned={gigStatus === 'assigned'} isPoster={isMyGig}
-              isWorker={iAmWorker} currentUserId={currentUserId} onChanged={handleStatusChange} refreshKey={gigReads} />
+              isWorker={iAmWorker} keepsPrice={Boolean(gig.private_visit)} currentUserId={currentUserId} onChanged={handleStatusChange} refreshKey={gigReads} />
           )}
 
           {scope && isMyGig && gig.price_style !== 'need_now' && <PosterCard onAsked={setAskedBid} gigId={gigId!} setPrice={setPrice} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />}
