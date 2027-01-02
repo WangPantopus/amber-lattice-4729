@@ -148,7 +148,8 @@ async function upgrade(membership, newTier) {
   if (newTier.rank <= membership.tier.rank) {
     throw new Error('Use downgrade for same-rank or lower changes');
   }
-  if (!membership.stripe_subscription_id) {
+  // A free follow may still have an earlier subscription's id. It is no way to pay for this one.
+  if (!membership.stripe_subscription_id || membership.tier.rank === 1) {
     throw new Error('Membership has no Stripe subscription to upgrade');
   }
   if (!newTier.stripe_price_id) {
@@ -396,16 +397,17 @@ async function periodInvoice(stripe, subscription, opts) {
 
 const refundError = (code, message) => Object.assign(new Error(message), { code });
 
-// Staff hear once that a refund for unused days wasn't made, and why.
-async function tellStaffRefundNotMade(membership, reason, err) {
+// Staff hear once that a refund wasn't made, and why (`err.why` in their words,
+// when neither of the two below fits). `orThrow` as in tellStaff.
+async function tellStaffRefundNotMade(membership, reason, err, { orThrow = false } = {}) {
   const subscriptionId = membership.stripe_subscription_id;
   logger.error('persona_lifecycle.refund_not_made', { membershipId: membership.id, subscriptionId, reason, code: err.code || null, error: err.message });
   await tellStaff(`membership-refund-not-made:${subscriptionId}:${reason}`, {
     type: 'membership_refund_not_made',
     title: "A membership's refund wasn't made",
-    body: `${err.code === 'PAYMENT_NOT_FOUND' ? 'Stripe shows no payment for the period it was for.' : 'Stripe refused it or gave no answer.'} Look at the creator's account at Stripe: subscription ${subscriptionId}.`,
+    body: `${err.why || (err.code === 'PAYMENT_NOT_FOUND' ? 'Stripe shows no payment for the period it was for.' : 'Stripe refused it or gave no answer.')} Look at the creator's account at Stripe: subscription ${subscriptionId}.`,
     metadata: { membership_id: membership.id, reason },
-  });
+  }, { orThrow });
 }
 
 // Each member of staff once for a key. `orThrow`: the notice is the only trace, so one that
@@ -427,8 +429,9 @@ async function tellStaff(key, notice, { orThrow = false } = {}) {
 // One refund of a payment for a reason. What Stripe has already is looked up
 // first: one for the same reason is the answer. `cents` makes the sum from what
 // was given back before: { ours, all }; nothing left means that the earlier one
-// stands.
-async function refundPayment(stripe, opts, { source, reason, key, cents }) {
+// stands. `note` is what the creator reads of it at Stripe; nobody asked for
+// such a refund, so it doesn't say that the customer did.
+async function refundPayment(stripe, opts, { source, reason, key, cents, note = null }) {
   const made = async () => (await stripe.refunds.list({ ...source, limit: 100 }, opts)).data;
   const failed = (refund) => ['failed', 'canceled'].includes(refund.status);
   const same = (refund) => refund.metadata?.pantopus_reason === reason && !failed(refund);
@@ -450,7 +453,8 @@ async function refundPayment(stripe, opts, { source, reason, key, cents }) {
   let refund;
   try {
     refund = await stripe.refunds.create({
-      ...source, amount, reason: 'requested_by_customer', metadata: { pantopus_reason: reason },
+      ...source, amount, ...(note ? {} : { reason: 'requested_by_customer' }),
+      metadata: { pantopus_reason: reason, ...(note ? { pantopus_note: note } : {}) },
     }, { ...opts, idempotencyKey });
   } catch (err) {
     const other = err?.type === 'StripeIdempotencyError' || err?.code === 'idempotency_key_in_use'
@@ -525,7 +529,10 @@ async function refundInvoice(invoice, { stripeAccountId, reason }) {
   const opts = { stripeAccount: stripeAccountId };
   const source = await shapes.paymentOf(stripe, invoice, opts);
   if (!source) throw refundError('PAYMENT_NOT_FOUND', 'No payment was found for this invoice');
-  return refundPayment(stripe, opts, { source, reason, key: `persona-invoice-refund:${invoice.id}`, cents: ({ all }) => invoice.amount_paid - all });
+  return refundPayment(stripe, opts, {
+    source, reason, key: `persona-invoice-refund:${invoice.id}`, cents: ({ all }) => invoice.amount_paid - all,
+    note: "Pantopus gave this back: it was paid after the membership had ended, or for one that couldn't start.",
+  });
 }
 
 /** Stripe's own no, which trying again doesn't change: not a lost connection. */

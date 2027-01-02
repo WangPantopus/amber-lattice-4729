@@ -2092,12 +2092,24 @@ async function endSubscriptionOfNobody(told, stripeAccountId, operation) {
 // (the first hour after a renewal), a checkout opened before it. One paid
 // earlier, or just then, is left: that was decided when the membership ended.
 // A failure throws, so the event comes again; staff hear of a refusal once.
-async function givePaidAfterEndBack(invoice, stripeAccountId, sinceMs, { subscriptionId, membershipId = null }) {
+// NaN: nothing here says when it was over. No day is guessed: the payment stays
+// for the moment, and staff hear once, with all they need to decide.
+// `userId`, `personaId`: who paid, and for whose membership. They hear once.
+async function givePaidAfterEndBack(invoice, stripeAccountId, sinceMs, { subscriptionId, membershipId = null, userId = null, personaId = null }) {
   const paidAt = invoice.status_transitions?.paid_at;
-  if (!stripeAccountId || !paidAt || !(paidAt * 1000 > sinceMs)) return;
   const lifecycle = require('../services/personaSubscriptionLifecycleService');
+  if (stripeAccountId && paidAt && invoice.amount_paid > 0 && Number.isNaN(sinceMs)) {
+    const day = new Date(paidAt * 1000).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+    await lifecycle.tellStaffRefundNotMade({ id: membershipId, stripe_subscription_id: subscriptionId }, `paid_after_end:${invoice.id}`,
+      Object.assign(new Error('Nothing says when the membership was over'), {
+        why: `Somebody left a paid membership and was charged $${(invoice.amount_paid / 100).toFixed(2)} on ${day}. The subscription is ended now. We don't know when they left, so you decide whether this payment goes back.`,
+      }), { orThrow: true });
+    return;
+  }
+  if (!stripeAccountId || !paidAt || !(paidAt * 1000 > sinceMs)) return;
+  let refund;
   try {
-    const refund = await lifecycle.refundInvoice(invoice, { stripeAccountId, reason: 'paid_after_end' });
+    refund = await lifecycle.refundInvoice(invoice, { stripeAccountId, reason: 'paid_after_end' });
     logger.info('persona.invoice_paid.given_back', { invoiceId: invoice.id, subscriptionId, refundId: refund?.id || null });
   } catch (err) {
     // Nothing is left to give back, or the bank takes it back already.
@@ -2107,6 +2119,30 @@ async function givePaidAfterEndBack(invoice, stripeAccountId, sinceMs, { subscri
     }
     throw err;
   }
+  await tellPaidBack(refund, invoice, { userId, personaId });
+}
+
+// Who paid after the end hears that it goes back, once for each payment, also
+// when the event comes again. Nothing else tells them, the refund's own event
+// neither. Somebody the Beacon blocked reads the same words, never why.
+async function tellPaidBack(refund, invoice, { userId, personaId }) {
+  if (!userId || refund?.metadata?.pantopus_reason !== 'paid_after_end') return;
+  const [user, persona] = await Promise.all([
+    supabaseAdmin.from('User').select('id').eq('id', userId).maybeSingle(),
+    personaId ? supabaseAdmin.from('PublicPersona').select('display_name').eq('id', personaId).maybeSingle() : { data: null },
+  ]);
+  assertSupabaseOk(user, 'persona.invoice_paid.payer_lookup_error', { invoiceId: invoice.id });
+  if (!user.data) return; // their account is gone
+  await require('../services/notificationService').createNotification({
+    userId,
+    type: 'membership_paid_back',
+    title: 'Your payment is on its way back',
+    body: `You were charged $${(refund.amount / 100).toFixed(2)} for a membership with ${persona.data?.display_name || 'a creator'} that had ended or couldn't start. It goes back to the card or account you paid with. Your bank can take up to 10 days.`,
+    metadata: {},
+    context: 'personal',
+    idempotencyKey: `membership-paid-back:${invoice.id}`,
+    orThrow: true,
+  });
 }
 
 // The same from a subscription's created event: the payment page was still open
@@ -2115,7 +2151,8 @@ async function giveFirstPaymentBack(subscription, stripeAccountId, sinceMs) {
   const latest = subscription.latest_invoice;
   const invoiceId = typeof latest === 'string' ? latest : latest?.id;
   if (!stripeAccountId || !invoiceId) return;
-  await givePaidAfterEndBack(await stripe.invoices.retrieve(invoiceId, stripeAccountOpts(stripeAccountId)), stripeAccountId, sinceMs, { subscriptionId: subscription.id });
+  await givePaidAfterEndBack(await stripe.invoices.retrieve(invoiceId, stripeAccountOpts(stripeAccountId)), stripeAccountId, sinceMs,
+    { subscriptionId: subscription.id, userId: subscription.metadata?.fan_user_id, personaId: subscription.metadata?.persona_id });
 }
 
 /** How long a paid membership may take to be recorded before staff hear of it. */
@@ -2157,7 +2194,8 @@ async function paidForNobody(invoice, stripeAccountId) {
     if (!blocked) {
       // Over at Stripe, and the person may have a new membership since: what was collected after that end goes back.
       if (PERSONA_SUBSCRIPTION_OVER.includes(subscription.status)) {
-        await givePaidAfterEndBack(invoice, stripeAccountId, (subscription.ended_at || Infinity) * 1000, { subscriptionId: subscription.id });
+        await givePaidAfterEndBack(invoice, stripeAccountId, (subscription.ended_at || Infinity) * 1000,
+          { subscriptionId: subscription.id, userId: meta.fan_user_id, personaId: meta.persona_id });
         return;
       }
       // Stripe goes on sending it for about three days, and a later try can still succeed.
@@ -2168,7 +2206,7 @@ async function paidForNobody(invoice, stripeAccountId) {
     }
   }
   const since = await endSubscriptionOfNobody(subscription, stripeAccountId, operation);
-  await givePaidAfterEndBack(invoice, stripeAccountId, since, { subscriptionId: subscription.id });
+  await givePaidAfterEndBack(invoice, stripeAccountId, since, { subscriptionId: subscription.id, userId: meta.fan_user_id, personaId: meta.persona_id });
 }
 
 // Later events find a persona subscription's membership by its id. When no
@@ -2508,6 +2546,7 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
       'persona.subscription.updated.update_error', { subscriptionId: subscription.id });
     return;
   }
+  if (await freeFollowOf(subscription.id, 'persona.subscription.updated')) return;
 
   const status = mapSubscriptionStatus(subscription.status);
   const updates = {
@@ -2570,6 +2609,21 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
   });
 }
 
+// Is the row that has this subscription's id still its paid membership? Who left and follows for free since (rank 1) keeps the old id. What
+// still comes of that subscription, late, again or because it ran on, must neither give, take nor change that follow. Answers that row, or
+// null. A paid membership after a free follow never looks like this: created writes its level and its own id in one step.
+async function freeFollowOf(subscriptionId, operation) {
+  const { data } = assertSupabaseOk(await supabaseAdmin
+    .from('PersonaMembership')
+    .select('id, canceled_at, tier:PersonaTier!tier_id(rank)')
+    .eq('stripe_subscription_id', subscriptionId)
+    .maybeSingle(),
+  `${operation}.free_follow_lookup_error`, { subscriptionId });
+  if (data?.tier?.rank !== 1) return null;
+  logger.info(`${operation}.follows_for_free`, { subscriptionId, membershipId: data.id });
+  return data;
+}
+
 // customer.subscription.deleted — terminal transition. If the user
 // canceled at period end (cancel_at_period_end was set), Stripe fires
 // this when the period actually elapses; we mark canceled. Otherwise
@@ -2580,6 +2634,7 @@ async function handlePersonaSubscriptionDeleted(subscription, stripeAccountId = 
   if (!meta.persona_id) return;
 
   const status = subscription.cancel_at_period_end ? 'canceled' : 'expired';
+  if (await freeFollowOf(subscription.id, 'persona.subscription.deleted')) return;
   // One ended at once leaves no access until the end of its period, so the email names no day.
   const periodEnd = shapes.periodOf(subscription)?.end;
   const periodEndIso = subscription.ended_at && subscription.ended_at < periodEnd ? null : tsToIso(periodEnd);
@@ -2651,6 +2706,7 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
     await paidForNobody(invoice, stripeAccountId);
     return;
   }
+  const paidFor = { subscriptionId, membershipId: membership.id, userId: membership.user_id, personaId: membership.persona_id };
 
   // A payment never gives a blocked fan their membership back; the
   // subscription is ended so it stops billing.
@@ -2660,14 +2716,24 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
     logger.info('persona.invoice_paid.blocked_fan', {
       invoiceId: invoice.id, membershipId: membership.id,
     });
-    await givePaidAfterEndBack(invoice, stripeAccountId, Date.parse(block.created_at), { subscriptionId, membershipId: membership.id });
+    await givePaidAfterEndBack(invoice, stripeAccountId, Date.parse(block.created_at), paidFor);
+    return;
+  }
+  // Who follows for free pays for nothing: the subscription is ended, and what was paid after they had left goes back whole. An earlier
+  // month, told late or again, was for a membership they had.
+  const free = await freeFollowOf(subscriptionId, 'persona.invoice_paid');
+  if (free) {
+    if (!stripeAccountId) return;
+    const since = await endSubscriptionOfNobody({ id: subscriptionId, metadata: { persona_id: membership.persona_id } }, stripeAccountId, 'persona.invoice_paid');
+    // It ran until now: they had left on the day the row says. A row without that day gives NaN.
+    await givePaidAfterEndBack(invoice, stripeAccountId, since || Date.parse(free.canceled_at), paidFor);
     return;
   }
   // Over here: active again only if the subscription still runs at Stripe.
   if (stripeAccountId && ['expired', 'canceled', 'removed', 'blocked'].includes(membership.status)) {
     const subscription = await stripe.subscriptions.retrieve(subscriptionId, stripeAccountOpts(stripeAccountId));
     if (PERSONA_SUBSCRIPTION_OVER.includes(subscription.status)) {
-      await givePaidAfterEndBack(invoice, stripeAccountId, (subscription.ended_at || Infinity) * 1000, { subscriptionId, membershipId: membership.id });
+      await givePaidAfterEndBack(invoice, stripeAccountId, (subscription.ended_at || Infinity) * 1000, paidFor);
       return;
     }
   }
@@ -2704,6 +2770,7 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
   });
   const { data: membership } = membershipResult;
   if (!membership) return;
+  if (await freeFollowOf(subscriptionId, 'persona.invoice_payment_failed')) return;
 
   assertSupabaseRows(await supabaseAdmin
     .from('PersonaMembership')
@@ -2773,7 +2840,9 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
     return;
   }
 
-  const refundedResult = assertSupabaseOk(await supabaseAdmin
+  // A free follow stays as it is. The subscription is ended all the same, below.
+  const free = await freeFollowOf(subscription.id, 'persona.charge_refunded');
+  const refundedResult = free ? { data: free } : assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
     .update({
       status: 'expired',

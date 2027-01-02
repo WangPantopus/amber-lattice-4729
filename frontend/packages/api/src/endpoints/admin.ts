@@ -1001,7 +1001,7 @@ export async function settleReturnedRefund(id: string, settled: { settled: true;
   return post(`/api/admin/payment-ops/returned-refunds/${encodeURIComponent(id)}/settled`, settled);
 }
 
-/** A paid membership that couldn't be ended at Stripe and so keeps somebody from deleting their account. Never who the member is. */
+/** A paid membership that couldn't be ended at Stripe. It keeps somebody from deleting their account, or may still charge somebody who left it. Never who the member is. */
 export interface UnendedMembership {
   id: string;
   /** The Beacon's name. */
@@ -1015,6 +1015,8 @@ export interface UnendedMembership {
   account_id: string | null;
   /** The creator's account is closed to us: nothing on it can be ended or paid back through Pantopus. */
   no_access: boolean;
+  /** Nobody is deleting an account: they left it earlier, and it may still run at Stripe. */
+  stays: boolean;
   over: boolean;
   /** Who leaves has heard. A creator with several hears once, with the last one. */
   told: boolean;
