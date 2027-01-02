@@ -264,9 +264,14 @@ export interface CrewDayOffered extends CrewDayOfferTerms {
   status: 'pending' | 'chosen' | 'expired'; crew: CrewDayCrew | null; fits_my_home: boolean; recommended_text: string | null; recommended_by_me: boolean; choose_text: string | null; asked_again: boolean;
   can: { /** In a pool: this home may say whether the offer works for it. */ works?: boolean; /** It may reserve this one before the crew has said yes. */ reserve?: boolean; choose: boolean; recommend: boolean; change_mind: boolean; ask_again: boolean };
 }
+/** A crew's yes to its own offer before the homes are there. `version` goes back as it came. */
+export interface CrewDayYesAhead {
+  version: string; least_homes: number; most_homes: number; /** `stands: false`: it doesn't count any more, and the crew is asked. */ given: { by_name: string; at_text: string; most_homes: number; stands: boolean } | null;
+  text: string; can: { say: boolean; take_back: boolean };
+}
 /** An offer as its own crew reads it. */
 export interface CrewDayMyOffer extends CrewDayOfferTerms, CrewDayPooled {
-  team_id?: string | null;
+  team_id?: string | null; /** Only in a pool, and only while that part is on or such a yes is there. */ yes_ahead?: CrewDayYesAhead | null;
   /** How many homes that want this work fit the offer, as a band; null for one or none. */ fits_text?: string | null;
   request_id: string; status: 'pending' | 'chosen' | 'expired' | 'opened' | 'declined' | 'withdrawn' | 'closed'; title: string; text: string; crew_day_id: string | null; can: { withdraw: boolean; confirm: boolean; decline: boolean };
 }
@@ -652,6 +657,9 @@ export const sendOffer = (requestId: string, data: Omit<CrewDayForm, 'service' |
 export const checkOffer = (offerId: string) => get<CrewDayOfferCheck>(`${offer(offerId)}/calendar`);
 export const confirmOffer = (offerId: string, discoverable: boolean, group?: CrewCalendarCheck & { /** Another team than the offer's. */ team_id?: string; stops: number; total_cents?: number; version?: string; guarantee?: true }) => post<{ crew_day: CrewDayDetail }>(`${offer(offerId)}/confirm`, { discoverable, ...group });
 export const declineOffer = (offerId: string, note: string) => post<{ offer: CrewDayMyOffer }>(`${offer(offerId)}/decline`, note ? { note } : {});
+/** The day may open in that very moment: then the offer is `opened` and names its day. */
+export const sayYesAhead = (offerId: string, version: string, mostHomes: number) => post<{ offer: CrewDayMyOffer }>(`${offer(offerId)}/yes-ahead`, { version, most_homes: mostHomes });
+export const takeBackYesAhead = (offerId: string) => post<{ offer: CrewDayMyOffer }>(`${offer(offerId)}/yes-ahead/take-back`, {});
 export const withdrawOffer = (offerId: string) => post<{ offer: CrewDayMyOffer }>(`${offer(offerId)}/withdraw`, {});
 export const crewList = (businessId: string) => get<CrewDayList>(`${base}/business/${id(businessId)}`);
 /** Whether a date can be a pilot day, its hours, and why not, in words. A hint: the server decides when the day opens. */
