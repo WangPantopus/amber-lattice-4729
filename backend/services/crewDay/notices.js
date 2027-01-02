@@ -308,7 +308,7 @@ async function lateForCrew(day, userId, text) {
 async function lateAnswered(day, booking, yes) {
   const { offer, from } = booking.proposal.late_ask;
   const [later, agreed] = [rules.formatWindow(offer.window_start, offer.window_end), rules.formatWindow(from.window_start, from.window_end)];
-  await crew(day, { type: visit('late_answered'), booking, title: yes ? `A home says yes: ${later}` : 'A home keeps its hours', body: yes ? `${day.title}: come ${later} today.` : `${day.title}: ${yes === null ? 'no answer, so ' : ''}its visit stays ${agreed}. If you can't make it, offer another day.` });
+  await crew(day, { type: visit('late_answered'), booking, to: rules.offRoute(booking) ? await planners(day) : null, title: yes ? `A home says yes: ${later}` : 'A home keeps its hours', body: yes ? `${day.title}: come ${later} today.` : `${day.title}: ${yes === null ? 'no answer, so ' : ''}its visit stays ${agreed}. If you can't make it, offer another day.` });
   if (yes === null) await household(day, booking, { type: visit('late_answered'), title: 'Your visit stays as you agreed', body: `You didn't answer about coming ${offer.early ? 'earlier' : 'later'}, so it stays ${agreed}.`, mail: false });
 }
 async function etaChanged(day, booking) {
@@ -562,10 +562,9 @@ async function planners(day) {
   const owner = String(await getBusinessPrimaryOwnerId(day.business_user_id).catch(() => null));
   return (await crewPeople(day)).filter((id) => may.has(id) || id === owner);
 }
-/** A home isn't on the route yet: until when it can come back, and never why (./sure.js). The people who only work the route hear nothing. */
+/** A home isn't on the route yet: what to do meanwhile, and never why (./sure.js). The people who only work the route hear nothing. */
 async function homeNeedsCard(day, booking) {
-  const until = require('./sure').backUntil(booking, day);
-  await crew(day, { type: visit('home_not_yet'), title: 'A home isn\'t on the route yet', body: `${day.title}: ${until ? `it can come back until ${by(until, day)}.` : 'it keeps its spot meanwhile.'}`, booking, push: false, to: await planners(day) });
+  await crew(day, { type: visit('home_not_yet'), title: 'A home isn\'t on the route yet', body: `${day.title}. ${require('./sure').keepsText(booking, day)}`, booking, push: false, to: await planners(day) });
 }
 async function homeReleasedForCard(day, booking) {
   await crew(day, { type: visit('home_released'), title: 'A spot opened', body: `${day.title}: a home that wasn't on the route yet didn't come back in time.`, booking, to: await planners(day) });
