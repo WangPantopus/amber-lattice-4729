@@ -32,11 +32,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.core.search.TypedWords
+import app.pantopus.android.data.api.models.orders.ShopWayDto
 import app.pantopus.android.data.orders.StorefrontBag
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
@@ -54,6 +56,7 @@ import app.pantopus.android.ui.screens.saved.MarkedOnPage
 import app.pantopus.android.ui.screens.saved.SaveProductButton
 import app.pantopus.android.ui.screens.saved.showing
 import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
@@ -157,6 +160,7 @@ internal fun StorefrontMenu(
                 modifier = Modifier.testTag("storefront.ready"),
             )
         }
+        ShopWays(storefront.commerce.ways.orEmpty())
         if (categories.size > 1) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -214,6 +218,33 @@ internal fun StorefrontMenu(
     }
 }
 
+/** The ways beside pickup: what each costs, from when it is free and the smallest order. */
+@Composable
+private fun ShopWays(ways: List<ShopWayDto>) {
+    if (ways.isEmpty()) return
+    val palette = commercePalette
+    val shape = RoundedCornerShape(Radii.lg)
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(palette.surface)
+                .border(1.dp, palette.border, shape)
+                .padding(Spacing.s3)
+                .testTag("storefront.ways"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        ways.forEach { way ->
+            Row(modifier = Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                val icon = if (way.kind == "delivery") PantopusIcon.Truck else PantopusIcon.Package
+                PantopusIconImage(icon = icon, contentDescription = null, size = 16.dp, tint = palette.accent)
+                Text(way.text, color = palette.text, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+        }
+    }
+}
+
 @Composable
 private fun StorefrontRow(
     item: StorefrontItem,
@@ -255,6 +286,9 @@ private fun StorefrontRow(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.testTag("storefront.onlyAt.${item.id}"),
                 )
+            }
+            item.waysText?.let {
+                Text(it, color = palette.textSecondary, fontSize = 12.5.sp, lineHeight = 17.sp, modifier = Modifier.testTag("storefront.ways.${item.id}"))
             }
             val line =
                 listOfNotNull(item.priceLabel, "Few left".takeIf { item.canAdd && item.fewLeft }, "$inBag in your bag".takeIf { inBag > 0 })

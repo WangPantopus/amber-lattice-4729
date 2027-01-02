@@ -138,7 +138,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
       supabaseAdmin.from('BusinessCatalogCategory').select('id, name').eq('business_user_id', businessUserId).limit(500),
     ]);
     const categoryName = new Map((categories || []).map((c) => [c.id, c.name]));
-    const unread = (err) => { logger.warn('businessCommerce.item_delivery_unread', { businessUserId, error: err.message }); return () => null; };
+    const unread = (err) => { logger.warn('businessCommerce.item_delivery_unread', { businessUserId, error: err.message }); return Object.assign(() => null, { unread: true }); };
     const [soldAt, brought, shipped] = await Promise.all([
       soldAtOf(businessUserId, rows),
       // The page loads without it.
@@ -179,7 +179,8 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
     });
     // Open or closed is said of the place an order without a place of its own goes to.
     const pickup = pickupAt(locations, profile?.primary_location_id || read.profile.primary_location_id);
-    return { items: decorated, total, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null, locationId: pickup?.id, locations: locations.map((l) => l.id) }) };
+    const { ways, items } = itemDelivery.waysOf(decorated, brought, shipped);
+    return { items, total, commerce: { ...settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null, locationId: pickup?.id, locations: locations.map((l) => l.id) }), ...(ways.length ? { ways } : {}) } };
   } catch (err) {
     logger.warn('businessCommerce.page_keys_unread', { businessUserId, error: err.message });
     // Nothing is offered for ordering without its stock: the items as they are, where at least they can be read, and the word.

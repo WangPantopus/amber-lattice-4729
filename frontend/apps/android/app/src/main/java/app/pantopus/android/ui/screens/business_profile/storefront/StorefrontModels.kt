@@ -32,6 +32,8 @@ data class StorefrontItem(
     val quotable: Boolean,
     /** "Only at Downtown, Camas", for what isn't sold at every location. */
     val onlyAt: String? = null,
+    /** "Ships too", "Pickup only": where the shop has more ways than pickup. */
+    val waysText: String? = null,
     /** What it takes to make, where that isn't the shop's usual. */
     val prepMinutes: Int? = null,
     /** The shop counted it by hand a while ago, and it may have run out since. */
@@ -174,6 +176,7 @@ data class StorefrontItem(
             booking = booking,
             quotable = quotable,
             onlyAt = onlyAt,
+            waysText = dto.waysText,
             prepMinutes = dto.prepMinutes,
             stockUnsure = dto.stockUnsure == true,
             looksFirst = dto.looksFirst == true,

@@ -65,6 +65,8 @@ export interface StorefrontCommerce {
   slot_interval_minutes?: number;
   /** A card order is accepted, and charged, the moment it arrives: it can't be called off after that. Absent from an older server. */
   accepts_at_once?: boolean;
+  /** A line for each way beside pickup, in the server's words, while something on the page goes that way. */
+  ways?: { kind: string; text: string }[];
   /** The shop brings orders out to the car, and where to park. Null while it doesn't; absent from an older server. */
   car_side_instructions?: string | null;
   /** Only where one of its locations has words of its own: what counts at each. The two above are its main location's. */
@@ -87,7 +89,7 @@ export interface ItemDelivery {
 export interface ItemShipping { fee_text: string; is_free: boolean; text: string }
 
 /** An item on a shop's page. `stock_unsure`: the shop counted it by hand a while ago, and it may have run out since. */
-export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; /** Where orders are accepted right away, one with this waits for the shop. */ looks_first?: boolean; batch?: ItemBatch; delivery?: ItemDelivery; shipping?: ItemShipping };
+export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; /** Where orders are accepted right away, one with this waits for the shop. */ looks_first?: boolean; batch?: ItemBatch; delivery?: ItemDelivery; shipping?: ItemShipping; /** "Ships too": only where the shop has more ways than pickup. */ ways_text?: string };
 
 // ---- The business's settings ----
 
