@@ -27,7 +27,7 @@ const { trustFor } = require('../services/businessClaim/trust');
 const { withoutServerKeys } = require('../services/businessClaim/attributes');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../services/businessAddressService');
 const { canAskQuote, withAskQuote } = require('../services/quotes/askForQuote');
-const { attachBooking } = require('../services/scheduling/serviceBooking');
+const { attachBooking, attachWays } = require('../services/scheduling/serviceBooking');
 const { publicHours } = require('../services/scheduling/businessHours');
 const storefrontPage = require('../services/businessCommerce/storefront');
 const { pageExtras } = require('../services/businessCommerce/pageExtras');
@@ -203,7 +203,8 @@ router.get('/:username/catalog/items', optionalAuth, async (req, res) => {
       res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
       res.vary('Authorization, Cookie');
     }
-    return res.json({ items: withAskQuote(items, canAsk), total: page.total, offset });
+    const shown = await attachWays(withAskQuote(items, canAsk), { businessId: bizUser.id, viewerId: req.user?.id, chosen: page.ways });
+    return res.json({ items: shown, total: page.total, offset });
   } catch (err) {
     logger.error('Public business catalog error', { error: err.message, username: req.params.username });
     return res.status(500).json({ error: 'Failed to fetch items' });
@@ -333,6 +334,10 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       res.vary('Authorization, Cookie');
     }
 
+    // What else a customer can do with a service, where its business chose more than booking (never throws).
+    const services = await attachWays(withAskQuote(await catalog, canAsk), {
+      businessId: bizUser.id, viewerId: req.user?.id, chosen: storefront.ways, page: { profile, locations: locations || [], hours: allHours, canAsk },
+    });
     res.json({
       business: {
         id: bizUser.id,
@@ -352,7 +357,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       locations: locations || [],
       hours: allHours,
       special_hours: specialHours,
-      catalog: withAskQuote(await catalog, canAsk),
+      catalog: services,
       catalog_total: storefront.total,
       ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
       ...(await extras),
@@ -520,6 +525,10 @@ router.get('/:username', optionalAuth, async (req, res) => {
       res.vary('Authorization, Cookie');
     }
 
+    // What else a customer can do with a service, where its business chose more than booking (never throws).
+    const services = await attachWays(withAskQuote(await catalog, canAsk), {
+      businessId: bizUser.id, viewerId: req.user?.id, chosen: storefront.ways, page: { profile, locations: locations || [], hours: allHours, canAsk },
+    });
     res.json({
       business: {
         id: bizUser.id,
@@ -539,7 +548,7 @@ router.get('/:username', optionalAuth, async (req, res) => {
       locations: locations || [],
       hours: allHours,
       special_hours: specialHours,
-      catalog: withAskQuote(await catalog, canAsk),
+      catalog: services,
       catalog_total: storefront.total,
       ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
       ...(await extras),
