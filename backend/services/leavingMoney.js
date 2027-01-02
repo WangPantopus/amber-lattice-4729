@@ -9,6 +9,8 @@ const { money } = require('./businessMoney/shared');
 /** The least a withdrawal takes (walletService.withdraw). */
 const LEAST_CENTS = 100;
 const SUPPORT = 'Contact support, and we close your account with you.';
+/** After a withdrawal the wallet has history, which refuses the deletion too: said at once, not on the next try. */
+const THEN_SUPPORT = 'Then contact support, and we close your account with you.';
 /** As the wallet's own rule (walletService): sent, but Stripe's transfer isn't recorded yet. Its job records it or gives it back. */
 const UNDER_WAY = (query) => query.eq('type', 'withdrawal').is('stripe_transfer_id', null).neq('status', 'reversed');
 
@@ -38,7 +40,8 @@ async function walletLeft(userId) {
   else if (rewards.cents > 0 || hold.cents > 0) {
     if (rewards.cents > 0) parts.push(`${money(rewards.cents)} of it waits for your tax ID: add that to your payout account first, then withdraw the money.`);
     if (hold.cents > 0) parts.push(`${money(hold.cents)} of it is on hold while a payment dispute is open. You can withdraw it once that is settled.`);
-  } else if (free >= LEAST_CENTS) parts.push('Withdraw it first.');
+    parts.push(THEN_SUPPORT);
+  } else if (free >= LEAST_CENTS) parts.push(`Withdraw it first. ${THEN_SUPPORT}`);
   else parts.push(`It is needed for a payment that was refunded or disputed. ${SUPPORT}`);
   return { balance, text: parts.join(' ') };
 }
