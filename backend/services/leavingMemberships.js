@@ -127,10 +127,12 @@ async function leftToStaff(membership, accountId, err = null, stays = false) {
   let who = paid ? 'Somebody is deleting their account and still pays for a membership'
     : 'Somebody is deleting their account. A membership of theirs has ended here, but Stripe never told us so, and it may still run there';
   if (stays) who = 'Somebody left a paid membership earlier. It has ended here, but Stripe never told us so, and it may still run there and charge them';
+  // Stripe sends a payment again for about three days. An older one has no other trace than the creator's account.
+  const charged = stays ? " Look at all payments since they left, too: one older than three days doesn't reach Pantopus again, so you decide whether it goes back." : '';
   await lifecycle.tellStaff(`membership-not-ended:${membership.stripe_subscription_id}:${round}`, {
     type: NOT_ENDED,
     title: "A membership couldn't be ended",
-    body: `${who}: ${why} Then say so here, and they hear that ${stays ? 'it is over' : 'they can delete their account'}.`,
+    body: `${who}: ${why}${charged} Then say so here, and they hear that ${stays ? 'it is over' : 'they can delete their account'}.`,
     link: `/app/admin/memberships?membership=${membership.id}&subscription=${membership.stripe_subscription_id}`,
     metadata: {
       membership_id: membership.id, subscription_id: membership.stripe_subscription_id, round,

@@ -219,6 +219,28 @@ router.delete('/crew-days/:crew/households/:userId', crewDayAnswer('unmark', (re
 router.post('/crew-days/:crew/links', crewDayAnswer('make link', (req) => crewDayHouseholds.makeLink(req.params.crew, req.body, req.user.id)));
 router.delete('/crew-days/:crew/links/:linkId', crewDayAnswer('stop link', (req) => crewDayHouseholds.stopLink(req.params.crew, req.params.linkId, req.user.id)));
 
+/**
+ * GET /sales-tax?month=YYYY-MM — the sales tax Pantopus collected in a month, of all sellers, by place, for whoever prepares the state's return
+ * (services/businessMoney/taxMonth). `.csv` is the same as a spreadsheet. Read only: nothing is filed by it. No customer is named in it.
+ */
+async function sendTaxMonth(req, res, asFile) {
+  try {
+    const { taxMonth, taxMonthCsv } = require('../services/businessMoney/taxMonth');
+    const report = await taxMonth(req.query.month);
+    if (!report) return res.status(422).json({ error: 'Choose a month as YYYY-MM.', code: 'VALIDATION', field: 'month' });
+    res.set('Cache-Control', 'no-store');
+    if (!asFile) return res.json(report);
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="pantopus-sales-tax-${report.month}.csv"`);
+    return res.send(taxMonthCsv(report));
+  } catch (err) {
+    logger.error('admin.sales_tax.error', { error: err.message });
+    return res.status(500).json({ error: 'Something went wrong. Please try again.' });
+  }
+}
+router.get('/sales-tax', (req, res) => sendTaxMonth(req, res, false));
+router.get('/sales-tax.csv', (req, res) => sendTaxMonth(req, res, true));
+
 router.get('/pending-claims', async (req, res) => {
   try {
     const { data: claims, error } = await supabaseAdmin
