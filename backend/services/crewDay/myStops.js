@@ -48,7 +48,7 @@ const dayOf = (b, day) => { const from = DateTime.fromISO(b.service_date, { zone
 /** Whether this stop is this worker's now: its day is on or about to begin, or it is over since less than a day and nobody reported. */
 function shown(b, day, now) {
   const { until, gone } = dayOf(b, day);
-  if (now.toMillis() < until.toMillis()) return (access.awaited(b, day) || Boolean(b.started_at && ON_ROUTE.includes(b.status))) && now >= access.eveningBefore(b.service_date, day.timezone);
+  if (now.toMillis() < until.toMillis()) return (access.awaited(b, day) || (rules.stopped(b) && Boolean(day.confirmed_at)) || Boolean(b.started_at && ON_ROUTE.includes(b.status))) && now >= access.eveningBefore(b.service_date, day.timezone);
   return now < gone && (b.started_at ? ON_ROUTE.includes(b.status) : reportOf(b, day, now.toMillis()) === 'late');
 }
 function view(b, day, n, now) {

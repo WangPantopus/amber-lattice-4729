@@ -8,7 +8,7 @@
  *    once when it is confirmed later than that. The access instructions stay with the people working the route.
  *  - A worker (named on the route, or the business's editors while nobody is named) gets the address and the access
  *    instructions together at 5 PM local time the evening before, which on the visit's own day is at once.
- *  - Both close when the visit is cancelled, waits for a new date, was missed or left the route, when the person is taken
+ *  - Both close when the visit is cancelled, waits for a new date, was missed, left the route or was stopped before the work began, when the person is taken
  *    off the route, once the work is reported done, and when the day is over (work that was started stays open until it is
  *    reported, for a day after its own at most). A new date is worked out again from its own window.
  *  - A return visit agreed for a reported problem (./cases.js) opens them the same way for its own date, until it is reported.
@@ -39,6 +39,9 @@ function awaited(booking, day) {
   return rules.ON_ROUTE.includes(booking.status) && Boolean(day.confirmed_at) && !booking.missed_at && rules.stillServed(booking);
 }
 
+/** Stopped before the work began: nobody goes in there now. It opens again once the stop is lifted and the visit goes on. The worker at its door still has the stop itself, and support (./myStops.js). */
+const stoppedBefore = (booking) => rules.stopped(booking) && !booking.started_at;
+
 /** The return visit agreed to put a problem right, still to be made. */
 function returning(booking) {
   const visit = booking.problem_status === 'open' ? booking.proposal?.case?.return : null;
@@ -65,7 +68,7 @@ function readable(booking, day, { canEdit, onRoute }, date = new Date()) {
   if (role === 'none' || !booking.address_line) return closed;
   if (rules.ASKING.includes(booking.status)) return { ...closed, address: { open: canEdit && shared(booking), at: null } };
   const again = returning(booking);
-  if (!again && !awaited(booking, day)) return closed;
+  if (!again && (!awaited(booking, day) || stoppedBefore(booking))) return closed;
   if (again) booking = { ...booking, service_date: again.date, window_start: again.window_start, started_at: null }; // eslint-disable-line no-param-reassign
   const now = DateTime.fromJSDate(date);
   const starts = rules.localInstant(booking.service_date, booking.window_start, day.timezone);

@@ -73,7 +73,9 @@ allow it too.
    5 PM the next business day.
 9. **Privacy.** The invitation shows the offer, and a count only on a group-minimum day whose crew chose to show it. A home's
    messages, notes and steps are for the people on its route and the business's owners and editors. A crew reads a home's address while it prices that home, then only from 5 PM the evening before to the end of the day, and only the
-   people on the route. Access instructions are asked for after booking, go when the work is done, and can be taken back any
+   people on the route. It is closed while a visit is stopped before its work began. Work that began keeps it until it is reported, for
+   a day after its own at most, and is reported whatever its card does: then only the payment waits, and the crew reads that it is open,
+   never why. Access instructions are asked for after booking, go when the work is done, and can be taken back any
    time. A crew's calendar is used as hours, never whose job it was. Whoever sent a photo can cover a part of it, which is then
    gone from the file, and one that is left out or replaced is deleted from the storage once nothing of the visit uses it
    (`backend/services/crewDay/photoGone.js`).

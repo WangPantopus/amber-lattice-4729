@@ -77,11 +77,16 @@ async function onItsDay(bookingId, userId, { late = false } = {}) {
   // Our own word for the hold is looked at once more beside its payment, before a crew drives there. No bank is asked for it.
   if (!booking.started_at && (await money.heldByNothing([booking])).length) booking = await money.correctHold(booking);
   if (booking.proposal?.letting_go && !booking.started_at) throw notOnRouteYet(booking);
-  const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day);
+  const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day).catch((err) => {
+    // Work that began is reported all the same when nobody can say anything about its card right now.
+    if (!booking.started_at) throw err;
+    logger.warn('crewDay.hold_unread_at_work', { bookingId: booking.id, error: err.message });
+    return booking;
+  });
   // It ran out, which only this very tap found, and the bank hasn't answered yet.
   if (held.proposal?.letting_go && !held.started_at) throw notOnRouteYet(held);
-  // One answer, whatever is missing: that stays between the home and Pantopus.
-  if (held.hold_state !== 'placed') throw notOnRouteYet(held);
+  // One answer, whatever is missing: that stays between the home and Pantopus. Work that began is finished and reported, and only its payment waits (./money.js, placeHold).
+  if (held.hold_state !== 'placed' && !held.started_at) throw notOnRouteYet(held);
   return { booking: held, day };
 }
 
