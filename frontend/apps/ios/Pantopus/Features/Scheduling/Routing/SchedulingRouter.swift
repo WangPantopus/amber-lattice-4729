@@ -141,8 +141,8 @@ enum SchedulingRouter {
         // I9 — Bookings Extras
         case let .groupRoster(owner, bookingId):
             GroupRosterStubView(viewModel: GroupRosterStubViewModel(owner: owner, bookingId: bookingId, push: push))
-        case let .manualBooking(owner):
-            ManualBookingStubView(viewModel: ManualBookingStubViewModel(owner: owner, push: push))
+        case let .manualBooking(owner, from):
+            ManualBookingStubView(viewModel: ManualBookingStubViewModel(owner: owner, from: from, push: push))
         case let .waitlistManagement(owner, eventTypeId):
             WaitlistManagementStubView(viewModel: WaitlistManagementStubViewModel(owner: owner, eventTypeId: eventTypeId, push: push))
         // I10 — Home Calendar & RSVP

@@ -16,14 +16,18 @@ import SwiftUI
 @MainActor
 final class ManualBookingStubViewModel {
     let owner: SchedulingOwner
+    /// The booking whose customer is booked in again.
+    let from: String?
     /// Pushes a deeper scheduling route onto the host navigation stack.
     let push: @MainActor (SchedulingRoute) -> Void
 
     init(
         owner: SchedulingOwner,
+        from: String? = nil,
         push: @escaping @MainActor (SchedulingRoute) -> Void
     ) {
         self.owner = owner
+        self.from = from
         self.push = push
     }
 }
@@ -39,6 +43,7 @@ struct ManualBookingStubView: View {
         ManualBookingView(
             viewModel: ManualBookingViewModel(
                 owner: viewModel.owner,
+                from: viewModel.from,
                 push: viewModel.push,
                 client: .shared
             )
