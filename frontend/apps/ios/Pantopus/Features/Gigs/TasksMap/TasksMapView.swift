@@ -317,7 +317,7 @@ public struct TasksMapView: View {
 
     private var sheetHeader: some View {
         HStack {
-            Text("\(headerCount) \(headerCount == 1 ? "task" : "tasks") nearby")
+            Text(headerTitle)
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
@@ -355,11 +355,17 @@ public struct TasksMapView: View {
         .padding(.bottom, Spacing.s3)
     }
 
-    private var headerCount: Int {
-        if case let .populated(items) = viewModel.state {
-            return items.count
+    /// The number of tasks on the map, "+" when there may be more of them here; no number while it isn't known.
+    private var headerTitle: String {
+        switch viewModel.state {
+        case .loading, .error:
+            return "Tasks nearby"
+        case .empty:
+            return viewModel.isPartial ? "None of the newest \(TasksMapAnswer.maxTasks)" : "0 tasks nearby"
+        case let .populated(items):
+            if viewModel.isPartial { return "\(items.count)+ tasks nearby" }
+            return "\(items.count) \(items.count == 1 ? "task" : "tasks") nearby"
         }
-        return 0
     }
 
     // MARK: - Sheet body (four states × detent projection)
@@ -509,6 +515,11 @@ public struct TasksMapView: View {
         }
     }
 
+    private var emptyHint: String {
+        if viewModel.isPartial { return "Zoom in and search there, or change your filters." }
+        return "Be the first to post one — people nearby will see it."
+    }
+
     private var emptyBody: some View {
         VStack(spacing: Spacing.s0) {
             ZStack {
@@ -523,11 +534,11 @@ public struct TasksMapView: View {
             .frame(width: 56, height: 56)
             .padding(.bottom, Spacing.s3)
             .accessibilityHidden(true)
-            Text("No tasks in this area yet")
+            Text(viewModel.isPartial ? "No match among the newest tasks here" : "No tasks in this area yet")
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .padding(.bottom, 5)
-            Text("Be the first to post one — people nearby will see it.")
+            Text(emptyHint)
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)

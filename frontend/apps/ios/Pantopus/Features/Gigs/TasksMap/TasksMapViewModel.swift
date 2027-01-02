@@ -4,8 +4,9 @@
 //
 //  A11.1 Tasks map view-model. `load()` hits `GET /api/gigs/in-bounds`
 //  (`GigsEndpoints.inBounds`) for a ~1.3 km viewport around the anchor
-//  and projects the gigs into pin↔card `TaskMapItem`s. The live
-//  category filter + sheet-header sort run client-side on the fetched
+//  and projects the gigs into pin↔card `TaskMapItem`s. The chosen
+//  category goes to the server, which answers at most 100 tasks; the
+//  other filters + sheet-header sort run client-side on the fetched
 //  set. Owns the pin↔card selection link, the "Search this area"
 //  visibility state machine, the empty-state widen → jump-to-activity
 //  ladder, and the camera requests (clusters / focus / pan) — all
@@ -56,6 +57,12 @@ public final class TasksMapViewModel {
     private let failWith: String?
     /// The task set currently driving the map — seeded or fetched.
     private var items: [TaskMapItem] = []
+    /// The newest question to the server while it is unanswered; an older one's answer is dropped.
+    private var asking: TasksMapQuestion?
+    /// What `items` answer, `nil` when the last question failed.
+    private var answered: TasksMapAnswer?
+    private var hasAsked = false
+    private var hasLoaded = false
     /// Region the current `items` were fetched for — the "Search this
     /// area" comparison baseline.
     private var lastFetchedRegion: MapListHybridRegion?
@@ -127,8 +134,11 @@ public final class TasksMapViewModel {
         await fetchInBounds(region: defaultRegion(around: anchor ?? Self.fallbackAnchor))
     }
 
+    /// Try again after a failure: the area on screen once the map has shown one, else from the start.
     public func refresh() async {
-        await load()
+        guard hasLoaded, let region = visibleRegion else { return await load() }
+        state = .loading
+        await fetchInBounds(region: region, movesCamera: false)
     }
 
     /// Re-resolve GPS and re-fetch the viewport around the updated anchor.
@@ -141,7 +151,7 @@ public final class TasksMapViewModel {
     public func selectCategory(_ category: GigsCategory) {
         guard category != activeCategory else { return }
         activeCategory = category
-        recompute()
+        refilter()
     }
 
     public func selectSort(_ sort: GigsSort) {
@@ -158,7 +168,38 @@ public final class TasksMapViewModel {
     public func applyFilters(_ criteria: GigFilterCriteria) {
         guard criteria != filterCriteria else { return }
         filterCriteria = criteria
-        recompute()
+        refilter()
+    }
+
+    /// The one category to ask for: the chip, or else the filter sheet's when it has a single one. Not "Other",
+    /// which also shows the tasks without a category or with one the app doesn't know: those are picked here.
+    private var chosenCategory: GigsCategory? {
+        let ticked = filterCriteria.categories.count == 1 ? filterCriteria.categories.first : nil
+        let chosen = activeCategory == .all ? ticked : activeCategory
+        return chosen == .other ? nil : chosen
+    }
+
+    /// There may be more tasks here than the ones loaded, so their number is only a part.
+    public var isPartial: Bool {
+        seed == nil && answered?.covers(chosenCategory) != true
+    }
+
+    /// Filter what is loaded at once, and ask again for the area on screen when another category is chosen: the
+    /// loaded tasks may be only the newest of all categories. Before the first question nothing is known yet.
+    private func refilter() {
+        guard seed == nil, failWith == nil else {
+            recompute()
+            return
+        }
+        guard hasAsked else { return }
+        let category = chosenCategory
+        let isAsked = asking.map { $0.category == category } ?? answered.map { $0.category == category } ?? false
+        defer { recompute() }
+        guard !isAsked else { return }
+        let region = asking?.region ?? currentRegion()
+        let question = TasksMapQuestion(region: region, category: category, movesCamera: asking?.movesCamera ?? false)
+        asking = question
+        Task { [weak self] in await self?.answer(question) }
     }
 
     /// Pin↔card link — the shell fires this on pin tap; the view also
@@ -338,20 +379,33 @@ public final class TasksMapViewModel {
 
     // MARK: - Fetch
 
-    /// Hit `GET /api/gigs/in-bounds` for *all* categories in the given
-    /// viewport. The category chips are an instant client-side filter
-    /// (`recompute`), so an initial category scope can widen back to
-    /// "All" without a re-fetch.
-    private func fetchInBounds(region: MapListHybridRegion) async {
+    /// Ask for the given viewport and the chosen category.
+    private func fetchInBounds(region: MapListHybridRegion, movesCamera: Bool = true) async {
+        let question = TasksMapQuestion(region: region, category: chosenCategory, movesCamera: movesCamera)
+        hasAsked = true
+        asking = question
+        await answer(question)
+    }
+
+    /// Hit `GET /api/gigs/in-bounds`, without the tasks that have no place: they can't be on a map.
+    private func answer(_ question: TasksMapQuestion) async {
+        let region = question.region
         do {
             let response: GigsInBoundsResponse = try await api.request(
                 GigsEndpoints.inBounds(
                     minLat: region.minLatitude,
                     minLon: region.minLongitude,
                     maxLat: region.maxLatitude,
-                    maxLon: region.maxLongitude
+                    maxLon: region.maxLongitude,
+                    category: question.category?.rawValue,
+                    includeRemote: false
                 )
             )
+            guard asking?.id == question.id else { return }
+            asking = nil
+            hasLoaded = true
+            let isFull = response.gigs.count >= TasksMapAnswer.maxTasks
+            answered = TasksMapAnswer(category: question.category, isFull: isFull)
             let center = anchor
                 ?? MapAnchor(latitude: region.centerLatitude, longitude: region.centerLongitude)
             items = response.gigs.compactMap { Self.project($0, anchor: center) }
@@ -360,7 +414,7 @@ public final class TasksMapViewModel {
                 return MapAnchor(latitude: lat, longitude: lon)
             }
             lastFetchedRegion = region
-            awaitingBaselineSync = true
+            awaitingBaselineSync = awaitingBaselineSync || question.movesCamera
             showsSearchThisArea = false
             if !items.isEmpty {
                 // Populated fetch resets the empty-state ladder.
@@ -369,76 +423,25 @@ public final class TasksMapViewModel {
             }
             recompute()
         } catch {
+            guard asking?.id == question.id else { return }
+            asking = nil
+            answered = nil
             let message = (error as? APIError)?.errorDescription ?? "Couldn't load tasks."
             state = .error(message: message)
         }
     }
 
-    // MARK: - Projection
-
-    /// `GigDTO` → pin↔card `TaskMapItem`. Drops gigs without coordinates —
-    /// they can't be placed on the map. Distance is computed client-side
-    /// from the anchor because `in-bounds` doesn't project `distance_miles`.
-    ///
-    /// Pin state semantic (A11.1): the design's "confirmed" treatment
-    /// (white ring) marks a *verified poster* — `creator.verified` or the
-    /// `verified_resident` badge. Everyone else renders the dashed
-    /// "pending" outline.
-    static func project(_ gig: GigDTO, anchor: MapAnchor) -> TaskMapItem? {
-        let lat = gig.latitude ?? gig.approxLocation?.latitude
-        let lon = gig.longitude ?? gig.approxLocation?.longitude
-        guard let lat, let lon else { return nil }
-        let miles = distanceMiles(fromLat: anchor.latitude, lon: anchor.longitude, toLat: lat, lon: lon)
-        return TaskMapItem(
-            id: gig.id,
-            category: GigsCategory.from(backendKey: gig.category),
-            state: gig.creator?.resolvedVerified == true ? .confirmed : .pending,
-            latitude: lat,
-            longitude: lon,
-            title: gig.title,
-            body: gig.description ?? "",
-            price: priceLabel(price: gig.price, payType: gig.payType),
-            distanceLabel: String(format: "%.1f mi", miles),
-            bidCount: gig.bidCount ?? 0,
-            priceValue: gig.price,
-            scheduleType: gig.scheduleType,
-            acceptedBy: gig.acceptedBy,
-            createdAt: gig.createdAt
-        )
-    }
-
-    private static func priceLabel(price: Double?, payType: String?) -> String {
-        guard let price else { return "—" }
-        let formatted = price.truncatingRemainder(dividingBy: 1) == 0
-            ? "$\(Int(price))"
-            : String(format: "$%.2f", price)
-        switch payType {
-        case "hourly": return "\(formatted)/hr"
-        case "per_session": return "\(formatted)/session"
-        case "per_walk": return "\(formatted)/walk"
-        case "per_visit": return "\(formatted)/visit"
-        default: return formatted
-        }
-    }
-
-    /// Equirectangular-corrected great-circle distance in miles.
-    private static func distanceMiles(fromLat: Double, lon fromLon: Double, toLat: Double, lon toLon: Double) -> Double {
-        let earthRadiusMiles = 3958.8
-        let dLat = (toLat - fromLat) * .pi / 180
-        let dLon = (toLon - fromLon) * .pi / 180
-        let a = sin(dLat / 2) * sin(dLat / 2)
-            + cos(fromLat * .pi / 180) * cos(toLat * .pi / 180) * sin(dLon / 2) * sin(dLon / 2)
-        return earthRadiusMiles * 2 * atan2(sqrt(a), sqrt(1 - a))
-    }
+    // MARK: - Visible window
 
     /// Recompute the visible window. Empty either because the area has no
     /// tasks or the active filter excludes them — both render the in-sheet
-    /// empty hero.
+    /// empty hero. While the server is still being asked it is loading, not
+    /// empty.
     private func recompute() {
         let visible = filteredSorted()
         guard !visible.isEmpty else {
             selectedId = nil
-            state = .empty
+            state = asking == nil ? .empty : .loading
             return
         }
         // Keep the selection if it survives the filter, else pick the first
