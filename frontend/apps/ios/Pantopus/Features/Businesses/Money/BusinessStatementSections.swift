@@ -238,8 +238,10 @@ struct StatementAddsUpSection: View {
         if totals.tipCardFeeCents > 0 {
             lines.append(Line(id: "tipCardFee", label: "Card fee on tips", value: "− \(money(totals.tipCardFeeCents))"))
         }
-        if totals.taxCents > 0 {
-            lines.append(Line(id: "tax", label: "Sales tax", value: money(totals.taxCents)))
+        // Less what Pantopus sends in, which has its own line above.
+        let collected = totals.taxCents - (totals.taxHeldCents ?? 0)
+        if collected > 0 {
+            lines.append(Line(id: "tax", label: "Sales tax you collected", value: money(collected)))
         }
         return lines
     }

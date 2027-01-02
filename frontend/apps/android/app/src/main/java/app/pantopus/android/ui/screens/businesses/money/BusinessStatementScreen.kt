@@ -329,16 +329,14 @@ private fun AddsUp(totals: StatementTotalsDto) {
             MoneyValueRow("Held in disputes", MoneyText.money(totals.disputedHeldCents))
         }
     }
-    if (totals.tipsCents > 0 || totals.tipCardFeeCents > 0 || totals.taxCents > 0) {
+    // Less what Pantopus sends in, which has its own line above.
+    val taxCollected = totals.taxCents - totals.taxHeldCents
+    if (totals.tipsCents > 0 || totals.tipCardFeeCents > 0 || taxCollected > 0) {
         MoneyCard(modifier = Modifier.testTag("businessStatement.included")) {
             Text("Included above", color = PantopusColors.appTextSecondary, fontSize = 12.5.sp)
             if (totals.tipsCents > 0) MoneyValueRow("Tips", MoneyText.money(totals.tipsCents))
             if (totals.tipCardFeeCents > 0) MoneyValueRow("Card fee on tips", MoneyText.money(-totals.tipCardFeeCents))
-            if (totals.taxCents > 0) {
-                // With tax that Pantopus sends in, not all of it reaches the business.
-                val sub = if (totals.taxHeldCents > 0) null else "Passed through to you"
-                MoneyValueRow("Sales tax", MoneyText.money(totals.taxCents), sub = sub)
-            }
+            if (taxCollected > 0) MoneyValueRow("Sales tax you collected", MoneyText.money(taxCollected))
         }
     }
 }
