@@ -447,6 +447,9 @@ async function giveBackAll(row) {
     const all = before.filter((state) => !isBack(state)).every(isPaidOut);
     throw fail(409, 'ALREADY_PAID_OUT', `${all ? 'This was paid out already.' : 'A part of this was paid out already, so nothing was given back.'} Write to the Pantopus team and we will help.`, { dispatchId: row.id });
   }
+  if (before.some((state) => state.paid_outside)) {
+    throw fail(409, 'PAID_OUTSIDE', 'The Pantopus team settled a part of this already, so nothing was given back. Write to them and we will help.', { dispatchId: row.id });
+  }
   let refunded = false;
   let pending = false;
   let refused = false;

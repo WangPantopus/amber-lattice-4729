@@ -802,6 +802,10 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     }
     let records = await localRecords(payment);
     request = records.requests.find(r => r.id === id);
+    // Staff wrote down that the payer got what was owed to them another way (dispatch/payments.js settleOutside). One that is open began before that.
+    if (payment.metadata?.paid_outside && !['pending', 'requires_action'].includes(request?.status)) {
+      throw fail('The customer got this money back another way, as the Pantopus team wrote down. A refund would give it to them twice, so none was sent.', 409, 'PAID_OUTSIDE');
+    }
     // What was given back before decides; a request by its old id counts only for who doesn't say it.
     if (staffPart && (refundedBefore !== null || !request || turnedDown(request))) id = staffPartId(payment.id, refundedBefore ?? 0, records.requests);
     else if (staff && !staffPart) id = staffRestId(payment.id, id, records.requests);

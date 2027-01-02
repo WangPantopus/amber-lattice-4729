@@ -54,9 +54,12 @@ const KINDS = {
     const sum = (cents) => require('./businessMoney/shared').money(cents);
     if (!(what.owed_cents > 0)) return 'This money hasn’t gone back to the payer, and nobody is paid: it is held. Refund it, or its payee can give it back again. If you resolve this instead, the payee is paid after two days.';
     const note = 'If you resolve this without a refund, write in the note how the customer got their money back.';
-    if (what.keeps_cents > 0) return `${sum(what.owed_cents)} still has to go back: refund exactly that. ${sum(what.keeps_cents)} of the deposit is the owner’s, and they get it two days after the rest went back. Until then all of it is held, also when you resolve this. ${note}`;
-    return `${sum(what.owed_cents)} still has to go back: refund it. ${what.closed ? 'The request was called off or given back, so nobody is paid.' : 'Nothing of it is the owner’s, so nobody is paid.'} It is held until then. ${note}`;
+    const how = what.at_stripe ? 'give it back at Stripe, because no refund of ours goes out after a lost dispute' : null;
+    if (what.paid_out) return `We won a dispute that we had lost, so the bank gave us ${sum(what.owed_cents)} back. It is the customer’s, and they have nothing of it: refund exactly that. ${what.keeps_cents > 0 ? `The owner has their ${sum(what.keeps_cents)} already and gets nothing more.` : 'Nothing of it is the payee’s.'} ${note}`;
+    if (what.keeps_cents > 0) return `${sum(what.owed_cents)} still has to go back: ${how || 'refund exactly that'}. ${sum(what.keeps_cents)} of the deposit is the owner’s, and they get it two days after the rest went back. Until then all of it is held. Did the customer get the ${sum(what.owed_cents)} another way? Then resolve this, and write in the note how they got it: the owner is paid their ${sum(what.keeps_cents)} after two days, the ${sum(what.owed_cents)} stays with Pantopus, and no refund of ours can go out for this payment any more.`;
+    return `${sum(what.owed_cents)} still has to go back: ${how || 'refund it'}. ${what.closed ? 'The request was called off or given back, so nobody is paid.' : 'Nothing of it is the owner’s, so nobody is paid.'} It is held until then. ${note}`;
   } },
+  paid_twice: { title: 'A customer got the same money twice', next: (what) => `Staff wrote down that the customer got their money back another way, and after that ${require('./businessMoney/shared').money(what.cents)} was given back at Stripe too. The owner keeps their part, and nothing is taken from them. Ask the customer for it, or write in the note why it stays so.` },
   release_open: { title: 'Letting a card hold go that isn’t through', next: 'Nobody was charged. Until it is through, the customer’s bank still shows the hold.' },
   event_failed: { title: 'A message from Stripe that we couldn’t take in', next: 'Stripe sends it again for three days. What it says may be missing on our side.' },
   unknown_held: { title: 'Stripe holds a card for a payment we have no record of', next: 'Somebody may see this hold at their bank, and nothing of ours would ever charge it or let it go.' },
@@ -207,17 +210,24 @@ async function inParts(ids, query, what) {
 const casesOf = async (subjects) => new Map((await inParts(subjects, (some) => ours().in('subject', some), 'list')).map((row) => [row.subject, row]));
 const byId = async (table, columns, ids) => new Map((await inParts(ids, (some) => db.from(table).select(columns).in('id', some), table)).map((row) => [row.id, row]));
 
-/** Of these refunds the ones that are still a case, by id, each with its sums. What is one is said in services/dispatch/payments.js (openRefund), and nowhere else. */
-async function refusedStill(ids) {
-  const { refundsOfMany, openRefund } = require('./dispatch/payments');
-  const asked = await byId('PaymentRefundRequest', `id, payment_id, provider_refund_id, payment:payment_id(${PAYMENT})`, ids);
-  const all = await refundsOfMany([...asked.values()].map((one) => one.payment_id));
-  const requests = await byId('Dispatch', 'id, status, dispatch_kind, deposit_payment_id, completion_proof', [...asked.values()].map((one) => one.payment?.sold_id).filter(Boolean));
+/** Of these subjects (a refund, or a payment none could be asked for) the ones that are still a case, each with its sums. What is one is said in services/dispatch/payments.js (openRefund), and nowhere else. */
+async function refusedStill(subjects) {
+  const { refundsOfMany, openRefund, backAfterWin } = require('./dispatch/payments');
+  const ids = (table) => subjects.map(keyOf).filter((key) => key?.table === table).map((key) => key.id);
+  const asked = await byId('PaymentRefundRequest', 'id, payment_id', ids('refund'));
+  const payments = await byId('Payment', PAYMENT, [...ids('payment'), ...[...asked.values()].map((one) => one.payment_id)]);
+  const all = await refundsOfMany([...payments.keys()]);
+  const requests = await byId('Dispatch', 'id, status, dispatch_kind, deposit_payment_id, completion_proof', [...payments.values()].map((one) => one.sold_id).filter(Boolean));
   const out = new Map();
-  for (const [id, one] of asked) {
-    if (!one.payment || one.payment.transfer_completed_at || !['captured_hold', 'refunded_partial', 'refund_pending'].includes(one.payment.payment_status)) continue;
-    const open = openRefund(one.payment, all.get(one.payment_id), requests.get(one.payment.sold_id));
-    if (open && same(open.asked.id, id)) out.set(id, { ...one, ...open, cents: open.owed_cents || open.asked.amount_cents });
+  for (const subject of subjects) {
+    const key = keyOf(subject);
+    const payment = payments.get(key?.table === 'refund' ? asked.get(key.id)?.payment_id : key?.id);
+    if (!payment) continue;
+    const dispatch = requests.get(payment.sold_id);
+    const paidOut = Boolean(payment.transfer_completed_at);
+    if (paidOut ? !backAfterWin(payment, dispatch) : !['captured_hold', 'refunded_partial', 'refund_pending'].includes(payment.payment_status)) continue;
+    const open = openRefund(payment, all.get(payment.id), dispatch);
+    if (open?.subject === subject) out.set(subject, { ...open, payment, paid_out: paidOut, at_stripe: payment.dispute_status === 'lost', provider_refund_id: open.asked?.provider_refund_id || null, cents: open.owed_cents || open.asked.amount_cents });
   }
   return out;
 }
@@ -227,18 +237,22 @@ async function written(list) {
   const out = new Map();
   // What was reported, whatever the list has called it since.
   const notes = list.map((row) => { const was = parsed(row.description); return { row, note: { ...was, kind: was.reported, since: was.reported_since || was.since }, key: keyOf(row.subject) }; });
-  const ofAPayment = ['hold_unclear', 'half_back'];
+  const ofAPayment = ['hold_unclear', 'half_back', 'paid_twice'];
   const held = await byId('Payment', PAYMENT, notes.filter((one) => ofAPayment.includes(one.note.kind) && one.key.table === 'payment').map((one) => one.key.id));
   const intents = notes.filter((one) => one.key.table === 'intent').map((one) => one.key.id);
   const known = new Set((await inParts(intents, (some) => db.from('Payment').select('stripe_payment_intent_id').in('stripe_payment_intent_id', some), 'payments')).map((row) => row.stripe_payment_intent_id));
-  const refused = await refusedStill(notes.filter((one) => one.note.kind === 'refund_refused' && one.key.table === 'refund').map((one) => one.key.id));
+  const refused = await refusedStill(notes.filter((one) => one.note.kind === 'refund_refused').map((one) => one.row.subject));
   for (const { row, note, key } of notes) {
     if (note.kind === 'refund_refused') {
-      const request = refused.get(key.id);
+      const request = refused.get(row.subject);
       if (request) out.set(row.subject, { ...ofPayment('refund_refused', request.payment, { since: note.since, cents: request.cents }), subject: row.subject, refund_id: request.provider_refund_id, written: true,
-        owed_cents: request.owed_cents, keeps_cents: request.keeps_cents, closed: request.closed });
+        owed_cents: request.owed_cents, keeps_cents: request.keeps_cents, closed: request.closed, paid_out: request.paid_out, at_stripe: request.at_stripe });
     } else if (key.table === 'intent') {
       if (!known.has(key.id)) out.set(row.subject, { subject: row.subject, written: true, kind: note.kind, cents: note.cents, currency: note.currency, since: note.since, sold: null, payer_id: note.payer_id, payee_id: note.payee_id, gig_id: note.gig_id, intent_id: key.id });
+    } else if (note.kind === 'paid_twice') {
+      const payment = held.get(key.id);
+      const twice = (payment?.refunded_amount || 0) - (payment?.metadata?.paid_outside?.refunded_before || 0);
+      if (payment?.metadata?.paid_outside && twice > 0) out.set(row.subject, { ...ofPayment(note.kind, payment, { since: note.since, cents: twice }), written: true });
     } else if (ofAPayment.includes(note.kind)) {
       const payment = held.get(key.id);
       if (!payment) out.set(row.subject, { subject: row.subject, written: true, kind: note.kind, cents: note.cents, since: note.since, payment_id: key.id });
@@ -319,7 +333,7 @@ async function snapshot(subject) {
   const problem = found.get(subject) || (row ? (await written([row])).get(subject) : null);
   if (!problem) return null;
   const { reported, reported_since } = parsed(row?.description);
-  return JSON.stringify(Object.fromEntries(Object.entries({ ...problem, reported, reported_since }).filter(([key, value]) => !['subject', 'written', 'turned', 'closes', 'stopped', 'task', 'disputed'].includes(key) && value != null)));
+  return JSON.stringify(Object.fromEntries(Object.entries({ ...problem, reported, reported_since }).filter(([key, value]) => !['subject', 'written', 'turned', 'closes', 'stopped', 'task', 'disputed', 'paid_out', 'at_stripe'].includes(key) && value != null)));
 }
 /** The row that keeps who has it. Made when somebody first does something with it; the same press twice makes one. */
 async function ensure(subject, description) {
@@ -363,11 +377,20 @@ async function isLetGo(subject) {
   const row = await rowOf(subject);
   return row?.status === 'resolved' && parsed(row.description).reported === 'refund_refused';
 }
-async function letGo(subject) {
-  const [request] = await rows(db.from('PaymentRefundRequest').select('payment:payment_id(sold_id)').eq('id', keyOf(subject).id), 'refund');
-  if (!request?.payment?.sold_id) return;
-  const [dispatch] = await rows(db.from('Dispatch').select('id, status').eq('id', request.payment.sold_id), 'request');
-  if (['confirmed', 'recorded'].includes(dispatch?.status)) await require('./dispatch/payments').unfreeze(dispatch.id);
+async function paymentBehind(subject) {
+  const key = keyOf(subject);
+  if (key?.table === 'payment') return (await rows(db.from('Payment').select('id, sold_id').eq('id', key.id), 'payment'))[0] || null;
+  if (key?.table !== 'refund') return null;
+  return (await rows(db.from('PaymentRefundRequest').select('payment:payment_id(id, sold_id)').eq('id', key.id), 'refund'))[0]?.payment || null;
+}
+async function letGo(subject, adminId) {
+  const payment = await paymentBehind(subject);
+  if (!payment?.sold_id) return;
+  const payments = require('./dispatch/payments');
+  // A deposit that is kept in part: the note says how the customer got the rest, so its owner gets their part, and only that.
+  await payments.settleOutside(payment.id, { adminId });
+  const [dispatch] = await rows(db.from('Dispatch').select('id, status').eq('id', payment.sold_id), 'request');
+  if (['confirmed', 'recorded'].includes(dispatch?.status)) await payments.unfreeze(dispatch.id);
 }
 
 /** How it ended, for staff alone. `kind`: what the page showed: something else may have become wrong meanwhile. It moves no money itself. */
@@ -375,7 +398,7 @@ async function resolve({ subject, adminId, note, kind }) {
   const say = String(note || '').trim();
   if (say.length < 5 || say.length > 500) throw fail('NOTE', 'Write how it ended, in 5 to 500 letters.', 400);
   // A refused refund is let go with it, as far as it is the payee's: that goes out after its two days. (The same press again finishes that.)
-  const ended = async (row) => { if (parsed(row.description).reported === 'refund_refused') await letGo(subject); return row; };
+  const ended = async (row) => { if (parsed(row.description).reported === 'refund_refused') await letGo(subject, adminId); return row; };
   const again = (row) => { const last = logOf(row).pop(); return row?.status === 'resolved' && same(row.resolved_by, adminId) && last?.did === 'resolved' && last.note === say; };
   const item = await oneOf(subject, adminId);
   const before = await rowOf(subject);
@@ -396,6 +419,11 @@ async function reopen({ subject, adminId }) {
   const row = await rowOf(subject);
   if (!row) throw fail('NOT_FOUND', 'This could not be found.', 404);
   if (row.status === 'open') { if (same(row.owner_user_id, adminId)) return row; throw await nowWith(row); }
+  // Its owner was paid on the word that the customer has the rest: that isn't undone here.
+  if (parsed(row.description).reported === 'refund_refused') {
+    const payment = await paymentBehind(subject);
+    if (payment && !(await require('./dispatch/payments').takeBackOutside(payment.id))) throw fail('CLOSED', 'The owner was paid their part after this was resolved, so it can’t be opened again. Look at it with the person who resolved it.');
+  }
   const done = await change(row, { owner_user_id: adminId, status: 'open', resolved_at: null, resolved_by: null, resolution: step(row, 'reopened', adminId) });
   if (done) return done;
   const now = await rowOf(subject);

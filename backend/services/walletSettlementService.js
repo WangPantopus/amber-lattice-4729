@@ -53,6 +53,8 @@ function keptBy(row) {
   const payment = require('./businessMoney/shared').feesNow(row);
   const [total, share, back] = [payment.amount_total, payment.amount_to_payee, payment.refunded_amount].map((cents) => Number(cents) || 0);
   if (['refunded_full', 'refunded'].includes(payment.payment_status)) return { cents: 0, priced: null };
+  // Its payer got the rest another way (dispatch/payments.js settleOutside): what goes back of it after that is Pantopus's part first.
+  if (payment.metadata?.paid_outside) return { cents: Math.max(0, Math.min(total - back, payment.metadata.paid_outside.keeps_cents)), priced: null };
   const fee = capturedFeeCents(payment);
   if (fee !== null && total > 0) return { cents: Math.max(0, partOf(fee, share, total) - partOf(back, share, total)), priced: null };
   const before = refundedAtShare(payment);
