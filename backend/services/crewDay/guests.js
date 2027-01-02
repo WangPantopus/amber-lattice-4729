@@ -194,7 +194,7 @@ async function customerFor(booking) {
 
 /**
  * Stripe refused this guest's customer: the one to go on with, or null while that isn't certain (../../stripe/stripeService.js, replaceGoneGuestCustomer). Two at once get the same one. It takes the place of
- * the one that was refused only, and the card that was saved to that one goes in the same write: it is gone at Stripe too. While a hold stands or a bill is open its card stays named, as what it was asked with.
+ * the one that was refused only, and the card that was saved to that one goes in the same write: it is gone at Stripe too. While a hold stands, a bill is open or its bank is still asked about one, its card stays named, as what it was asked with.
  * Nothing changes while a card of this visit is being asked.
  */
 async function customerAfter(booking) {
@@ -209,7 +209,7 @@ async function customerAfter(booking) {
     if (!now) return null;
     if (now.card_customer_id !== was) return now.card_customer_id;
     if (money.claimLive(now.hold_claimed_at) || money.claimLive(now.charge_claimed_at)) return null;
-    const stands = Boolean(now.invoice_id) || now.hold_state === 'placed';
+    const stands = Boolean(now.invoice_id) || now.hold_state === 'placed' || Boolean(now.proposal?.letting_go || now.proposal?.late_holds);
     const done = await money.patch(now.id, { card_customer_id: next, ...(stands ? {} : { payment_method_id: null, card_brand: null, card_last4: null }) }, (q) => money.asRead(now)(q.eq('card_customer_id', was)));
     if (done) return done.card_customer_id;
     /* eslint-enable no-await-in-loop */
