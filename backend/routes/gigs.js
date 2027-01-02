@@ -1490,6 +1490,7 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
       if (announce) {
         const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
         alertMatchingSavedSearches({ ...gig, ...shownAs }, location).catch(() => {});
+        void require('../services/gig/businessLeads').showToBusinesses(gig); // never throws
       }
     }
 

@@ -27,8 +27,14 @@ const OPEN_INVOICE = new Set(['sent', 'viewed', 'overdue']);
 
 const same = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === String(b).toLowerCase();
 
-/** A quote's two sides: the business reads its customer's whole name (utils/shownNames.js), as the customer does. */
-const peopleOf = (row) => chatPeopleFrom(row.users || [], row.profiles || [], { because: 'madeWithABusiness' });
+/** An answer to a public task, which the customer hasn't taken: the business knows them only from the task. */
+const onlyFromTask = (quote) => Boolean(quote.source_gig_id) && !quote.accepted_at;
+
+/**
+ * A quote's two sides: the business reads its customer's whole name (utils/shownNames.js), as the customer does. Not of
+ * somebody whose public task it answered, until they accept: they never turned to it.
+ */
+const peopleOf = (row) => chatPeopleFrom(row.users || [], row.profiles || [], { because: onlyFromTask(row.quote) ? null : 'madeWithABusiness' });
 
 /** Everything these quotes' cards show: Map quote id → row (business_quote_cards). Throws on a read error. */
 async function readRows(quoteIds, actorUserId) {
@@ -293,6 +299,8 @@ function cardFromRow(row, role, now = Date.now()) {
     business: { id: business.id, name: business.name, username: business.username, avatar_url: business.profile_picture_url },
     customer: { id: customer.id, name: customer.name, avatar_url: customer.profile_picture_url },
     title: quote.title,
+    // Where a quote nobody asked for comes from.
+    source_text: !quote.source_gig_id ? null : role === 'customer' ? 'They saw your task on Pantopus.' : 'From a local request.',
     lines_text: linesText(quote),
     line_count: quote.line_items.length,
     total_cents: quote.total_cents,
@@ -385,12 +393,13 @@ function wakeCard(quoteId) {
 }
 
 /** The sentence apps without the card show, the same for both people. */
-function readableLine({ businessName, totalCents, title, replaces }) {
+function readableLine({ businessName, totalCents, title, replaces, forTask = false }) {
   const name = String(businessName || 'A business').slice(0, 80);
+  if (forTask && !replaces) return `${name} saw your task on Pantopus and sent a quote for ${money(totalCents)}: ${title}`;
   return replaces ? `${name} changed the quote to ${money(totalCents)}: ${title}` : `${name} sent a quote for ${money(totalCents)}: ${title}`;
 }
 
 module.exports = {
-  BOOKING_MS, visitAddressOf, CARD_KIND, readRows, zoneOf, stateOf, depositStateOf, balanceStateOf, leftOf, whenText, cardFromRow, isCardMessage, cardsForMessages, wakeCard, readableLine,
+  onlyFromTask, BOOKING_MS, visitAddressOf, CARD_KIND, readRows, zoneOf, stateOf, depositStateOf, balanceStateOf, leftOf, whenText, cardFromRow, isCardMessage, cardsForMessages, wakeCard, readableLine,
   cancelTextFor, unscheduled, heldCents, unreturnedCents, deadlineOf, refundDeadlineOf, DEADLINE_DAYS,
 };

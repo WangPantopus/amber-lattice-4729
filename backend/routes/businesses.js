@@ -1408,6 +1408,11 @@ function teamProfile(profile, mayChangeSettings) {
   const out = { ...profile };
   for (const field of INTERNAL_PROFILE_FIELDS) delete out[field];
   if (out.attributes) out.attributes = teamAttributes(out.attributes);
+  if (out.commerce_settings) {
+    // Local requests have a screen of their own, for those who answer quotes (routes/localRequests.js).
+    const { local_requests: _choices, ...settings } = out.commerce_settings;
+    out.commerce_settings = settings;
+  }
   if (!mayChangeSettings && out.commerce_settings) {
     const { sms_alert_phone_e164: _number, ...settings } = out.commerce_settings;
     out.commerce_settings = settings;

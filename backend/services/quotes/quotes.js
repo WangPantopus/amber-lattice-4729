@@ -227,6 +227,7 @@ async function listMine(customerId, { status = null, cursor = null, limit = 20 }
       room_id: row.quote.room_id || null,
       message_id: row.quote.id,
       created_at: new Date(row.quote.created_at).toISOString(),
+      task_id: row.quote.source_gig_id || null,
       deep_link: row.quote.room_id ? `/app/chat/${row.quote.room_id}` : null,
       deposit_invoice_id: row.deposit?.paid_at ? row.deposit.id : null,
       booking: row.visit ? { id: row.visit.id, status: row.visit.status, start_at: row.quote.start_at ? new Date(row.quote.start_at).toISOString() : null } : null,
@@ -315,8 +316,11 @@ async function checkedQuote(businessId, body) {
   };
 }
 
-/** POST /businesses/:id/quotes/preview — what the customer pays and the business gets; nothing saved. */
-async function preview(businessId, body) {
+/**
+ * POST /businesses/:id/quotes/preview — what the customer pays and the business gets; nothing saved. `basis` when the
+ * caller has decided who brought the customer (a quote for a task, services/gig/localRequests).
+ */
+async function preview(businessId, body, { basis: given = null } = {}) {
   const lines = cleanLines(body.line_items || []);
   const subtotal = invoiceSending.subtotalOf(lines);
   const tax = Math.min(Number(body.tax_cents || 0), subtotal);
@@ -326,7 +330,7 @@ async function preview(businessId, body) {
   const wrong = total > 0 ? depositError(subtotal, tax, asked) : null;
   const deposit = wrong || total === 0 ? 0 : asked;
   const [basis, ready, zone] = await Promise.all([
-    quoteFeeBasis({ businessUserId: businessId, customerUserId: body.customer_user_id || null }),
+    given || quoteFeeBasis({ businessUserId: businessId, customerUserId: body.customer_user_id || null }),
     shared.payoutAccountReady(businessId).then(Boolean),
     shared.businessClock(businessId),
   ]);
@@ -384,8 +388,10 @@ function sameQuote(saved, wanted) {
 /**
  * POST /businesses/:id/quotes — sends a quote, or (replacesQuoteId) changes one. The caller has checked quotes.manage.
  * Answers { quote, made }: made is false when a retry found the first.
+ * `source` is { gigId, basis } for the answer to a public task shown to the business (services/gig/localRequests): the task
+ * and who brought the customer are fixed on the quote as it is written.
  */
-async function send({ businessId, businessName, actorId, body, invited = false }) {
+async function send({ businessId, businessName, actorId, body, invited = false, source = null }) {
   const { customer_user_id: customerId, client_request_id: clientRequestId, replaces_quote_id: replacesId = null } = body;
   const { data: earlier, error: earlierError } = await supabaseAdmin.from('BusinessQuote').select('*')
     .eq('business_user_id', businessId).eq('client_request_id', clientRequestId).maybeSingle();
@@ -412,11 +418,14 @@ async function send({ businessId, businessName, actorId, body, invited = false }
     const old = await businessQuote(businessId, replacesId);
     if (!same(old.customer_user_id, customerId)) throw notFound();
     await settlePayments(old);
+    // A changed quote for a task stays one. It is charged as its own form just showed.
+    if (old.source_gig_id) source = { gigId: old.source_gig_id, basis: await quoteFeeBasis({ businessUserId: businessId, customerUserId: customerId }) };
   }
 
   const { data, error } = await supabaseAdmin.rpc('send_business_quote', {
-    p_quote: { ...columns, business_user_id: businessId, customer_user_id: customerId, created_by_user_id: actorId, replaces_quote_id: replacesId, client_request_id: clientRequestId },
-    p_message: quoteCards.readableLine({ businessName, totalCents: columns.total_cents, title: columns.title, replaces: Boolean(replacesId) }),
+    p_quote: { ...columns, business_user_id: businessId, customer_user_id: customerId, created_by_user_id: actorId, replaces_quote_id: replacesId, client_request_id: clientRequestId,
+      ...(source ? { source_gig_id: source.gigId, fee_basis: source.basis } : {}) },
+    p_message: quoteCards.readableLine({ businessName, totalCents: columns.total_cents, title: columns.title, replaces: Boolean(replacesId), forTask: Boolean(source) }),
   });
   if (error) {
     // Blocked since it was checked: the database refused the card, and the quote with it.
@@ -750,7 +759,7 @@ async function accept({ quoteId, customerId, expectedTotalCents, fromDispatch = 
     if (!(await shared.payoutAccountReady(quote.business_user_id))) {
       throw fail(shared.CANNOT_RECEIVE.status, shared.CANNOT_RECEIVE.code, "This business can't take card payments right now, so the deposit can't be paid.", { quoteId });
     }
-    basis = await quoteFeeBasis({ businessUserId: quote.business_user_id, customerUserId: customerId, at: quote.created_at });
+    basis = quote.fee_basis || await quoteFeeBasis({ businessUserId: quote.business_user_id, customerUserId: customerId, at: quote.created_at });
     const whole = quote.deposit_cents === quote.total_cents;
     fee = await invoiceSending.feeEstimate(quote.business_user_id, 'invoice', basis, whole ? quote.subtotal_cents : quote.deposit_cents, whole ? quote.tax_cents : 0);
   }
@@ -796,6 +805,7 @@ const WAY_IN_OF_SOURCE = {
   search: 'search', global_search: 'global_search', mcp_agent: 'mcp_agent', business_page: 'business_page',
   // A visit from mail is the business's own page, as it was before these had names of their own.
   mail_offer: 'business_page', mail_note: 'business_page',
+  task_match: 'task_match',
 };
 const WAY_IN_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -824,10 +834,11 @@ async function firstInquirySourceRow(businessUserId, customerUserId, until = nul
 
 // The places a customer opens a conversation from where Pantopus found them the business (founder decisions, Wave F):
 // the Business Map, Search (its items too), a Business Moment and a Pulse reply; and an outside AI assistant that found
-// it through Pantopus's MCP server ('mcp_agent', Wave 1). A quote's customer who came from one of them and is new to
+// it through Pantopus's MCP server ('mcp_agent', Wave 1); and a public task Pantopus showed the business, which it answered
+// with a quote ('task_match', read from that quote). A quote's customer who came from one of them and is new to
 // the business is charged as one Pantopus brought (feeBasisFor's `discovered`, as a booking from the directory
 // is). Every other place (the business's own page, a Plan, a direct link, a mail coupon) keeps the business's own rate.
-const DISCOVERED_SOURCES = new Set(['business_map', 'search', 'global_search', 'mcp_agent', 'business_moment', 'pulse_reply']);
+const DISCOVERED_SOURCES = new Set(['business_map', 'search', 'global_search', 'mcp_agent', 'business_moment', 'pulse_reply', 'task_match']);
 
 /**
  * Server-side discovery cross-check: reads the customer's earliest BusinessProfileView of this business in the 30-day
@@ -851,6 +862,24 @@ async function firstDiscoveryViewSource(businessUserId, customerUserId, until = 
 }
 
 /**
+ * When the business first answered a public task of this person's that Pantopus had shown it, if the quote was written as
+ * one Pantopus brought; null otherwise. Later quotes to them (a changed one too) are read by it, like any first meeting.
+ */
+async function firstTaskAnswerAt(businessUserId, customerUserId, until = null) {
+  if (!businessUserId || !customerUserId) return null;
+  const end = Date.parse(until || '') || Date.now();
+  const { data, error } = await supabaseAdmin.from('BusinessQuote').select('created_at')
+    .eq('business_user_id', businessUserId).eq('customer_user_id', customerUserId).eq('fee_basis', 'pantopus').not('source_gig_id', 'is', null)
+    .gte('created_at', new Date(end - WAY_IN_LOOKBACK_MS).toISOString()).lte('created_at', until || new Date(end).toISOString())
+    .order('created_at', { ascending: true }).limit(1);
+  if (error) {
+    logger.warn('quotes.task_source_unread', { businessUserId, error: error.message });
+    return null;
+  }
+  return data?.[0]?.created_at || null;
+}
+
+/**
  * Reconciled first-touch attribution source for a customer/business pair: keeps a discovered inquiry source as-is,
  * otherwise checks whether the customer's earliest recent BusinessProfileView (at or before the first inquiry, or up
  * to `until` if there was no `inbox/start`) was from a Pantopus discovery surface. Bounding by `inquiry.createdAt`
@@ -861,7 +890,10 @@ async function resolveAttributionSource(businessUserId, customerUserId, until = 
   if (inquiry && DISCOVERED_SOURCES.has(inquiry.source)) return inquiry.source;
   const viewUpperBound = inquiry?.createdAt || until;
   const discoveredView = await firstDiscoveryViewSource(businessUserId, customerUserId, viewUpperBound);
-  return discoveredView || inquiry?.source || null;
+  if (discoveredView) return discoveredView;
+  const answered = await firstTaskAnswerAt(businessUserId, customerUserId, until);
+  if (answered && (!inquiry?.createdAt || Date.parse(answered) < Date.parse(inquiry.createdAt))) return 'task_match';
+  return inquiry?.source || null;
 }
 
 /** The way in an accepted quote's customer came by: the first conversation or discovery view with a source, or null. */
@@ -1836,7 +1868,7 @@ module.exports = {
   customerCancel, setVisitAddress, sweepHeldVisits, letGoForVisit, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
   checkVisitFree,
   checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid, onInvoiceRefunded,
-  quoteFeeBasis, wayInOf, firstDiscoveryViewSource, DISCOVERED_SOURCES,
+  quoteFeeBasis, wayInOf, firstDiscoveryViewSource, DISCOVERED_SOURCES, attributionSource: resolveAttributionSource,
   // For a dispatch that needs attention: the payout hold an unscheduled visit already uses.
   holdPayouts, restorePayouts, releaseHeld, stopClock,
 };

@@ -39,6 +39,8 @@ export interface BusinessQuoteCard {
   business: { id: string; name: string; username: string | null; avatar_url: string | null };
   customer: { id: string; name: string; avatar_url: string | null };
   title: string;
+  /** Where a quote nobody asked for comes from: "They saw your task on Pantopus." Null or absent for every other quote. */
+  source_text?: string | null;
   /** "Deep clean and 1 more"; null when it would only repeat the title. */
   lines_text: string | null;
   line_count: number;
@@ -233,6 +235,8 @@ export type MyQuote = BusinessQuoteCard & {
   room_id: string | null;
   message_id: string;
   created_at: string;
+  /** The public task it answers, for a business the task was shown to. */
+  task_id?: string | null;
   deep_link: string;
   deposit_invoice_id: string | null;
   booking: { id: string; status: string; start_at: string } | null;
