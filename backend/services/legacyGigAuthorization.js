@@ -16,6 +16,10 @@ const RETRY_WINDOW_MS = 10 * 60 * 1000;
 const SILENCE_MS = 16 * 60 * 1000;
 // An attempt that ended without a payment at Stripe: the request was refused, or never arrived.
 const REFUSED = 'refused';
+// How long a poster who may be at the page is left alone before the helper hears that nothing is held (the same as jobs/authorizeUpcomingGigs.js, part 2).
+const AT_THE_PAGE_MS = 15 * 60 * 1000;
+// The job looks each hour. Not further back than it needs: a notice that somebody deleted would come again.
+const UNTOLD_MS = 3 * 60 * 60 * 1000;
 const SDK_STATES = new Set(['requires_payment_method', 'requires_confirmation', 'requires_action']);
 
 async function rpc(name, args) {
@@ -132,12 +136,16 @@ function response(data, intent) {
   };
 }
 
-/** The helper hears that the money is held after all. The first hold of a task has its own notices. */
+const notHeldKey = payment => `gig-hold-refused:${payment.id}:helper`;
+/** The helper hears that the money is held after all: after an earlier hold, or after they were told that it isn't held. The first hold of a task has its own notices. */
 async function tellHeldAgain(data) {
   const { payment, attempt, gig } = data;
-  const { count, error } = await db.from('GigLegacyAuthorization').select('id', { count: 'exact', head: true })
-    .eq('payment_id', payment.id).eq('superseded', true);
-  if (error || !count) return;
+  const count = { count: 'exact', head: true };
+  const [earlier, told] = await Promise.all([
+    db.from('GigLegacyAuthorization').select('id', count).eq('payment_id', payment.id).eq('superseded', true),
+    db.from('Notification').select('id', count).eq('user_id', payment.payee_id).eq('idempotency_key', notHeldKey(payment))]);
+  if (earlier.error || told.error) throw new Error(`What the helper knows could not be read: ${(earlier.error || told.error).message}`);
+  if (!earlier.count && !told.count) return;
   const poster = await loadTaskPersonName(payment.payer_id, 'The poster', payment.payee_id);
   const next = gig.status === 'completed' ? 'They can confirm your work now.' : gig.status === 'assigned' ? 'You can start as planned.' : 'You can carry on.';
   await require('./notificationService').createNotification({ userId: payment.payee_id, type: 'gig_reminder',
@@ -145,35 +153,64 @@ async function tellHeldAgain(data) {
     icon: '💳', link: `/gigs/${gig.id}`, metadata: { gig_id: gig.id, reminder: 'held_again' }, idempotencyKey: `gig-held-again:${payment.id}:${attempt.intent_id}` });
 }
 
+/** The helper hears once that nothing is held, whatever the reason was. */
+async function tellHelperNotHeld({ payment, gig }) {
+  const poster = await loadTaskPersonName(payment.payer_id, 'the poster', payment.payee_id);
+  await require('./notificationService').createNotification({ userId: payment.payee_id, type: 'gig_reminder',
+    title: `The money for “${gig.title || 'your task'}” isn’t held yet`,
+    body: `We’ve asked ${poster} to hold it, and we tell you when it’s held. Please don’t set off or start before that.`,
+    icon: '💳', link: `/gigs/${gig.id}`, metadata: { gig_id: gig.id, reminder: 'not_held' }, idempotencyKey: notHeldKey(payment) });
+}
+/** A card was declined, or its bank wants to hear from the poster: what the poster reads, once for each attempt, whoever tells it first. */
+function declinedNotice(gig, paymentId, attemptId) {
+  return { type: 'payment_auth_failed', title: 'Payment authorization failed',
+    body: `Your payment for "${gig.title || 'a gig'}" needs your attention. Please update your payment to keep your booking.`,
+    icon: '⚠️', link: `/gigs/${gig.id}`, metadata: { gig_id: gig.id, payment_id: paymentId }, idempotencyKey: declinedKey(attemptId) };
+}
+const declinedKey = attemptId => `gig-hold-declined:${attemptId}`;
 /** Nothing is held, and nobody was at the page: the poster hears it, and the helper, once each until something is held. */
 async function tellNotHeld({ payment, gig }) {
-  const key = `gig-hold-refused:${payment.id}`;
   const title = gig.title || 'your task';
-  const [poster, helper] = await Promise.all([
-    loadTaskPersonName(payment.payer_id, 'The poster', payment.payee_id), loadTaskPersonName(payment.payee_id, 'your helper', payment.payer_id)]);
+  const helper = await loadTaskPersonName(payment.payee_id, 'your helper', payment.payer_id);
   const starts = Date.parse(gig.scheduled_start);
   const end = !Number.isFinite(starts) ? '' : starts - Date.now() > 2 * 60 * 60 * 1000
     ? ' If it isn’t held two hours before the start, the task is called off.' : ' If it isn’t held soon, the task is called off.';
   await require('./gigSides').tellPoster({ id: gig.id, user_id: payment.payer_id }, { type: 'payment_auth_failed',
     title: `The money for “${title}” couldn’t be held`,
-    body: `Nothing was charged. Open the task and hold ${dollars(payment.amount_total)} with any card, so ${helper} can start.${end}`,
-    icon: '⚠️', link: `/gigs/${gig.id}`, metadata: { gig_id: gig.id, payment_id: payment.id }, idempotencyKey: key }, { ringsAll: true });
-  await require('./notificationService').createNotification({ userId: payment.payee_id, type: 'gig_reminder',
-    title: `The money for “${title}” isn’t held yet`,
-    body: `The hold on ${poster}’s card didn’t go through. We’ve asked them to hold it with another card, and we tell you when it’s held. Please don’t set off or start before that.`,
-    icon: '💳', link: `/gigs/${gig.id}`, metadata: { gig_id: gig.id, reminder: 'not_held' }, idempotencyKey: `${key}:helper` });
+    body: `Nothing was charged. Open the task and hold ${dollars(payment.amount_total)}, so ${helper} can start.${end}`,
+    icon: '⚠️', link: `/gigs/${gig.id}`, metadata: { gig_id: gig.id, payment_id: payment.id }, idempotencyKey: `gig-hold-refused:${payment.id}` }, { ringsAll: true });
+  await tellHelperNotHeld({ payment, gig });
 }
-/** What was written down and not said, because the server stopped in between or the poster left the page that asks for another card. */
+/**
+ * What was written down and not said, because the server stopped in between or the poster may have been at the page: a hold that Stripe refused, and one that
+ * was asked for without the poster and declined. Each is told once, and only while the task still waits for its money.
+ */
 async function tellRefused(now = Date.now()) {
-  const { data, error } = await db.from('GigLegacyAuthorization').select('id, payment:Payment!inner(*)').eq('provider_status', REFUSED)
-    .eq('payment.payment_status', 'authorization_failed').gte('verified_at', new Date(now - 2 * DAY_MS).toISOString())
-    .lte('verified_at', new Date(now - RETRY_WINDOW_MS).toISOString()).order('verified_at').limit(200);
-  if (error) throw new Error(`The refused holds could not be read: ${error.message}`);
-  for (const payment of new Map(data.map(row => [row.payment.id, row.payment])).values()) {
-    const { data: gig, error: gigError } = await db.from('Gig').select('id, title, scheduled_start').eq('id', payment.gig_id).eq('payment_id', payment.id).eq('status', 'assigned').maybeSingle();
-    if (gigError) throw new Error(`The task of a refused hold could not be read: ${gigError.message}`);
-    if (gig) await tellNotHeld({ payment, gig });
-  }
+  const waiting = async (ms, narrow) => {
+    const { data, error } = await narrow(db.from('GigLegacyAuthorization').select('id, payment:Payment!inner(*)'))
+      .eq('payment.payment_status', 'authorization_failed').gte('verified_at', new Date(now - UNTOLD_MS).toISOString())
+      .lte('verified_at', new Date(now - ms).toISOString()).order('verified_at').limit(200);
+    if (error) throw new Error(`The holds that failed could not be read: ${error.message}`);
+    return data;
+  };
+  const refused = await waiting(RETRY_WINDOW_MS, query => query.eq('provider_status', REFUSED));
+  const declined = await waiting(AT_THE_PAGE_MS, query => query.eq('off_session', true).eq('superseded', false).eq('cancel_requested', false)
+    .in('provider_status', ['requires_payment_method', 'requires_action']));
+  const each = async (rows, tell) => {
+    for (const row of new Map(rows.map(one => [one.payment.id, one])).values()) {
+      const { payment } = row;
+      const { data: gig, error } = await db.from('Gig').select('id, title, scheduled_start').eq('id', payment.gig_id).eq('payment_id', payment.id).eq('status', 'assigned').maybeSingle();
+      if (error) throw new Error(`The task of a hold that failed could not be read: ${error.message}`);
+      if (gig) await tell({ payment, gig, attemptId: row.id });
+    }
+  };
+  await each(refused, tellNotHeld);
+  await each(declined, tellDeclined);
+}
+/** A card that was declined while nobody was at the page: the poster is asked, and the helper hears that nothing is held yet. */
+async function tellDeclined({ payment, gig, attemptId }) {
+  await require('./gigSides').tellPoster({ id: gig.id, user_id: payment.payer_id }, declinedNotice(gig, payment.id, attemptId), { ringsAll: true });
+  await tellHelperNotHeld({ payment, gig });
 }
 
 /**
@@ -329,4 +366,4 @@ async function turnedUp(intent) {
   }
 }
 
-module.exports = { turnedUp, tellRefused, recover, discover, proof, response };
+module.exports = { turnedUp, tellRefused, tellDeclined, declinedKey, recover, discover, proof, response };

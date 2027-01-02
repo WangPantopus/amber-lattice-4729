@@ -240,7 +240,8 @@ BEGIN
  SELECT * INTO a FROM jsonb_populate_record(NULL::public."GigLegacyAuthorization",nullif(d->'attempt','null'::jsonb));
  SELECT * INTO g FROM jsonb_populate_record(NULL::public."Gig",d->'gig');
  -- Nothing is held: the hold is canceled at Stripe, was refused, or wasn't asked for again after that.
- never_held:=a.intent_id IS NULL AND d->'payment'->>'payment_status'='authorization_failed'
+ -- (After an earlier hold the payment stays canceled: fail_legacy_gig_authorization.)
+ never_held:=a.intent_id IS NULL AND d->'payment'->>'payment_status' IN ('authorization_failed','canceled')
   AND (a.provider_status='refused' OR (a.requested_at IS NULL AND coalesce((d->>'refused_before')::boolean,false)));
  IF a.id IS NULL OR a.id IS DISTINCT FROM p_attempt_id OR a.verified_at IS DISTINCT FROM p_verified_at
   OR NOT coalesce((a.provider_status='canceled' AND a.intent_id IS NOT NULL) OR never_held,false)

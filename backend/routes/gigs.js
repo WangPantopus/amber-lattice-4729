@@ -6280,7 +6280,7 @@ router.get('/:gigId/cancellation-preview', verifyToken, async (req, res) => {
     });
   } catch (err) {
     logger.error('Cancellation preview error', { error: err.message });
-    res.status(500).json({ error: 'Failed to preview cancellation' });
+    res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to preview cancellation' });
   }
 });
 

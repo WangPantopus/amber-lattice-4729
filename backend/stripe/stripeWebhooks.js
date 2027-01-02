@@ -438,6 +438,8 @@ async function reconcileLegacyAuthorization(payment, req) {
         body: `Your payment for "${currentGig?.title || 'a gig'}" needs your attention. Please open payment details to ${action ? 'complete verification' : 'update your payment method'}.`,
         icon: action ? '🔐' : '⚠️', link: `/gigs/${gig.id}`,
         metadata: { gig_id: gig.id, payment_id: payment.id },
+        // The hourly job tells the same of the same attempt (legacyGigAuthorization.tellDeclined).
+        idempotencyKey: require('../services/legacyGigAuthorization').declinedKey(result.authorizationAttemptId),
       });
     }
   }
