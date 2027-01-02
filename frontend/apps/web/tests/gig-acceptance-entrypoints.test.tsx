@@ -37,6 +37,8 @@ jest.mock('@pantopus/api', () => ({
   AUTH_SESSION_CHANGE_KEY: 'pantopus:auth-session-change',
   onTokenChange: (listener: () => void) => { mockTokenListeners.add(listener); return () => mockTokenListeners.delete(listener); },
   professional: { getMyProfile: jest.fn().mockResolvedValue(null) },
+  // Nobody asked anybody privately, and there is no finished task to book again.
+  gigRequests: { getGigRequests: async () => ({ sent: [], received: [] }) },
   gigs: {
     shareGigStatus: (...args: unknown[]) => mockShareStatus(...args),
     getGigBids: (...args: unknown[]) => mockBids(...args), acceptBid: (...args: unknown[]) => mockAccept(...args),
@@ -47,6 +49,7 @@ jest.mock('@pantopus/api', () => ({
     getMyBids: (...args: unknown[]) => mockMyBids(...args), markGigCompleted: (...args: unknown[]) => mockMark(...args),
     startGig: (...args: unknown[]) => mockStart(...args), acceptCounter: (...args: unknown[]) => mockAcceptCounter(...args),
     declineCounter: (...args: unknown[]) => mockDeclineCounter(...args), withdrawBid: (...args: unknown[]) => mockWithdraw(...args),
+    getRebookableGigs: async () => ({ rebookable: [] }),
   },
 }));
 jest.mock('@/components/gig-detail/GigBidCheckout', () => ({ gigBidCheckoutUrl: (gig: string, bid: string) => `/app/gigs/${gig}?action=payment_setup&bid=${bid}#payment-checkout` }));
