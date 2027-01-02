@@ -5,6 +5,8 @@
  *
  *   CREW_DAY_PILOT_DAYS_A_WEEK  the founder's number. Anything but 1 to 7: one
  *
+ * Without the pilot's limits (./pilot.js) nothing here is asked or written down, and a day that was opened then takes no place when they hold again.
+ *
  * A day takes the week it runs in, and the week of its rain date until it is over without rain. A home that moves by itself and a
  * free return visit are no visit day, and neither is a Saturday that Pantopus called off. Each place in a week is one record with an id of its own, so of two crews that open at the
  * same moment, on whatever servers, one gets it. A place whose day doesn't need it any more is given to the next who asks.
@@ -75,12 +77,14 @@ const placesOf = async (week) => (await placesIn([week])).get(week);
 const free = ({ ids, taken }, except) => taken.some((e) => String(e.crew_day_id) === String(except)) || taken.filter((e) => e.live).length < ids.length;
 /** The weeks a form can't take any more, by their Monday and Sunday: [{ first, last, text }]. Never whose day it is. */
 async function takenWeeks(except = null, today = rules.todayIn()) {
+  if (pilot.setting.ended()) return [];
   const weeks = Array.from({ length: WEEKS_SHOWN }, (_, i) => DateTime.fromISO(today).startOf('week').plus({ weeks: i }).toISODate());
   const places = await placesIn(weeks);
   return weeks.filter((week) => !free(places.get(week), except)).map((week) => ({ first: week, last: DateTime.fromISO(week).plus({ days: 6 }).toISODate(), text: whyFull(week, false) }));
 }
 /** Whether another day could still run in this week. `except`: a day that wouldn't stand in its own way. */
 async function isFree(week, except = null) {
+  if (pilot.setting.ended()) return true;
   return free(await placesOf(week), except);
 }
 const full = (week, rain) => new CrewDayError(409, 'PILOT_WEEK', whyFull(week, rain), { field: rain ? 'rain_date' : 'service_date' });
@@ -110,6 +114,7 @@ async function takeOne(day, week) {
 
 /** Places for every week this day needs, or a refusal and none. Answers what gives them back when the day doesn't open after all. */
 async function take(day) {
+  if (pilot.setting.ended()) return async () => {};
   const mine = [];
   const giveBack = async () => { if (mine.length) await supabaseAdmin.from('CrewDayEvent').delete().in('id', mine).eq('crew_day_id', day.id); };
   try {
@@ -127,14 +132,15 @@ async function take(day) {
 
 /** Before homes are offered a rain date whose week the day had given away, since its Saturday was called off. */
 async function takeForRain(day) {
+  if (pilot.setting.ended() || day.pilot?.no_limits) return;
   const { rain_date: rain } = day.pilot || {};
   if (rain && pilot.calledOff(day) && await takeOne(day, weekOf(rain.date)) === false) throw full(weekOf(rain.date), true);
 }
 
 /** The pilot's very first day is on a Wednesday. Answers why this date can't be it, or null. */
 async function whyNotFirst(date, except = null) {
-  if (!pilot.RULES.first_weekday || DateTime.fromISO(date).weekday === pilot.RULES.first_weekday) return null;
-  let query = supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').eq('pilot->>payout_rules', '1').in('status', ['open', 'in_progress', 'done']).limit(1);
+  if (pilot.setting.ended() || !pilot.RULES.first_weekday || DateTime.fromISO(date).weekday === pilot.RULES.first_weekday) return null;
+  let query = supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').eq('pilot->>payout_rules', '1').is('pilot->>no_limits', null).in('status', ['open', 'in_progress', 'done']).limit(1);
   if (except) query = query.neq('id', except);
   const { data, error } = await query;
   if (error) throw store.unavailable('pilot_first', error);
@@ -146,15 +152,15 @@ async function whyNotFirst(date, except = null) {
  * when this is to be its rain date. Before saving, use the crew's calendar zone for the duty cutoff.
  */
 async function forDate(date, { day = null, rainFor = null, zone = rules.DEFAULT_TIMEZONE } = {}) {
-  const hours = { from: pilot.RULES.from, to: pilot.lastHour(date), hours_text: pilot.hoursText(date) };
+  const hours = { from: pilot.limitsOf(day).from, to: pilot.lastHour(date, day), hours_text: pilot.hoursText(date, day) };
   const week = weekOf(date);
-  const first = pilot.isDay(date) && !rainFor ? await whyNotFirst(date, day?.id) : null;
-  const why = !pilot.isDay(date) ? pilot.whenText(date)
+  const first = pilot.isDay(date, day) && !rainFor ? await whyNotFirst(date, day?.id) : null;
+  const why = !pilot.isDay(date, day) ? pilot.whenText(date, day)
     : first || (!(rainFor && weekOf(rainFor) === week) && !await isFree(week, day?.id) ? whyFull(week, Boolean(rainFor))
       : null);
   // That somebody has to be on duty stands beside the field and keeps nobody from picking the date: it is asked for when the day is
   // opened, or when it rains.
-  return { ok: !why, ...hours, why, note: !why && pilot.needsDuty(date) && !(rainFor ? pilot.mayMoveTo(day ?? { timezone: zone }, date) : pilot.dutyStands(day, date)) ? pilot.dutyText(rainFor ? 'rain' : day?.pilot?.duty?.[date] ? 'looking' : 'day', date) : null };
+  return { ok: !why, ...hours, why, note: !why && pilot.needsDuty(date, day) && !(rainFor ? pilot.mayMoveTo(day ?? { timezone: zone }, date) : pilot.dutyStands(day, date)) ? pilot.dutyText(rainFor ? 'rain' : day?.pilot?.duty?.[date] ? 'looking' : 'day', date) : null };
 }
 
 module.exports = { weekOf, isFree, takenWeeks, take, takeForRain, whyNotFirst, forDate };

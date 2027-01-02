@@ -30,6 +30,7 @@ export default function GigTimeline({
   isMyGig,
   asBusiness = false,
   iAmWorker,
+  hasOffers = true,
   onAction,
   myReviewAt = null,
 }: {
@@ -38,6 +39,8 @@ export default function GigTimeline({
   /** The viewer manages the task as the business that posted it (its owner or staff), not as the poster. */
   asBusiness?: boolean;
   iAmWorker: boolean;
+  /** Somebody's offer waits for the poster. Without one there is nothing to compare, and nothing for them to do. */
+  hasOffers?: boolean;
   onAction: (action: string) => void;
   /** When the viewer left their review of this task; completes the Reviewed step. */
   myReviewAt?: string | null;
@@ -67,7 +70,7 @@ export default function GigTimeline({
     label: launchFeatures.openGigs ? (setPrice ? 'Offers' : needNow ? 'Open' : 'Bidding') : 'Open',
     icon: <Tag className="w-4 h-4" />,
     status: status === 'open' ? 'current' : 'done',
-    action: status === 'open' && isMyGig && launchFeatures.openGigs
+    action: status === 'open' && isMyGig && hasOffers && launchFeatures.openGigs
       ? { label: setPrice ? 'See offers' : 'Compare Bids', actionKey: 'compare_bids', variant: 'primary' }
       : null,
   });

@@ -157,7 +157,7 @@ async function tell(bookingId, userId) {
   if (!told && after.proposal?.telling_at) throw new CrewDayError(409, 'CHANGED', 'The notice is being sent right now. Look again in a moment.');
   const { error } = await supabaseAdmin.from('CrewDayEvent').insert(record(day, b, userId, 'review_sent_again', { arrived: told }));
   if (error) throw store.unavailable('proof_tell_record', error);
-  return { told, text: told ? 'It arrived. The home has 24 hours to look.' : 'It didn\'t arrive this time either. Reach the home another way. Nothing is charged meanwhile.', proof: await page(b.id) };
+  return { told, text: told ? 'It arrived. The home has 24 hours to look.' : require('./again').truly(after, 'It didn\'t arrive this time either. Reach the home another way. Nothing is charged meanwhile.', 'crew'), proof: await page(b.id) };
 }
 
 /** POST /visits/:id/proof/reached { note }: staff told the home another way. Written down once, and nothing begins by it. */

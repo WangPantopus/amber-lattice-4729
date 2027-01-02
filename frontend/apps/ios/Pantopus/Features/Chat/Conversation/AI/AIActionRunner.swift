@@ -59,7 +59,9 @@ enum AIActionAllowlist {
         (.post, "/api/dispatch/goods/wants"),
         (.post, "/api/dispatch/goods/wants/:id/watch"),
         (.post, "/api/dispatch/goods/:id/offers/:id/approve"),
-        (.post, "/api/dispatch/goods/:id/offers/:id/decline")
+        (.post, "/api/dispatch/goods/:id/offers/:id/decline"),
+        // Asked inside a business: a reply to one of its reviews, for a member who may answer them.
+        (.post, "/api/businesses/:id/reviews/:id/respond")
     ]
 
     /// The request as an endpoint, or nil when the app never sends it: a
@@ -183,7 +185,8 @@ enum AIActionRunner {
     private enum Sent {
         case reply(Any?)
         /// `isOver`: what the card was made of was used, is too old, or changed. Nothing it holds can start any more.
-        case failed(String, isOver: Bool = false)
+        /// `code`: the server's own, when it answered with one.
+        case failed(String, isOver: Bool = false, code: String? = nil)
     }
 
     static func run(_ action: AIActionCardDTO.Action, api: APIClient = .shared) async -> Outcome {
@@ -191,7 +194,7 @@ enum AIActionRunner {
         let reply: Any?
         switch await send(endpoint, api: api) {
         case let .reply(value): reply = value
-        case let .failed(message, isOver):
+        case let .failed(message, isOver, _):
             return endpoint.path == "/api/ai/rules" && isOver ? .stale(message) : .failed(message)
         }
         changed(by: endpoint, body: action.request.body)
@@ -203,8 +206,13 @@ enum AIActionRunner {
                let next = AIActionAllowlist.endpoint(for: request) {
                 switch await send(next, api: api) {
                 case .reply: changed(by: next, body: request.body)
-                case let .failed(message, _): note = "\(repeatNotSetNote) \(message)"
+                case let .failed(message, _, _):
+                    // Nobody was asked yet, or nothing is watched: that is what the card was for.
+                    if AIActionConfirmation.draftPaths.contains(endpoint.path) { return .failed(message) }
+                    note = "\(repeatNotSetNote) \(message)"
                 }
+            } else if AIActionConfirmation.draftPaths.contains(endpoint.path) {
+                return .failed(AIActionConfirmation.unconfirmed(endpoint.path == "/api/dispatch/draft" ? .ask : .watch))
             } else {
                 note = repeatNotSetNote
             }
@@ -215,17 +223,28 @@ enum AIActionRunner {
     }
 
     private static func send(_ endpoint: Endpoint, api: APIClient) async -> Sent {
+        guard let target = AIActionConfirmation.target(of: endpoint.path) else { return await sendOnce(endpoint, api: api) }
+        switch await sendOnce(endpoint, api: api) {
+        case let .reply(reply):
+            return AIActionConfirmation.holds(target.kind, id: target.id, body: endpoint.body as? JSONValue, reply: reply)
+                ? .reply(reply) : .failed(AIActionConfirmation.unconfirmed(target.kind))
+        case let .failed(message, isOver, code):
+            return code.map(AIActionConfirmation.plainRefusals.contains) == true
+                ? .failed(message, isOver: isOver) : .failed(AIActionConfirmation.unconfirmed(target.kind))
+        }
+    }
+
+    private static func sendOnce(_ endpoint: Endpoint, api: APIClient) async -> Sent {
         do {
             // 403 and 404 bodies too: the card shows the server's own reason.
             let response = try await api.requestDataResponse(endpoint, includingForbidden: true, includingNotFound: true)
             let status = response.response.statusCode
             guard (200..<300).contains(status) else {
-                return .failed(message(status: status, body: response.data), isOver: isOver(status: status, body: response.data))
+                return refused(status, response.data)
             }
             return .reply(response.data.isEmpty ? nil : try? JSONSerialization.jsonObject(with: response.data))
         } catch let APIError.clientError(status, body) {
-            let body = body.map { Data($0.utf8) }
-            return .failed(message(status: status, body: body), isOver: isOver(status: status, body: body))
+            return refused(status, body.map { Data($0.utf8) })
         } catch let APIError.server(status, body) {
             return .failed(message(status: status, body: Data(body.utf8)))
         } catch let error as APIError {
@@ -235,10 +254,18 @@ enum AIActionRunner {
         }
     }
 
+    private static func refused(_ status: Int, _ body: Data?) -> Sent {
+        .failed(message(status: status, body: body), isOver: isOver(status: status, body: body), code: code(in: body))
+    }
+
     /// Not every refusal: "Everything is paused. Resume first." leaves the card as good as it was.
     private static func isOver(status: Int, body: Data?) -> Bool {
+        [404, 410].contains(status) || ["TERMS_CHANGED", "CARD_EXPIRED"].contains(code(in: body))
+    }
+
+    private static func code(in body: Data?) -> String? {
         let object = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        return [404, 410].contains(status) || ["TERMS_CHANGED", "CARD_EXPIRED"].contains(object?["code"] as? String)
+        return (object?["code"] as? String) ?? (object?["error"] as? String)
     }
 
     /// The server's `message`, else its `error` text. A `409

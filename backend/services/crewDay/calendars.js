@@ -369,6 +369,13 @@ async function reader(businessUserId, userId) {
   return (await days().crewAccess(businessUserId, userId, 'profile.edit')).hasAccess;
 }
 const isOpen = (key) => providers.open(key) && tokenCrypto.isConfigured();
+/** What keeps calendars from being connected, whatever the switch says, for staff (./switchNeeds.js). */
+function lacks() {
+  const closed = providers.KEYS.filter((key) => !providers.open(key)).map(providers.label);
+  const text = `${closed.join(' and ')} can't be connected yet.`;
+  const none = closed.length === providers.KEYS.length;
+  return { missing: [...(none ? [text] : []), ...(tokenCrypto.isConfigured() ? [] : ['The key that seals a calendar\'s access is missing (POS_TOKEN_ENCRYPTION_KEY).'])], partly: [...(closed.length && !none ? [text] : []), ...(none ? [] : providers.onlyForTests())] };
+}
 const mustBeOn = () => { if (!on()) throw new CrewDayError(404, 'NOT_FOUND', 'This isn\'t open yet.'); };
 
 /** GET /business/:id/calendars */
@@ -522,4 +529,4 @@ async function disconnect(businessUserId, userId, id) {
   return page(businessUserId, userId);
 }
 
-module.exports = { on, jobs, others, mustRead, mustBeFree, known, settle, run, context, needsOf, page, begin, finish, refresh, disconnect, rowsOf, spansOf };
+module.exports = { on, lacks, jobs, others, mustRead, mustBeFree, known, settle, run, context, needsOf, page, begin, finish, refresh, disconnect, rowsOf, spansOf };

@@ -60,6 +60,17 @@ public enum DispatchEndpoints {
         Endpoint(method: .post, path: "/api/dispatch/\(id)/confirm", body: DispatchActBody(), timeout: 30)
     }
 
+    /// `GET /api/dispatch/:id/home-save` — what "Save to my home" would keep of a finished job, and how many can read it.
+    /// Route `backend/routes/dispatch.js`.
+    static func homeSave(id: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/dispatch/\(id)/home-save", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `POST /api/dispatch/:id/home-save` — saves what was read, once. Route `backend/routes/dispatch.js`.
+    static func saveToHome(id: String, body: FinishedJobSaveBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/dispatch/\(id)/home-save", body: body, timeout: 30)
+    }
+
     /// `POST /api/dispatch/:id/attention` — "Something's wrong": the Pantopus team is told and what can be held is
     /// held. Route `backend/routes/dispatch.js` (spec §5.1, addendum `ta-core` D.9, N).
     public static func attention(id: String, businessId: String?) -> Endpoint {
