@@ -114,6 +114,8 @@ export default function LocalRequestsSettings({ businessId }: { businessId: stri
       if (error.code === 'LOCAL_REQUESTS_CHANGED') {
         setEdit(null);
         await read.refetch();
+        setProblem('Somebody else changed this first, so your change wasn’t saved. This is how it stands now.');
+        return;
       }
       setProblem(error.message || 'We couldn’t save that. Please try again.');
     } finally {
