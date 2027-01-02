@@ -16,6 +16,7 @@
  *   releaseDeal / releaseAll   an approval that fell through, or a booked pickup called off: every hold let go in
  *                    full, before the dispatch moves.
  *   refundByOwner    after capture and before payout the owner gives it all back by their own tap.
+ *   afterGiveBack    a refund is the money only once Stripe says so: then the item ends, or it opens again when it was refused.
  *   freeze           a problem was reported: nothing is captured, released or paid out by itself until it ends.
  *
  * On a server without the rail every paid step is refused (`422 NOT_AVAILABLE`) and no hold is ever taken for
@@ -303,7 +304,7 @@ async function gone(paymentId) {
 async function letGo(row, paymentId) {
   const payments = need();
   const state = await payments.stateOf(paymentId, row);
-  if (['none', 'released', 'refunded'].includes(state.state)) return;
+  if (['none', 'released', 'refunded', 'refund_pending'].includes(state.state)) return;
   if (!state.captured_cents) {
     const after = await payments.release(paymentId);
     if (!['released', 'none'].includes(after)) throw unavailable("We couldn't release this payment yet. Please try again.");
@@ -427,15 +428,29 @@ async function settleConfirmed(row) {
   return settled;
 }
 
+const paymentIds = (row) => [row.payment_id, row.deposit_payment_id].filter(Boolean);
+const isBack = (state) => ['none', 'released', 'refunded'].includes(state.state);
+/** Taken, not given back, and with its payee already: nothing here can give it back. */
+const isPaidOut = (state) => state.paid_out && state.captured_cents > 0 && state.state !== 'refunded';
+
 /**
- * Everything is given back: holds released, captured money refunded in full (only while it has not been paid out).
- * → { refunded: boolean } (whether anything had been captured)
+ * Everything is given back: holds released, captured money refunded in full. All of it or nothing: where a part was paid out
+ * already, nothing is moved.
+ * → { refunded, pending } (whether anything had been captured; whether Stripe hasn't confirmed a refund yet). Throws
+ * REFUND_REFUSED when Stripe refused one.
  */
 async function giveBackAll(row) {
-  if (!hasPayments(row)) return { refunded: false };
+  if (!hasPayments(row)) return { refunded: false, pending: false };
   const payments = need();
+  const before = await Promise.all(paymentIds(row).map((id) => payments.stateOf(id, row)));
+  if (before.some(isPaidOut)) {
+    const all = before.filter((state) => !isBack(state)).every(isPaidOut);
+    throw fail(409, 'ALREADY_PAID_OUT', `${all ? 'This was paid out already.' : 'A part of this was paid out already, so nothing was given back.'} Write to the Pantopus team and we will help.`, { dispatchId: row.id });
+  }
   let refunded = false;
-  for (const paymentId of [row.payment_id, row.deposit_payment_id].filter(Boolean)) {
+  let pending = false;
+  let refused = false;
+  for (const paymentId of paymentIds(row)) {
     const state = await payments.stateOf(paymentId, row);
     // Whether money had been taken is read from the payment, not from what this call did: a second try after a
     // stop ends the item the same way as the first would have.
@@ -444,10 +459,118 @@ async function giveBackAll(row) {
       await payments.release(paymentId);
     } else if (state.state !== 'refunded') {
       if (state.paid_out) throw fail(409, 'ALREADY_PAID_OUT', 'This was paid out already. Write to the Pantopus team and we will help.', { dispatchId: row.id });
-      await payments.refund(paymentId, { actor: 'payee', reason: 'requested_by_customer', requestId: requestId(row.id, paymentId, 'all') });
+      const back = await payments.giveBack(paymentId, { requestId: requestId(row.id, paymentId, 'all') });
+      if (back === 'pending') pending = true;
+      if (back === 'refused') refused = true;
     }
   }
-  return { refunded };
+  if (refused) throw payments.refundRefused(row.id);
+  return { refunded, pending };
+}
+
+/**
+ * A paused item is called off, by its owner or by support, and Stripe hasn't confirmed the refund yet: what was decided waits on
+ * the row, and the item ends with it once the money is back (afterGiveBack). → the Dispatch row
+ */
+async function awaitRefund(row, { how, keep }) {
+  // eslint-disable-next-line global-require
+  const saved = await require('./handoff').saveProof(row, { ...(row.completion_proof || {}), giving_back: { how, at: new Date().toISOString(), keep } });
+  // Confirmed in the meantime: nothing else would say so.
+  return afterGiveBack(saved);
+}
+
+/**
+ * Where an item stands whose owner (or support) gave everything back: it ends once all of it is back, and whoever it is for hears
+ * it then. A refund that was refused opens it again. Asked by every word from Stripe and by the sweep; any number of times.
+ * `late`: the sweep, minutes after. Then what nobody asked back is asked back too: the call stopped between two payments.
+ * → the Dispatch row
+ */
+async function afterGiveBack(row, { late = false } = {}) {
+  const waiting = row.completion_proof?.giving_back || null;
+  if (!waiting && !['confirmed', 'recorded'].includes(row.status)) return row;
+  const payments = need();
+  const all = await Promise.all(paymentIds(row).map(async (id) => ({ ...await payments.stateOf(id, row), asked: await payments.newestRefund(id) })));
+  if (all.every(isBack)) return endGivenBack(row, waiting);
+  const byPayee = (state) => state.asked?.description === payments.BY_PAYEE;
+  // Given back in part, with the rest paid out: only a person can settle that.
+  const partBack = all.some((state) => state.state === 'refunded' && byPayee(state));
+  const kept = partBack && all.find(isPaidOut);
+  if (kept) {
+    await tellHalfBack(row, kept);
+    return row;
+  }
+  const refused = all.find((state) => !isBack(state) && byPayee(state) && payments.REFUSED.includes(state.asked.status));
+  if (refused) return openAgain(row, waiting, refused);
+  if (partBack && late && all.some((state) => ['captured', 'frozen', 'refunded_part'].includes(state.state) && !byPayee(state))) {
+    const { pending } = await giveBackAll(row);
+    if (!pending) return endGivenBack(row, waiting);
+  }
+  return row;
+}
+
+async function endGivenBack(row, waiting) {
+  // eslint-disable-next-line global-require
+  const notices = require('./notices');
+  if (!waiting) {
+    const { dispatch, replayed } = await store.transition(row.id, ['confirmed', 'recorded'], 'refunded', { actor: 'system' });
+    if (!replayed) {
+      await notices.update({ ...dispatch, accepted_fulfiller_id: row.accepted_fulfiller_id }, 'other', {
+        key: 'refunded', title: 'Refunded in full', body: `The owner gave back what you paid for the ${row.scope_packet?.item_specs?.title || 'item'}. It goes back to your card.`,
+      });
+    }
+    return dispatch;
+  }
+  const { giving_back: _waiting, call_off: _callOff, ...proof } = row.completion_proof;
+  if (waiting.how === 'support') delete proof.deposit_proposal;
+  const moved = await store.transition(row.id, ['needs_attention', 'confirmed', 'recorded'], 'refunded', { actor: waiting.how === 'support' && row.status === 'needs_attention' ? 'team' : 'system', completion_proof: { ...proof, ...waiting.keep } });
+  const ended = { ...moved.dispatch, accepted_fulfiller_id: row.accepted_fulfiller_id };
+  // eslint-disable-next-line global-require
+  await require('./floor').endFloor(row.id);
+  // eslint-disable-next-line global-require
+  if (waiting.how === 'support') await require('../problems').tell(ended, waiting.keep.decision).catch((err) => logger.warn('dispatch.decision_not_told', { dispatchId: row.id, error: err.message }));
+  else if (!moved.replayed) await notices.calledOff(ended, 'other', { paid: true });
+  return moved.dispatch;
+}
+
+async function openAgain(row, waiting, { asked, payment_id: paymentId, amount_text: amount }) {
+  // eslint-disable-next-line global-require
+  const notices = require('./notices');
+  let now = row;
+  if (waiting) {
+    const { giving_back: _waiting, ...proof } = row.completion_proof;
+    // eslint-disable-next-line global-require
+    now = await require('./handoff').saveProof(row, proof);
+  }
+  if (waiting?.how === 'support') {
+    // eslint-disable-next-line global-require
+    void require('../../alertingService').sendAlert({
+      severity: 'critical', title: 'Support gave an item’s money back, and the refund was refused',
+      message: 'Nothing has ended: the item waits for a decision again. Give it back once more, or settle it by hand.',
+      metadata: { dispatch_id: row.id, payment_id: paymentId }, dedup_key: `dispatch-refund-refused:${asked.id}`,
+    }).catch(() => {});
+    return now;
+  }
+  const item = notices.titleOf(row);
+  await notices.update(now, 'owner', { key: `refund-refused:${asked.id}`, title: "The refund didn't go through",
+    body: `The bank didn't accept the refund for the ${item}, so ${amount} hasn't gone back. It is held and isn't paid out to you. Open it to give it back again, or write to the Pantopus team.` });
+  // They could read that it was on its way.
+  await notices.update(now, 'other', { key: `refund-refused-payer:${asked.id}`, title: "The refund didn't go through",
+    body: `Your bank didn't accept the refund for the ${item}, so ${amount} hasn't come back to your card. The money is held. The owner can send it again, and the Pantopus team knows.` });
+  return now;
+}
+
+/** Staff read it in their list of unresolved money, and hear it once. */
+async function tellHalfBack(row, kept) {
+  logger.error('dispatch.goods.half_given_back', { dispatchId: row.id, paymentId: kept.payment_id });
+  // eslint-disable-next-line global-require
+  const known = await require('../../moneyCases').report(`payment:${kept.payment_id}`, { kind: 'half_back', cents: kept.captured_cents - kept.refunded_cents });
+  if (known === false) return;
+  // eslint-disable-next-line global-require
+  void require('../../alertingService').sendAlert({
+    severity: 'critical', title: 'An item was given back in part, and the rest was paid out',
+    message: 'Its owner gave everything back. One payment went back to the payer; the other had been paid out. It needs a person.',
+    metadata: { dispatch_id: row.id, payment_id: kept.payment_id }, dedup_key: `dispatch-half-given-back:${row.id}`,
+  }).catch(() => {});
 }
 
 /**
@@ -458,7 +581,7 @@ async function mainTaken(row) {
   try {
     if (!row.payment_id || !rail()) return false;
     const state = await rail().stateOf(row.payment_id, row);
-    if (!(state.captured_cents > 0) || ['refunded'].includes(state.state)) return false;
+    if (!(state.captured_cents > 0) || ['refunded', 'refund_pending'].includes(state.state)) return false;
     return !(await rail().readPayment(row.payment_id))?.metadata?.captured_to_hold;
   } catch {
     return false;
@@ -478,29 +601,23 @@ async function anyStanding(row) {
 
 /**
  * POST /goods/:id/refund. After the capture and before the payout, the owner gives it all back by their own tap:
- * the price (or the rent) in full, and anything kept of a deposit. → the Dispatch row, `refunded`
+ * the price (or the rent) in full, and anything kept of a deposit. → the Dispatch row: `refunded`, or as it was while the
+ * bank hasn't confirmed the refund yet
  */
 async function refundByOwner({ user, dispatchId }) {
   const row = await store.readDispatch(dispatchId);
   if (!row || !scope.isOffer(row) || !same(row.origin_user_id, user.id) || !isPaid(row.route_mode)) throw notFound();
   if (row.status === 'refunded') return row;
   if (!['confirmed', 'recorded'].includes(row.status)) throw invalidState(row.id, "There is nothing to refund yet. Call it off instead.");
-  await giveBackAll(row);
-  const moved = await store.transition(row.id, ['confirmed', 'recorded'], 'refunded', { actor: 'system' });
-  if (!moved.replayed) {
-    // eslint-disable-next-line global-require
-    await require('./notices').update({ ...moved.dispatch, accepted_fulfiller_id: row.accepted_fulfiller_id }, 'other', {
-      key: 'refunded', title: 'Refunded in full', body: `The owner gave back what you paid for the ${row.scope_packet?.item_specs?.title || 'item'}. It goes back to your card.`,
-    });
-  }
-  return moved.dispatch;
+  const { pending } = await giveBackAll(row);
+  return pending ? row : endGivenBack(row, null);
 }
 
 /** Whether a problem can still freeze a captured item: something was taken and has not been paid out. */
 async function canFreezeAfterCapture(row) {
   if (!hasPayments(row) || !rail()) return false;
   const states = await Promise.all([row.payment_id, row.deposit_payment_id].filter(Boolean).map((id) => rail().stateOf(id, row)));
-  return states.some((state) => state.captured_cents > 0 && !state.paid_out && !['refunded'].includes(state.state));
+  return states.some((state) => state.captured_cents > 0 && !state.paid_out && !['refunded', 'refund_pending'].includes(state.state));
 }
 
 /** A problem was reported: captured money not yet paid out is held; uncaptured holds are frozen by the dispatch's own status. */
@@ -563,5 +680,5 @@ async function payeeGets(row, amountCents, { deal = null } = {}) {
 
 module.exports = {
   KEEPS_PART, rail, holdsFor, holdsOfRow, assertPayeeReady, holdsAuthorized, pay, payConfirm, finishDeal, onPaymentEvent, releaseDeal, releaseAll,
-  captureMain, settleConfirmed, giveBackAll, letGo, takeEarly, mainTaken, anyStanding, refundByOwner, canFreezeAfterCapture, freeze, unfreeze, assertHoldsCover, viewFor, owed, payeeGets, rateNow,
+  captureMain, settleConfirmed, giveBackAll, awaitRefund, afterGiveBack, letGo, takeEarly, mainTaken, anyStanding, refundByOwner, canFreezeAfterCapture, freeze, unfreeze, assertHoldsCover, viewFor, owed, payeeGets, rateNow,
 };
