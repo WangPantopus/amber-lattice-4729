@@ -50,16 +50,16 @@ function correctedCents(p) {
   const fixed = correctionOf(p);
   if (!fixed || isFull(p)) return 0;
   if (fixed.paid === 'payment') return p.amount_to_payee - asSold(p).amount_to_payee;
-  const { left_out_cents: leftOut, own_share_cents: own } = fixed;
+  const { left_out_cents: leftOut, own_share_cents: own, from: { to_payee_cents: paid } } = fixed;
   const back = p.refunded_amount || 0;
-  if (back <= leftOut) return own - p.amount_to_payee;
+  if (back <= leftOut) return own - paid;
   const meta = p.metadata;
   const again = require('./refunds').hasVisitTerms(meta) || (p.sold_type === 'catalog_order' && meta.tax_collected_by === 'pantopus');
   const keeps = (share, terms) => {
     if (!again) return share - Math.floor(((back - leftOut) * share) / (p.amount_total - leftOut));
     try { return shareAt(p, terms, back).net; } catch { return 0; }
   };
-  return keeps(own, fixed.to) - keeps(p.amount_to_payee, fixed.from);
+  return keeps(own, fixed.to) - keeps(paid, fixed.from);
 }
 
 /** What the wallet got for it besides the payment's own share, before anything was taken back: for whoever adds up the wallet's entries. */

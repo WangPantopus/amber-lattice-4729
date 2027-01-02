@@ -39,6 +39,7 @@ import app.pantopus.android.core.network.HomeDocumentTemporaryFiles
 import app.pantopus.android.data.api.models.businesses.BusinessStatementDto
 import app.pantopus.android.data.api.models.businesses.StatementCampaignDto
 import app.pantopus.android.data.api.models.businesses.StatementChannelDto
+import app.pantopus.android.data.api.models.businesses.StatementFeeCorrectionDto
 import app.pantopus.android.data.api.models.businesses.StatementGiftCardOrdersDto
 import app.pantopus.android.data.api.models.businesses.StatementMailSpendDto
 import app.pantopus.android.data.api.models.businesses.StatementTotalsDto
@@ -229,6 +230,8 @@ private fun StatementBody(
 
         AddsUp(totals)
 
+        if (statement.feeCorrections.isNotEmpty()) FeeCorrections(statement.feeCorrections)
+
         statement.giftCardOrders?.takeIf { it.orders > 0 }?.let { GiftCardOrders(it) }
 
         Payouts(statement)
@@ -302,6 +305,10 @@ private fun AddsUp(totals: StatementTotalsDto) {
         HorizontalDivider(color = PantopusColors.appBorderSubtle)
         MoneyValueRow("Card fees", MoneyText.money(-totals.cardFeeCents))
         HorizontalDivider(color = PantopusColors.appBorderSubtle)
+        if (totals.feeCorrectedCents > 0) {
+            MoneyValueRow("Fees corrected", "+ ${MoneyText.money(totals.feeCorrectedCents)}")
+            HorizontalDivider(color = PantopusColors.appBorderSubtle)
+        }
         MoneyValueRow("Yours", MoneyText.money(totals.yoursCents), bold = true)
     }
     MoneyCard {
@@ -319,6 +326,26 @@ private fun AddsUp(totals: StatementTotalsDto) {
             if (totals.tipsCents > 0) MoneyValueRow("Tips", MoneyText.money(totals.tipsCents))
             if (totals.tipCardFeeCents > 0) MoneyValueRow("Card fee on tips", MoneyText.money(-totals.tipCardFeeCents))
             if (totals.taxCents > 0) MoneyValueRow("Sales tax", MoneyText.money(totals.taxCents), sub = "Passed through to you")
+        }
+    }
+}
+
+/** The fees corrected in the month: their sales stay as they were, in the month they were made. */
+@Composable
+private fun FeeCorrections(corrections: List<StatementFeeCorrectionDto>) {
+    MoneySectionHeader(title = "Fees corrected")
+    Text(
+        "These sales were to customers of your own. The sales themselves stay as they were.",
+        color = PantopusColors.appTextSecondary,
+        fontSize = 13.sp,
+    )
+    MoneyCard(modifier = Modifier.testTag("businessStatement.feeCorrections")) {
+        corrections.forEach {
+            MoneyValueRow(
+                it.what,
+                "+ ${MoneyText.money(it.cents)}",
+                sub = "Sold ${MoneyText.dayLabel(it.soldOn) ?: it.soldOn}, corrected ${MoneyText.dayLabel(it.on) ?: it.on}",
+            )
         }
     }
 }

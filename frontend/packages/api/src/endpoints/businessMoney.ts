@@ -231,6 +231,34 @@ export interface Refundable {
   package?: { total: number; remaining: number; used: number };
 }
 
+export type FeeQuestionWay = 'bought_before' | 'customer_list' | 'own_link' | 'other';
+
+/** "This was already my customer": what the business can ask, and its question with Pantopus's answer. Only for who may manage its money. */
+export interface FeeQuestion {
+  can_ask: boolean;
+  /** It was asked once and the answer was no: it can be asked once more, in new words. */
+  again: boolean;
+  /** About what would come back, as far as it is known. */
+  cents: number | null;
+  cents_text: string | null;
+  ways: { key: FeeQuestionWay; text: string }[];
+  question: {
+    /** "FC-1F2E-3D4C" */
+    number: string;
+    state: 'open' | 'yes' | 'no';
+    asked_at: string;
+    way: FeeQuestionWay;
+    way_text: string;
+    reason: string;
+    due_at: string | null;
+    late: boolean;
+    text: string;
+    answer: { yes: boolean; note: string; at: string } | null;
+    /** What was asked before this one, and the answer to it. */
+    before: { reason: string; note: string } | null;
+  } | null;
+}
+
 export interface PaymentDetail extends PaymentSummary {
   lines: MoneyLine[];
   payout_text: string;
@@ -238,6 +266,8 @@ export interface PaymentDetail extends PaymentSummary {
   receipt_mail_id: string | null;
   refundable: Refundable;
   tip_note: string | null;
+  /** Absent where there is nothing to ask and nothing was asked, and from older servers. */
+  fee_question?: FeeQuestion;
 }
 
 export const listPayments = (businessId: string, params?: { kind?: string; before?: string; limit?: number }) =>
@@ -255,6 +285,10 @@ export const refundPayment = (businessId: string, paymentId: string, data: {
   /** What the screen showed as already refunded; a new refund from a stale screen answers 409 REFUND_STATE_CHANGED. */
   expected_refunded_cents?: number;
 }) => post<{ refund: unknown; payment: PaymentDetail }>(`/api/businesses/${businessId}/payments/${paymentId}/refund`, data);
+
+/** Pantopus looks at who brought the customer of this sale. The same press twice reads the first question. */
+export const askAboutFee = (businessId: string, paymentId: string, data: { reason: string; way: FeeQuestionWay }) =>
+  post<{ payment: PaymentDetail }>(`/api/businesses/${businessId}/payments/${paymentId}/fee-question`, data);
 
 // ---- The statement ----
 
@@ -294,6 +328,8 @@ export interface StatementLocation {
   card_fee_cents: number;
   /** Sales tax that Pantopus collected and sends in. */
   tax_held_cents?: number;
+  /** What came back from fees that were corrected in the month; in `yours_cents`. */
+  fee_corrected_cents?: number;
   yours_cents: number;
   paid_out_cents: number;
   waiting_cents: number;
@@ -317,6 +353,8 @@ export interface Statement {
     sales: number; customers: number; paid_cents: number; refunded_cents: number; pantopus_fee_cents: number; card_fee_cents: number;
     yours_cents: number; paid_out_cents: number; waiting_cents: number; disputed_held_cents: number; tax_cents: number;
     tips_cents: number; tip_card_fee_cents: number; deal_cents: number; tax_held_cents?: number;
+    /** In `yours_cents`. Absent in a month without one. */
+    fee_corrected_cents?: number;
   };
   by_channel: StatementChannel[];
   new_from_pantopus: { first_name: string; what: string; on: string; way_in: string; paid_cents: number; fee_cents: number }[];
@@ -325,6 +363,8 @@ export interface Statement {
   marketing_spend?: StatementMailSpend & { campaigns: (StatementMailSpend & { campaign_id: string; name: string })[] };
   /** Orders gift cards helped pay: what the cards paid, in none of the totals (it was paid when the card was bought). Absent with none. */
   gift_card_orders?: { orders: number; paid_cents: number; tax_cents: number; tips_cents: number };
+  /** Fees that Pantopus corrected in this month, of sales of any month. Absent with none. */
+  fee_corrections?: { payment_id: string; on: string; sold_on: string; what: string; cents: number; payout: 'paid_out' | 'waiting' | 'disputed_held'; location?: string }[];
   /** "Yours" less the month's mail campaigns; may be negative. */
   net_after_marketing_cents?: number;
   /** Paid to the business directly and recorded by it: no fee, and in none of the totals. Absent with none. */

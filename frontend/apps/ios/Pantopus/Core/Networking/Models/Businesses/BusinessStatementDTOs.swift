@@ -27,6 +27,8 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
     public let netAfterMailCents: Int?
     /// What gift cards paid of the month's orders, in none of the totals; nil in a month without any.
     public let giftCardOrders: GiftCardOrders?
+    /// Fees that Pantopus corrected in the month, of sales of any month; in "Yours". Empty in a month without one.
+    public let feeCorrections: [FeeCorrection]
 
     private enum CodingKeys: String, CodingKey {
         case month
@@ -39,6 +41,7 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
         case mailSpend = "marketing_spend"
         case netAfterMailCents = "net_after_marketing_cents"
         case giftCardOrders = "gift_card_orders"
+        case feeCorrections = "fee_corrections"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -53,6 +56,7 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
         mailSpend = container.lenient(MailSpend.self, forKey: .mailSpend)
         netAfterMailCents = container.lenient(Int.self, forKey: .netAfterMailCents)
         giftCardOrders = container.lenient(GiftCardOrders.self, forKey: .giftCardOrders)
+        feeCorrections = container.lossyList(FeeCorrection.self, forKey: .feeCorrections)
     }
 
     public struct Headline: Decodable, Sendable, Hashable {
@@ -86,6 +90,8 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
         public let taxCents: Int
         public let tipsCents: Int
         public let tipCardFeeCents: Int
+        /// What came back from corrected fees, in `yoursCents`; nil in a month without one.
+        public let feeCorrectedCents: Int?
 
         private enum CodingKeys: String, CodingKey {
             case sales
@@ -101,7 +107,9 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
             case taxCents = "tax_cents"
             case tipsCents = "tips_cents"
             case tipCardFeeCents = "tip_card_fee_cents"
+            case feeCorrectedCents = "fee_corrected_cents"
         }
+
         // Decoded strictly: a missing figure is an error, never a "$0.00".
     }
 

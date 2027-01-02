@@ -90,19 +90,20 @@ const rateText = (basis, pct, cardFee) => (basis === 'own' ? `Paid you before: $
 /**
  * What the crew has of one payment that was taken, after everything that went back: { left, net, platform }. A share worked out
  * anew for exactly this refund is what is paid out. Money that went back after the payout is owed by the crew, as the wallet
- * counts it (PaymentRefundRecovery). In the moment before the share is worked out anew, what it will be (refunds.repricedShare).
+ * counts it (PaymentRefundRecovery). A fee that was corrected after the payout came to the wallet beside it (businessMoney/feeCorrection.js). In the moment before the share is worked out anew, what it will be (refunds.repricedShare).
  */
 function keptOf(payment, recovery) {
   const { amount_total: total, amount_to_payee: payee, amount_platform_fee: fee } = payment;
   const back = payment.refunded_amount || 0;
   const left = total - back;
-  if (!back || String(payment.metadata?.repriced_refunded_amount ?? '') === String(back)) return { left, net: Math.min(payee, left), platform: Math.min(fee || 0, left) };
+  const { walletCents, correctedCents } = require('../businessMoney/feeCorrection');
+  if (!back || String(payment.metadata?.repriced_refunded_amount ?? '') === String(back)) return { left, net: Math.min(payee + walletCents(payment), left), platform: Math.min(fee || 0, left) };
   if (!payment.transfer_completed_at) {
     const next = require('../businessMoney/refunds').repricedShare(payment);
     return { left, net: next.toPayeeCents, platform: next.platformFeeCents };
   }
   const part = (cents) => cents - Math.floor((back * cents) / total);
-  return { left, net: Math.min(left, recovery ? payee - recovery.target_amount : part(payee)), platform: part(fee || 0) };
+  return { left, net: Math.min(left, recovery ? payee + walletCents(payment) - recovery.target_amount : part(payee) + (payment.metadata?.fee_correction?.paid === 'wallet' ? correctedCents(payment) : 0)), platform: part(fee || 0) };
 }
 /**
  * What one home brings its crew: what is left of what was taken once it paid, and before that what will be, at the rate its

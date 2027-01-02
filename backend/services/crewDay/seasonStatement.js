@@ -18,21 +18,31 @@ const clock = require('./clock');
 const reconcile = require('./reconcile');
 const rules = require('./rules');
 const store = require('./store');
+const fees = require('../businessMoney/feeCorrection');
 
 const m = rules.formatReceipt;
 const signed = (cents) => (cents < 0 ? `-${m(-cents)}` : m(cents));
 const letter = (n) => (n < 26 ? String.fromCharCode(65 + n) : `${letter(Math.floor(n / 26) - 1)}${String.fromCharCode(65 + (n % 26))}`);
 const ZONE = 'America/Los_Angeles';
 const KINDS = {
-  paid: ['Homes paid', 'Paid by a home'], refunded: ['Went back to homes', 'Went back to a home'], fee: ['Pantopus fees', 'Pantopus fee'], card_fee: ['Card fees you pay', 'Card fee'], tax: ['Sales tax Pantopus pays for you', 'Sales tax Pantopus pays for you'],
+  paid: ['Homes paid', 'Paid by a home'], refunded: ['Went back to homes', 'Went back to a home'], fee: ['Pantopus fees', 'Pantopus fee'], fee_corrected: ['Fees corrected', 'Fee corrected'], card_fee: ['Card fees you pay', 'Card fee'], tax: ['Sales tax Pantopus pays for you', 'Sales tax Pantopus pays for you'],
   bonus: ['From sponsors', 'Bonus from a sponsor'], plan: ['Your plan', 'Plan'], plan_refund: ['Plan money that went back to you', 'Plan refund'],
 };
 
 /**
  * Pure: the movements of one payment, each on its own date: [{ at, kind, cents }]. `receipts`: what went back, as the bank said it, oldest first.
  * `kept`: what is left for the crew now, as the day's statement counts it (./money.js, keptOf). The last movement ends exactly there.
+ * A fee that was corrected since stands on the day it was decided, and the visit at the fee it was sold at (businessMoney/feeCorrection.js).
  */
-function movesOf({ payment, invoice, receipts = [], kept }) {
+function movesOf({ payment: row, invoice, receipts = [], kept: now }) {
+  const corrected = fees.correctedCents(row);
+  if (fees.correctionOf(row)) {
+    const payment = fees.asSold(row);
+    const { fee_correction: fixed, ...metadata } = payment.metadata;
+    const kept = { ...now, net: now.net - corrected, platform: fixed.paid === 'payment' && now.left ? payment.amount_platform_fee : now.platform };
+    return [...movesOf({ payment: { ...payment, metadata }, invoice, receipts, kept }), ...(corrected ? [{ at: fixed.at, kind: 'fee_corrected', cents: corrected }] : [])];
+  }
+  const [payment, kept] = [row, now];
   const terms = reconcile.termsOf({ payment, invoice });
   const start = reconcile.share(terms, 0);
   if (!start) throw store.unavailable('season_statement', new Error('a payment that cannot be divided'));

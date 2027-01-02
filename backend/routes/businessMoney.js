@@ -881,7 +881,7 @@ router.post('/:businessId/payments/:paymentId/fee-question', verifyToken, financ
     const payment = UUID.test(String(paymentId)) ? await paymentViews.readBusinessPayment(businessId, paymentId) : null;
     if (!payment) return res.status(404).json({ error: 'Payment not found', code: 'NOT_FOUND' });
     const { case: row, first } = await feeCases.ask({ payment, businessId, userId: req.user.id, reason: req.body.reason, way: req.body.way });
-    if (first) await audit(businessId, req.user.id, 'fee_question', 'payment', paymentId, { case_id: row.id, way: req.body.way });
+    if (first) await audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'payment.fee_question', targetType: 'Payment', targetId: paymentId, metadata: { case_id: row.id, way: req.body.way } });
     res.status(first ? 201 : 200).json({ payment: await paymentViews.detail(payment, { manages: true }) });
   } catch (err) {
     sendError(res, err, 'Failed to send this', 'Fee question error');

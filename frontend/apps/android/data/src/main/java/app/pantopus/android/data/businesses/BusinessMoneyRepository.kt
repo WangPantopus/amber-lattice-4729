@@ -4,6 +4,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessCustomerHistoryRe
 import app.pantopus.android.data.api.models.businesses.BusinessCustomerMetaRequest
 import app.pantopus.android.data.api.models.businesses.BusinessCustomerMetaResponse
 import app.pantopus.android.data.api.models.businesses.BusinessCustomersResponse
+import app.pantopus.android.data.api.models.businesses.BusinessFeeQuestionRequest
 import app.pantopus.android.data.api.models.businesses.BusinessMoneyHubDto
 import app.pantopus.android.data.api.models.businesses.BusinessPaymentResponse
 import app.pantopus.android.data.api.models.businesses.BusinessPaymentsResponse
@@ -73,6 +74,13 @@ open class BusinessMoneyRepository
             paymentId: String,
             request: BusinessRefundRequest,
         ): NetworkResult<BusinessPaymentResponse> = safeApiCall { api.refund(businessId, paymentId, request) }
+
+        /** `POST /{id}/payments/{paymentId}/fee-question` — answers the payment with the question on it. */
+        open suspend fun askAboutFee(
+            businessId: String,
+            paymentId: String,
+            request: BusinessFeeQuestionRequest,
+        ): NetworkResult<BusinessPaymentResponse> = safeApiCall { api.askAboutFee(businessId, paymentId, request) }
 
         /** `GET /{id}/statement?month=` — null month is the current one. */
         open suspend fun statement(

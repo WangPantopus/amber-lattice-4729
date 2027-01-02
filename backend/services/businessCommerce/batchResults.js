@@ -18,6 +18,7 @@ const tender = require('./orderTender');
 const views = require('./orderViews');
 const { readAllRows, readByIds } = require('../businessMoney/shared');
 const { lineOf } = require('../businessStatement');
+const { walletCents, correctedCents } = require('../businessMoney/feeCorrection');
 const { words, line, RULE } = require('../campaignMoney/resultsPage');
 
 const { num, cash, plural } = words;
@@ -73,7 +74,9 @@ function moneyByLine(order, payment, giftBack) {
   const gone = tender.backOf(order, settled);
   const [sent, stayed] = [feeCents + chargesCents - gone.fee - gone.charges, settled ? settled.amount_total - (settled.refunded_amount || 0) : 0];
   const onWay = sent > 0 && stayed > 0 ? Math.min(cardFee, Math.round((part.card * sent) / stayed)) : 0;
-  const fees = part ? tender.shareOut(part.fee + cardFee - onWay, onCard.map((cents, i) => cents - back[i])) : none;
+  // Less what a fee that was corrected after the payout gave back (businessMoney/feeCorrection.js).
+  const given = settled ? walletCents(settled) && correctedCents(settled) : 0;
+  const fees = part ? tender.shareOut(Math.max(0, part.fee + cardFee - onWay - given), onCard.map((cents, i) => cents - back[i])) : none;
   const giftLeft = order.gift_card_id && order.accepted_at && fate !== 'called_off' ? tender.shareOut(gift.left, onGift) : none;
   const atPickup = order.payment_mode === 'pay_at_pickup';
   const taken = atPickup && (order.counter_paid_at || (fate === 'picked_up' && !order.pickup_code_required));
