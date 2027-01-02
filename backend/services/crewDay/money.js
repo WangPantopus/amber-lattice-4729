@@ -903,13 +903,20 @@ async function letGo(booking) {
     const settled = ['paid', 'refunded'].includes(booking.status);
     const apart = settled ? [] : rules.extraHolds(booking);
     const held = apart.filter((hold) => !hold.paid).map((hold) => hold.invoice_id);
-    const without = (extra) => ({ ...extra, holds: (extra?.holds || []).filter((h) => !apart.some((one) => one.invoice_id === h.invoice_id)) });
+    // One that was paid stays on the visit until its money is back: taken off before that, its home would pay it beside the whole.
+    const kept = [];
+    const without = (extra) => ({ ...extra, holds: (extra?.holds || []).filter((h) => kept.includes(h.invoice_id) || !apart.some((one) => one.invoice_id === h.invoice_id)) });
     // An extra already charged (the visit's own card was refused after it) is given back in full, once.
     const end = async (invoiceId) => {
       const paid = await closeInvoice(invoiceId);
-      if (paid) await require('../paymentRefundService').create({ paymentId: paid.payment_id, amount: null, reason: 'other', actorId: null, actorMode: 'policy', requestId: rail().uuidFrom(`crew-day-extra-back:${paid.id}`), description: 'Crew Day extra work given back' });
+      if (paid) await require('../paymentRefundService').create({ paymentId: paid.payment_id, amount: null, reason: 'other', actorId: null, actorMode: 'policy', requestId: backId(paid.id), description: 'Crew Day extra work given back' });
     };
-    for (const hold of apart.filter((one) => one.paid)) await end(hold.invoice_id); // eslint-disable-line no-await-in-loop -- a few
+    for (const hold of apart.filter((one) => one.paid)) {
+      await end(hold.invoice_id); // eslint-disable-line no-await-in-loop -- a few
+      if (!await isBack(hold.invoice_id)) kept.push(hold.invoice_id); // eslint-disable-line no-await-in-loop
+      // Told once, whoever finds it: the visit names that payment no longer.
+      else await store.addEvent({ id: rail().uuidFrom(`crew-day-extra-back-told:${hold.invoice_id}`), day: { id: booking.crew_day_id }, booking, actorRole: 'system', kind: 'refunded', data: { amount_cents: hold.amount_cents, total_cents: hold.amount_cents }, visibleTo: 'both' }); // eslint-disable-line no-await-in-loop
+    }
     const stands = !settled && booking.hold_state === 'placed' && Boolean(booking.invoice_id || booking.proposal?.letting_go?.lost);
     // Paid for its work, and the visit doesn't know yet: that is no hold any more, and the charge finds it.
     const charged = stands && booking.invoice_id && !unworked(booking) && (await rail().readInvoice(booking.invoice_id))?.status === 'paid';
@@ -931,6 +938,23 @@ async function letGo(booking) {
   }
 }
 
+/** The one refund of an extra that was paid, by its bill. */
+const backId = (invoiceId) => rail().uuidFrom(`crew-day-extra-back:${invoiceId}`);
+/** Whether all that was paid on this bill has gone back. */
+async function isBack(invoiceId) {
+  const invoice = await rail().readInvoice(invoiceId);
+  const payment = invoice?.payment_id ? await rail().readPayment(invoice.payment_id) : null;
+  return !payment || (payment.refunded_amount || 0) >= payment.amount_total;
+}
+/** Whether an extra that the visit still counts as paid is on its way back (letGo), or is back and the visit doesn't say so yet. A refund that was refused for good is neither: that money stays paid. */
+async function goingBack(booking) {
+  const paid = rules.extraHolds(booking).filter((hold) => hold.paid);
+  if (!paid.length) return false;
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('status').in('id', paid.map((hold) => backId(hold.invoice_id)));
+  if (error) throw store.unavailable('extra_back', error);
+  return data.some((one) => ['pending', 'requires_action', 'succeeded'].includes(one.status));
+}
+
 /** A visit that names no hold. */
 const FREE = { invoice_id: null, hold_state: null, hold_expires_at: null, hold_failure: null, hold_fix_by: null };
 /**
@@ -950,7 +974,8 @@ function givenUp(now, booking, { also = [], without = null } = {}) {
   const own = booking.invoice_id ? { invoice_id: booking.invoice_id, ...said(booking.invoice_id) } : list.shift() || { invoice_id: null };
   const { late_holds: _late, ...rest } = now.proposal || {};
   const marks = { letting_go: { ...own, since: nowIso(), lost: true }, ...(list.length ? { late_holds: list } : {}) };
-  return { ...FREE, ...(also.length ? { extra: without(now.extra) } : {}), proposal: { ...rest, ...marks } };
+  // Also where none of it is held any more: what was paid for extra work and went back is off the visit in this same write.
+  return { ...FREE, ...(without && rules.extraHolds(now).length ? { extra: without(now.extra) } : {}), proposal: { ...rest, ...marks } };
 }
 /**
  * The same for a hold that was lost: our own record says already that it ended, so nothing would find it again. The visit remembers it, whatever becomes of
@@ -1268,6 +1293,15 @@ async function charge(row, { reason = 'due', quiet = false, card = null } = {}) 
     const now = await readBooking(booking.id);
     return rules.basePart(now).price_cents < 0 ? stuck(day, now, 'more is held for extra work than is due') : charge(now, { reason, quiet, card });
   }
+  // Extra work was paid before the price went down, and that money is still on its way back: nothing is charged until it is, or less than agreed would be taken.
+  // Nobody can read whether it is: the same.
+  const unread = (err) => { logger.warn('crewDay.extra_back_unread', { bookingId: booking.id, error: err.message }); return true; };
+  if (await goingBack(booking).catch(unread)) {
+    await freed();
+    await letGo(booking);
+    const now = await readBooking(booking.id);
+    return await goingBack(now).catch(unread) ? stuck(day, now, 'what was paid for extra work is still on its way back') : charge(now, { reason, quiet, card });
+  }
   // While an earlier payment is looked at no card is asked: the new one takes its place first (newCard), or its home is asked again.
   // `card` came with this charge and isn't the visit's yet: whatever else is said, the card that stands on the visit isn't asked in its place.
   let mayAsk = !card && !again.firstOpen(booking) && (JUST_GIVEN.includes(reason) || again.approved(booking) || (booking.status === 'done' && again.asReserved(booking) && await reservedFor(booking)));
@@ -1511,6 +1545,13 @@ async function onRefundRecorded(payment) {
   if (!bookingId) return;
   const booking = await readBooking(bookingId);
   if (!booking || !['paid', 'refunded'].includes(booking.status)) return;
+  // What was paid for extra work and went back before the whole was charged anew (letGo) is no part of what the visit has paid, however late the bank tells of it.
+  const bill = payment.metadata.invoice_id;
+  if (bill && !invoicesOf(booking).includes(bill)) {
+    const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id').eq('id', backId(bill)).maybeSingle();
+    if (error) throw store.unavailable('extra_back', error);
+    if (data) return;
+  }
   // Everything given back for this home: this payment as it is now, and any other it paid with.
   const payments = [payment, ...((await paymentsOf([booking])).get(String(booking.id)) || []).filter((p) => p.id !== payment.id)];
   const back = payments.reduce((total, p) => total + (p.refunded_amount || 0), 0);
