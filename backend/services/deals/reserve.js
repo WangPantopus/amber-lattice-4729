@@ -279,8 +279,8 @@ async function receipt(gig, bidId) {
 // ─── Notices ───────────────────────────────────────────────────────────────
 
 /** `side`: the poster comes to the bids, where they pay or release; the helper to the task, where their own offer stands. */
-const say = (userId, side, { title, body, gigId, key, type = 'bid_reserved' }) => createNotification({ userId, type, title, body, icon: '⏳', link: side === 'poster' ? `pantopus://gigs/${gigId}/bids` : `/gigs/${gigId}`, metadata: { gig_id: gigId }, idempotencyKey: key })
-  .catch((err) => logger.warn('reserve.notice_failed', { gigId, error: err.message }));
+const say = (userId, side, { title, body, gigId, key, type = 'bid_reserved', orThrow = false }) => createNotification({ userId, type, title, body, icon: '⏳', link: side === 'poster' ? `pantopus://gigs/${gigId}/bids` : `/gigs/${gigId}`, metadata: { gig_id: gigId }, idempotencyKey: key, orThrow })
+  .catch((err) => { if (orThrow) throw err; logger.warn('reserve.notice_failed', { gigId, error: err.message }); });
 /** "2:30 PM", "tomorrow at 9 AM", by this person's own clock: a notice is read away from the task. */
 async function byTheirClock(userId, value) {
   const zone = await userTimeZone(userId);
@@ -309,30 +309,33 @@ function endedWords(reason, side, { name, poster, title, open, stays }) {
   return { title: head, line: open ? line : line.replace(' Your offer still stands.', '') };
 }
 
-/** Both sides hear why it ended, each once (`key`), and nobody does once the task is over. */
-async function tellEnded({ gigId, bidId, helperId, reason, key }) {
-  const [gig, { data: bid }] = await Promise.all([compare.readGig(gigId), supabaseAdmin.from('GigBid').select('status, expires_at').eq('id', bidId).maybeSingle()]);
-  if (gig.status !== 'open') return;
+/** Both sides hear why it ended, each once (`key`), and nobody does once the task is over. `waits`: nor once that offer doesn't wait any more, as when it was picked again. `orThrow`: for a caller that tries again. */
+async function tellEnded({ gigId, bidId, helperId, reason, key, waits = false, orThrow = false }) {
+  const [gig, { data: bid, error }] = await Promise.all([compare.readGig(gigId), supabaseAdmin.from('GigBid').select('status, expires_at').eq('id', bidId).maybeSingle()]);
+  if (error && orThrow) throw new Error(error.message);
+  if (gig.status !== 'open' || (waits && bid?.status !== 'pending')) return;
   const [name, poster] = [first(await loadTaskPersonName(helperId, 'Your helper'), 'Your helper'), first(await loadTaskPersonName(gig.user_id, 'The poster'), 'The poster')];
   const open = bid?.status === 'pending' && Date.parse(bid.expires_at) > Date.now() + MINUTE;
-  const send = async (userId, side) => { const said = endedWords(reason, side, { name, poster, title: gig.title, open, stays: open && side === 'poster' ? await byTheirClock(userId, bid.expires_at) : null }); await say(userId, side, { gigId, key: `${key}:${side}`, title: said.title, body: said.line }); };
+  const send = async (userId, side) => { const said = endedWords(reason, side, { name, poster, title: gig.title, open, stays: open && side === 'poster' ? await byTheirClock(userId, bid.expires_at) : null }); await say(userId, side, { gigId, key: `${key}:${side}`, title: said.title, body: said.line, orThrow }); };
   if (ENDED[reason].helper) await send(helperId, 'helper');
   if (ENDED[reason].poster) await send(gig.user_id, 'poster');
 }
 /** A payment by hand that was left has ended (jobs/expirePendingPaymentBids.js): to both it is what a reservation that ran out is. */
 async function tellLeft(attempt) {
   changed(attempt.gig_id);
-  await tellEnded({ gigId: attempt.gig_id, bidId: attempt.bid_id, helperId: attempt.payee_id, reason: 'expired', key: `left:${attempt.id}` });
+  await tellEnded({ gigId: attempt.gig_id, bidId: attempt.bid_id, helperId: attempt.payee_id, reason: 'expired', key: `left:${attempt.id}`, waits: true, orThrow: true });
 }
 
-/** Its payer answered the bank and never came back: the money is held, and only their tap books. Once for each payment. */
+/** Its payer answered the bank and never came back: the money is held, and only their tap books. Answers whether they know; the attempt remembers it (endLeft). */
 async function tellHeld(attempt) {
-  const [{ data: bid }, name] = await Promise.all([supabaseAdmin.from('GigBid').select('status').eq('id', attempt.bid_id).maybeSingle(), loadTaskPersonName(attempt.payee_id, 'your helper')]);
-  if (bid?.status !== 'pending_payment') return;
+  const [{ data: bid, error }, name] = await Promise.all([supabaseAdmin.from('GigBid').select('status').eq('id', attempt.bid_id).maybeSingle(), loadTaskPersonName(attempt.payee_id, 'your helper')]);
+  if (error) throw new Error(error.message);
+  if (bid?.status !== 'pending_payment') return false;
   const who = first(name, 'your helper');
   await createNotification({ userId: attempt.payer_id, type: 'payment_action_required', icon: '⏳', link: `/gigs/${attempt.gig_id}`, title: `One more tap to book ${who}`,
     body: `Your bank is holding ${words.dollars(attempt.amount)}, and ${who} isn’t booked yet. Open the task and tap “Resume payment” to book, or cancel the payment there.`,
-    metadata: { gig_id: attempt.gig_id, bid_id: attempt.bid_id }, idempotencyKey: `held:${attempt.id}` });
+    metadata: { gig_id: attempt.gig_id, bid_id: attempt.bid_id }, idempotencyKey: `held:${attempt.id}`, orThrow: true });
+  return true;
 }
 /** Which of these attempts was a reservation's: those are told by sweepEnded. */
 async function wasReserved(attempt) {
