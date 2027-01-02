@@ -27,6 +27,9 @@ const PAYMENT_STATES = {
   CANCELED: 'canceled',
 };
 
+// A card hold that is being let go waits in the same state as money that goes back: only the second was ever charged.
+const isHoldGoingBack = (payment) => payment?.payment_status === PAYMENT_STATES.REFUND_PENDING && !payment.captured_at;
+
 // Valid state transitions: { fromState: [allowedToStates] }
 const VALID_TRANSITIONS = {
   [PAYMENT_STATES.NONE]: [
@@ -317,6 +320,7 @@ function getPaymentStateInfo(status) {
 
 module.exports = {
   PAYMENT_STATES,
+  isHoldGoingBack,
   VALID_TRANSITIONS,
   canTransition,
   transitionPaymentStatus,

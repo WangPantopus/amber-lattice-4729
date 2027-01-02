@@ -948,7 +948,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
   if (booking.payment_id) {
     const p = found('payment', await supabaseAdmin
       .from('Payment')
-      .select('id, amount_total, refunded_amount, currency, payment_status, created_at')
+      .select('id, amount_total, refunded_amount, currency, payment_status, captured_at, created_at')
       .eq('id', booking.payment_id)
       .maybeSingle());
     taken = p;
