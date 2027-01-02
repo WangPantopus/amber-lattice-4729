@@ -50,6 +50,18 @@ struct PendingReleaseCard: View {
                     amountColor: Theme.Color.warning
                 )
             }
+            if let waiting = breakdown.waitingForTaxId {
+                Rectangle()
+                    .fill(Theme.Color.successLight)
+                    .frame(height: 1)
+                line(
+                    label: "Mail rewards",
+                    caption: "Waiting for your tax ID on your payout account",
+                    amount: waiting,
+                    identifier: "walletPendingTaxId",
+                    amountColor: Theme.Color.warning
+                )
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, Spacing.s3)
