@@ -7,6 +7,7 @@
 const db = require('../../config/supabaseAdmin');
 const { CrewDayError } = require('../crewDay/rules');
 const commitment = require('../crewDay/commitment');
+const { readByIds } = require('./shared');
 
 // `reason` is for the server's own records. Routes send only code, words and `extra`.
 const because = (error, reason) => Object.assign(error, { reason });
@@ -14,6 +15,8 @@ const changed = reason => because(new CrewDayError(409, 'CHANGED', 'This visit c
 const closed = reason => because(new CrewDayError(409, 'PAID_ROUTES_PAUSED', 'Paid visits are unavailable right now.'), reason);
 const unsure = reason => because(new CrewDayError(503, 'HOLD_UNSURE', 'We could not check this visit. Check its status before trying again.'), reason);
 const TRIES = 4;
+// As crew_day_commitment_inputs() has it: nothing of these can be taken any more.
+const GONE = ['canceled', 'authorization_failed', 'failed'];
 const OTHERS = Symbol('only other visits moved');
 const whole = value => Number.isSafeInteger(value) && value >= 0;
 
@@ -70,25 +73,57 @@ async function visitOf(target) {
 }
 
 // A hold that no visit points at any more, and that its bank hasn't answered
-// for, has to be in the count with all it may take: by its own line, or within
-// what its visit counts. One that isn't makes the count too small. A request's
-// day has one line for all its charges, and that line is the taken one's as
-// soon as one was taken: a hold beside it is in no count.
-function checkUnmatched(inputs, { counted, charges }) {
+// for, has to be in the count with all it may take. It has a line of its own
+// (late), or it is the one that a line of its visit stands for. Which one that
+// is, its bill says, never a sum: two holds can't share a line, and the line
+// of a smaller extra doesn't cover a larger hold. Anything else makes the count
+// too small, and is refused. A request's day has one line for all its charges,
+// and that line is the taken one's as soon as one was taken: a hold beside it
+// is in no count.
+async function checkUnmatched(inputs, { counted, charges }) {
   if (inputs.unmatched === 0) return;
   const holds = inputs.unmatched_holds;
-  if (!Array.isArray(holds) || holds.length !== inputs.unmatched) throw closed('unmatched');
+  if (!Array.isArray(holds) || holds.length !== inputs.unmatched || holds.some(hold => !whole(hold.cents))) throw closed('unmatched');
   const cents = rows => rows.reduce((sum, row) => sum + row.cents, 0);
-  for (const hold of holds) {
-    if (!whole(hold.cents)) throw closed('unmatched');
-    const own = counted.find(row => row.key === `late:${hold.payment}`);
-    if (own && own.cents >= hold.cents) continue;
+  const late = new Map(counted.filter(row => row.key.startsWith('late:')).map(row => [row.key.slice(5), row.cents]));
+  const inVisit = holds.filter((hold) => {
+    if (late.has(hold.payment)) {
+      if (late.get(hold.payment) < hold.cents) throw closed('unmatched');
+      return false;
+    }
     const day = hold.dispatch && `dispatch:${hold.dispatch}`;
-    if (day && !charges.some(row => row.key === day)
-      && cents(counted.filter(row => row.key === day)) >= cents(holds.filter(one => one.dispatch === hold.dispatch))) continue;
-    const visit = hold.booking && counted.filter(row => row.booking_id === hold.booking && !row.key.startsWith('payment:'));
-    if (!visit || !visit.length || cents(visit) < cents(holds.filter(one => one.booking === hold.booking))) throw closed('unmatched');
+    return !(day && !charges.some(row => row.key === day)
+      && cents(counted.filter(row => row.key === day)) >= cents(holds.filter(one => one.dispatch === hold.dispatch)));
+  });
+  if (!inVisit.length) return;
+  if (inVisit.some(hold => !hold.booking)) throw closed('unmatched');
+  const ids = [...new Set(inVisit.map(hold => hold.booking))];
+  // Every hold of these visits that may still take something, also those that the visit points at: they have their lines too.
+  const [visits, payments] = await Promise.all([
+    readByIds(ids, some => db.from('CrewDayBooking').select('id, quote_accepted_at, hold_attempts, charge_attempts, extra').in('id', some)),
+    readByIds(ids, some => db.from('Payment').select('id, amount_total, payment_status, metadata').in('metadata->>crew_day_booking_id', some).is('captured_at', null)),
+  ]);
+  const live = payments.filter(one => !GONE.includes(one.payment_status));
+  if (inVisit.some(hold => !live.some(one => one.id === hold.payment && one.amount_total === hold.cents))) throw closed('unmatched');
+  const bills = await readByIds(live.filter(one => !one.metadata.invoice_id).map(one => one.id), some => db.from('BusinessInvoice').select('id, payment_id').in('payment_id', some));
+  const lines = new Map(counted.filter(row => ids.includes(row.booking_id) && !/^(late|payment):/.test(row.key)).map(row => [row.key, row.cents]));
+  for (const one of live.filter(payment => !late.has(payment.id))) {
+    const visit = visits.find(row => row.id === one.metadata.crew_day_booking_id);
+    const line = visit && lineOf(visit, one.metadata.invoice_id || bills.find(bill => bill.payment_id === one.id)?.id);
+    if (!line || !lines.has(line) || lines.get(line) < one.amount_total) throw closed('unmatched');
+    lines.delete(line);
   }
+}
+
+// The line that `bill` stands under, as paidRoutes.standing writes it: extra work that was approved or is being approved, or the visit itself.
+function lineOf(visit, bill) {
+  if (!bill) return null;
+  const { billOf } = require('../crewDay/money');
+  const held = visit.extra?.holds?.find(hold => hold.invoice_id === bill);
+  if (held) return `extra:${held.id}`;
+  const claim = visit.extra?.claim;
+  if (claim && [claim.mark, ...(claim.marks || [])].some(mark => billOf(visit, 'extra', mark) === bill)) return `extra:${visit.extra.id}`;
+  return `home:${visit.id}`;
 }
 
 /** One check. Answers the mark, or OTHERS where the database wrote nothing because another visit moved meanwhile. */
@@ -119,7 +154,7 @@ async function once({ key, target, attemptId, updatedAt, quoteNo, extraId, charg
     || counted.some(row => !whole(row.risk_cents) || !whole(row.cents) || row.risk_cents !== commitment.atRisk(row, config))
     || counted.reduce((sum, row) => sum + row.risk_cents, 0) !== outstanding) throw unsure('unread');
   if (counted.some(row => row.key === key)) throw changed('changed');
-  checkUnmatched(inputs, state);
+  await checkUnmatched(inputs, state);
   const limit = effectiveCeiling(visit.owner, state);
   const added = commitment.atRisk(charge, config);
   if (!whole(added) || added > limit - outstanding) throw closed('room');
