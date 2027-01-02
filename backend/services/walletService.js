@@ -1,4 +1,5 @@
-// =====================================================// WALLET SERVICE
+// ============================================================
+// WALLET SERVICE
 // Manages user earnings wallet with atomic operations.
 //
 // REGULATORY NOTE — This is an "earnings-only" wallet:
@@ -11,7 +12,8 @@
 // All balance mutations go through Postgres functions that
 // lock the wallet row, validate, update, and insert a ledger
 // entry in a single transaction.
-// =====================================================
+// ============================================================
+
 const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
@@ -60,14 +62,17 @@ const DEFINITE_TRANSFER_FAILURES = new Set([
   'StripePermissionError',
   'StripeAuthenticationError',
 ]);
+// Our key wasn't let in. That refuses this request, and says nothing about an earlier one under the same key.
+const NOT_LET_IN = new Set(['StripePermissionError', 'StripeAuthenticationError']);
 
 /**
  * Settle a withdrawal whose transfer call failed. A request with the same key may have completed
  * the transfer meanwhile: then the withdrawal is paid out. A refusal for good reverses the debit
- * (the reversal credit has its own key, so it credits once). Anything else keeps the debit: the
+ * (the reversal credit has its own key, so it credits once). `repeated`: an earlier request went out
+ * under this key, and its outcome isn't known. Anything else keeps the debit: the
  * outcome is unknown, and the next request with this key settles it (503, the client keeps the key).
  */
-async function settleFailedTransfer(tx, stripeErr, { userId, amount, idempotencyKey }) {
+async function settleFailedTransfer(tx, stripeErr, { userId, amount, idempotencyKey, repeated = false }) {
   const { data: current, error: readErr } = await supabaseAdmin
     .from('WalletTransaction')
     .select('*')
@@ -79,7 +84,7 @@ async function settleFailedTransfer(tx, stripeErr, { userId, amount, idempotency
   }
   if (current?.stripe_transfer_id) return current;
   if (current?.status === 'reversed') throw withdrawalError('WITHDRAWAL_NOT_COMPLETED', WITHDRAWAL_NOT_COMPLETED);
-  if (!DEFINITE_TRANSFER_FAILURES.has(stripeErr?.type) || isNoAnswer(stripeErr)) {
+  if (!DEFINITE_TRANSFER_FAILURES.has(stripeErr?.type) || isNoAnswer(stripeErr) || (repeated && NOT_LET_IN.has(stripeErr.type))) {
     logger.error('withdrawal transfer outcome unknown', {
       userId, amount, txId: tx.id, errorType: stripeErr?.type || null, error: stripeErr?.message,
     });
@@ -180,7 +185,7 @@ async function settleRepeatedWithdrawal(tx, { userId, amount, stripe, stripeAcco
     return { ...tx, stripe_transfer_id: transfer.id };
   } catch (stripeErr) {
     logger.warn('Repeated withdrawal request could not settle yet', { userId, txId: tx.id, errorType: stripeErr?.type || null, error: stripeErr.message });
-    return settleFailedTransfer(tx, stripeErr, { userId, amount, idempotencyKey });
+    return settleFailedTransfer(tx, stripeErr, { userId, amount, idempotencyKey, repeated: true });
   }
 }
 
@@ -412,7 +417,8 @@ async function notifyDebtCollected(userId, { collected, remaining }) {
 
 class WalletService {
 
-  // ============ WALLET LIFECYCLE =====
+  // ============ WALLET LIFECYCLE ============
+
   /**
    * Get or create wallet for a user.
    * Returns the wallet object with current balance.
@@ -526,7 +532,8 @@ class WalletService {
     return { disputed, held };
   }
 
-  // ============ WHAT IS OWED (refunded or disputed income) =====
+  // ============ WHAT IS OWED (refunded or disputed income) ============
+
   /**
    * Pays what this user still owes for payments refunded, or lost to a dispute, after the income reached their
    * wallet (PaymentRefundRecovery debts), from the wallet's balance, oldest first. While anything is owed, nothing is
@@ -574,7 +581,8 @@ class WalletService {
     return (data || []).reduce((sum, row) => sum + Number(row.debt_amount || 0), 0);
   }
 
-  // ============ WITHDRAWALS (Earned funds → Bank) =====
+  // ============ WITHDRAWALS (Earned funds → Bank) ============
+
   /**
    * Withdraw earned funds from wallet to user's bank account via Stripe.
    *
@@ -757,7 +765,8 @@ class WalletService {
     return platformBalance();
   }
 
-  // ============ INCOME CREDITS (Platform → Wallet) =====
+  // ============ INCOME CREDITS (Platform → Wallet) ============
+
   /**
    * Credit gig income to provider's wallet.
    * Called by processPendingTransfers job after cooling-off period.
@@ -844,7 +853,8 @@ class WalletService {
     return tx;
   }
 
-  // ============ TRANSACTION HISTORY =====
+  // ============ TRANSACTION HISTORY ============
+
   /**
    * Get paginated transaction history for a user. Each entry has its `origin`: what was sold (services/walletOrigins.js).
    */
@@ -895,7 +905,8 @@ class WalletService {
     return result;
   }
 
-  // ============ ADMIN OPERATIONS =====
+  // ============ ADMIN OPERATIONS ============
+
   /**
    * Admin adjustment (credit or debit).
    * For support tickets, corrections, promotions, etc.
