@@ -96,6 +96,9 @@ data class CrewDayBoardActions(
 enum class CrewDayBoardSheet { Share, Confirm, Move, Message, Late, Team, Past, Cancel }
 
 private const val DAY_REFRESH_MS = 30_000L
+
+/** The server's words, for one that sends none. */
+internal const val NOT_ON_ROUTE = "Not on the route yet"
 private val ASKABLE = setOf("open", "in_progress")
 
 @Composable
@@ -194,11 +197,11 @@ fun CrewDayBoardScreen(
             OutOfReach(page, viewModel, guarded)
             BoardFirst(page, busy, guarded, viewModel, ::open)
             val onDay = page.onTheDay
-            if (onDay && route != null && route.total + route.offRoute.size > 0) {
+            if (onDay && route != null && route.total + route.notYet.size > 0) {
                 Route(page, route, busy, guarded, viewModel, onDate = { routeDate = it }, ::open)
             }
             // On the day, a stop is in the route above: listed once.
-            val above = if (onDay && route != null) (route.stops + route.offRoute).map { it.id }.toSet() else emptySet()
+            val above = if (onDay && route != null) (route.stops + route.notYet).map { it.id }.toSet() else emptySet()
             val groups =
                 page.groups.map {
                         group ->
@@ -447,9 +450,9 @@ private fun Route(
                 }
             }
         }
-        if (route.offRoute.isNotEmpty()) {
-            CrewDayHeading("Not on the route yet")
-            route.offRoute.forEach { home -> HomeRow(home) { actions.onOpenHome(home.id, null) } }
+        if (route.notYet.isNotEmpty()) {
+            CrewDayHeading(route.notOnRouteText ?: NOT_ON_ROUTE)
+            route.notYet.forEach { home -> HomeRow(home) { actions.onOpenHome(home.id, null) } }
         }
         if (route.done < route.total) {
             CrewDayButton(
@@ -531,7 +534,7 @@ private fun Money(
             "Paid out to you" to money.paidOutCents,
             "In review, not charged yet" to money.inReviewCents,
             "Paused with support" to money.pausedCents,
-            "Homes not on the route yet" to money.cardProblemCents,
+            NOT_ON_ROUTE to maxOf(money.offRouteCents, money.cardProblemCents),
             "Refunded" to money.refundedCents,
         )
     val ink = PantopusColors.appTextInverse

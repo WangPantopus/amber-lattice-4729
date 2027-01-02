@@ -161,4 +161,4 @@ internal fun OutOfReach(
 }
 
 private fun CrewDayDetailDto.everyHome(): List<CrewDayHomeDto> =
-    (routes.flatMap { it.stops + it.offRoute } + groups.flatMap { it.homes }).distinctBy { it.id }
+    (routes.flatMap { it.stops + it.notYet } + groups.flatMap { it.homes }).distinctBy { it.id }

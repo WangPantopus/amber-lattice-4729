@@ -51,6 +51,8 @@ data class CrewDayServiceDto(
     val included: List<String> = emptyList(),
     /** Why no day of this kind can open now; null: it can. */
     @Json(name = "closed_text") val closedText: String? = null,
+    /** The name in the crew's own form, where it says more than [label]: "(draft only for now)". Homes read [label]. */
+    @Json(name = "form_label") val formLabel: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -581,18 +583,28 @@ data class CrewDayRouteTimeDto(
     val note: String? = null,
 )
 
-/** The stops of one date in order, and the homes kept off it until their card is fixed. */
+/** The stops of one date in order, and for who plans the day the homes that aren't on the route yet: never why. */
 @JsonClass(generateAdapter = true)
 data class CrewDayRouteDto(
     val date: String = "",
     @Json(name = "date_text") val dateText: String = "",
     val stops: List<CrewDayHomeDto> = emptyList(),
+    /** From an older server; a newer one leaves it empty and sends [notOnRoute]. */
     @Json(name = "off_route") val offRoute: List<CrewDayHomeDto> = emptyList(),
+    @Json(name = "not_on_route") val notOnRoute: List<CrewDayHomeDto> = emptyList(),
+    @Json(name = "not_on_route_text") val notOnRouteText: String? = null,
     val done: Int = 0,
     val total: Int = 0,
     /** Null where nobody said how long a home takes, and from an older server. */
     val time: CrewDayRouteTimeDto? = null,
-)
+) {
+    /** The homes that aren't on the route yet, whichever way the server sends them. */
+    val notYet: List<CrewDayHomeDto> get() = (notOnRoute + offRoute).distinctBy { it.id }
+
+    /** The same route with [change] made to every home on it or not on it yet. */
+    fun homes(change: (List<CrewDayHomeDto>) -> List<CrewDayHomeDto>): CrewDayRouteDto =
+        copy(stops = change(stops), offRoute = change(offRoute), notOnRoute = change(notOnRoute))
+}
 
 /** What a customer costs the crew: one Pantopus brought (`pantopus`, card processing included), or one it had before (`own`). */
 @JsonClass(generateAdapter = true)
@@ -625,7 +637,9 @@ data class CrewDayMoneyDto(
     @Json(name = "in_review_cents") val inReviewCents: Int = 0,
     @Json(name = "paused_cents") val pausedCents: Int = 0,
     @Json(name = "refunded_cents") val refundedCents: Int = 0,
+    /** What the homes pay that aren't on the route yet: from an older server under the name of a card, from a newer one as [offRouteCents]. */
     @Json(name = "card_problem_cents") val cardProblemCents: Int = 0,
+    @Json(name = "off_route_cents") val offRouteCents: Int = 0,
     /** Homes whose work stopped: in no sum until a price is agreed. */
     @Json(name = "stopped_homes") val stoppedHomes: Int = 0,
     /** Homes that moved to another date: in none of these sums, which [CrewDayMovedMoneyDto.text] says. */

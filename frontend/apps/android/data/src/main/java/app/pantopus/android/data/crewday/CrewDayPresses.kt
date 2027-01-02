@@ -82,7 +82,7 @@ data class CrewDayLateUnheard(
      */
     fun isSeen(day: CrewDayDetailDto): Boolean {
         val now = day.waitingOn(date)
-        val off = day.routes.filter { it.date == date }.flatMap { it.offRoute }.filter { it.status in WAITS && it.startedText == null }
+        val off = day.routes.filter { it.date == date }.flatMap { it.notYet }.filter { it.status in WAITS && it.startedText == null }
         if (off.any { it.id in waiting }) return false
         return waiting.keys.any(now::containsKey) && waiting.all { (home, before) -> now[home]?.isLater(before) ?: true }
     }

@@ -36,10 +36,7 @@ internal fun CrewDayDetailDto.withoutMoney(): CrewDayDetailDto =
         worth = null,
         worthText = null,
         groups = groups.map { group -> group.copy(homes = group.homes.map { it.withoutMoney() }) },
-        routes =
-            routes.map { route ->
-                route.copy(stops = route.stops.map { it.withoutMoney() }, offRoute = route.offRoute.map { it.withoutMoney() })
-            },
+        routes = routes.map { route -> route.homes { homes -> homes.map { it.withoutMoney() } } },
     )
 
 private fun CrewDayHomeDto.withoutMoney(): CrewDayHomeDto =

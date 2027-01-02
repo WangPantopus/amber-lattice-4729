@@ -46,7 +46,7 @@ data class CrewDayTeammate(
 
 /** A day can identify a draft even if this home has no morning left to keep. */
 internal fun CrewDayDetailDto.reportDays(): Map<String, String> =
-    (routes.flatMap { it.stops + it.offRoute } + groups.flatMap { it.homes }).associate { it.id to id }
+    (routes.flatMap { it.stops + it.notYet } + groups.flatMap { it.homes }).associate { it.id to id }
 
 /** On the team and allowed to see the money, but neither planning the day nor working its route: no home opens for them. */
 internal val CrewDayDetailDto.onlyMoney: Boolean get() = money != null && !canEdit && !onRoute
@@ -79,7 +79,7 @@ private fun CrewDayDetailDto.without(homes: Set<String>): CrewDayDetailDto {
 
     fun List<CrewDayHomeDto>.left() = filterNot { it.id in homes }
     return copy(
-        routes = routes.map { it.copy(stops = it.stops.left(), offRoute = it.offRoute.left()) },
+        routes = routes.map { route -> route.homes { it.left() } },
         groups = groups.map { it.copy(homes = it.homes.left()) },
     )
 }
