@@ -114,7 +114,8 @@ async function tell(bookingId, more) {
 const TEXT = {
   asked: 'We don\'t know yet how this ended. We\'re asking your bank, and nothing is asked twice.', void: 'This never reached us, so nothing was asked of your card.',
   declined: 'Your card didn\'t go through. This page shows where your visit stands.', refused: 'This didn\'t go through, and nothing of it stands at your bank. This page shows where your visit stands.',
-  needs_bank: 'Your bank wants you to approve this first.',
+  // A second press opens a new page of the bank and closes the one before, which then only says that it failed.
+  needs_bank: 'Your bank wants you to approve this first, and nothing of it was taken. If your bank\'s page closed, open it again here.',
 };
 const ENDED = ['paid', 'held', 'done', 'declined', 'refused', 'needs_bank', 'void'];
 const CARD_STATUS = { status: 409, code: 'CARD_STATUS_ONLY', message: "We can't confirm this card change. Check the visit before doing anything else." };
