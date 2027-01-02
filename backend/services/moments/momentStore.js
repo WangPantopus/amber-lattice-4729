@@ -1105,9 +1105,9 @@ async function shownInBox(viewerId, { south, west, north, east }, shared = null,
   const { data, error } = await baseQuery().limit(rowLimit);
   if (error) throw new Error(`Failed to load Moments: ${error.message}`);
   let rawRows = data || [];
-  // If a dense or wide view hit the cap, still include the viewer's own live Moments in view so a newly posted Moment
-  // never vanishes behind global volume.
-  if (viewerId && rawRows.length >= rowLimit) {
+  // If a dense or wide view hit the cap (PostgREST caps a single read at ROWS_PER_READ), still include the viewer's
+  // own live Moments in view so a newly posted Moment never vanishes behind global volume.
+  if (viewerId && rawRows.length >= Math.min(rowLimit, ROWS_PER_READ)) {
     const { data: ownData, error: ownError } = await baseQuery().eq('user_id', viewerId).limit(20);
     if (!ownError && ownData?.length) {
       const seenIds = new Set(rawRows.map((r) => r.id));
@@ -1483,6 +1483,27 @@ async function ownMoments(userId, { businessUserId = null } = {}) {
   return serializeMoments(rows, userId);
 }
 
+/** The caller's own scheduled ("Share later") Moments waiting for their time, soonest first. */
+async function ownScheduledMoments(userId) {
+  const nowIso = new Date().toISOString();
+  const [{ data, error }, underPenName] = await Promise.all([
+    supabaseAdmin.from('Post').select(MOMENT_SELECT)
+      .eq('is_story', true)
+      .eq('user_id', userId)
+      .gt('story_expires_at', nowIso)
+      .is('archived_at', null)
+      .not('post_metadata->moment->>share_at', 'is', null)
+      .order('created_at', { ascending: false })
+      .limit(100),
+    ownUnderPenName(userId),
+  ]);
+  if (error) throw new Error(`Failed to load your scheduled Moments: ${error.message}`);
+  const rows = [...(data || []), ...underPenName].filter((row) => momentState(row) === 'scheduled');
+  if (!rows.length) return [];
+  return (await serializeMoments(rows, userId))
+    .sort((a, b) => String(a.share_at).localeCompare(String(b.share_at)));
+}
+
 /** The caller's own made-up-name Moments that haven't ended. A failed read leaves them out: the list never fails for them. */
 async function ownUnderPenName(userId) {
   try {
@@ -1523,23 +1544,21 @@ async function viewersOf(row, writerId = row.user_id, { signals = false } = {}) 
   if (views.error) throw new Error(`Failed to load viewers: ${views.error.message}`);
   const rows = (views.data || []).filter((v) => v.user_id !== writerId && !blocked.has(v.user_id));
   const viewerIds = rows.map((v) => v.user_id);
-  // The reactions of the viewers listed, asked by their ids: read whole with no limit, the database gave back at most
-  // 1,000 of a Moment's reactions in no order, and a listed viewer's reaction could be among those left out.
-  const likes = { data: await readInBatches(viewerIds, (batch) => supabaseAdmin.from('PostLike').select('user_id, reaction')
-    .eq('post_id', row.id).in('user_id', batch), 'reactions') };
-  const replied = new Set();
-  for (let at = 0; at < viewerIds.length; at += 100) {
-    const { data, error } = await supabaseAdmin.from('ChatMessage').select('user_id')
-      .in('user_id', viewerIds.slice(at, at + 100))
+  // The reactions, chat replies and author rows of the listed viewers don't depend on each other, so read them in parallel.
+  const [likeRows, replyRows, authors] = await Promise.all([
+    readInBatches(viewerIds, (batch) => supabaseAdmin.from('PostLike').select('user_id, reaction')
+      .eq('post_id', row.id).in('user_id', batch), 'reactions'),
+    readInBatches(viewerIds, (batch) => supabaseAdmin.from('ChatMessage').select('user_id')
+      .in('user_id', batch)
       .gte('created_at', row.created_at)
       .eq('deleted', false)
-      .eq('metadata->moment->>id', row.id);
-    if (error) throw new Error(`Failed to load replies: ${error.message}`);
-    for (const message of data || []) replied.add(message.user_id);
-  }
-  const reactions = new Map((likes.data || []).map((l) => [l.user_id, shownReaction(l.reaction)]));
-  const signalOf = new Map((likes.data || []).map((l) => [l.user_id, shownSignal(l.reaction)]));
-  const authors = await loadAuthors(viewerIds);
+      .eq('metadata->moment->>id', row.id)
+      .limit(1000), 'replies'),
+    loadAuthors(viewerIds),
+  ]);
+  const replied = new Set(replyRows.map((message) => message.user_id));
+  const reactions = new Map(likeRows.map((l) => [l.user_id, shownReaction(l.reaction)]));
+  const signalOf = new Map(likeRows.map((l) => [l.user_id, shownSignal(l.reaction)]));
   return {
     count: rows.length,
     viewers: rows.map((v) => ({
@@ -1699,6 +1718,7 @@ function markKept({ kind, source, atHome = false, showArea = false, unplaced = f
  */
 async function checkPostingRules(user, { kind, location, series = null }) {
   const now = Date.now();
+  const needsConnection = location.source !== 'gps' && location.source !== 'capture' && location.source !== 'town';
   if (location.source === 'gps') {
     const fixAt = Date.parse(location.fix_at);
     if (!Number.isFinite(fixAt) || fixAt > now + CLOCK_SKEW_MS || now - fixAt > FIX_MAX_AGE_MS) {
@@ -1706,20 +1726,32 @@ async function checkPostingRules(user, { kind, location, series = null }) {
     }
   } else if (location.source === 'capture') {
     if (kind === 'text') throw fail(400, 'MOMENT_INVALID', 'A text card pins where you are.');
-  } else if (location.source !== 'town' && !(await connectionIds(user.id)).length) {
+  }
+  const { adultStatus } = require('../adultAttestation');
+  const isLaterPart = Boolean(series && series.index > 1);
+  // Connection check, 18+ status and series/daily-limit read are independent: run them in parallel while preserving
+  // the exact error precedence (NO_CONNECTIONS -> adult status -> series/daily limit).
+  const [connections, adult, limitRead] = await Promise.all([
+    needsConnection ? connectionIds(user.id) : null,
+    adultStatus(user.id),
+    isLaterPart
+      ? supabaseAdmin.from('Post').select('id, series:post_metadata->moment->series')
+        .eq('user_id', user.id).eq('is_story', true).eq('post_metadata->moment->series->>id', series.id)
+        .gte('created_at', new Date(now - PARTS_WINDOW_MS).toISOString()).limit(MAX_PARTS * 2)
+      : supabaseAdmin.from('Post').select('id, series:post_metadata->moment->series')
+        .eq('user_id', user.id).eq('is_story', true).gte('created_at', new Date(now - 24 * HOUR_MS).toISOString())
+        .limit(DAILY_LIMIT * MAX_PARTS + 1),
+  ]);
+  if (needsConnection && !connections.length) {
     // No location: only connections see it, so it needs one.
     throw fail(422, 'NO_CONNECTIONS', 'A Moment with no location goes only to your connections. Add a connection first.');
   }
-  const { adultStatus } = require('../adultAttestation');
-  const adult = await adultStatus(user.id);
   if (adult.ineligible) throw fail(403, 'AGE_NOT_ELIGIBLE', 'Moments are for people 18 and older.');
   if (!adult.attestedAt) throw fail(403, 'ADULT_CONFIRM_REQUIRED', 'Confirm you are 18 or older to post Moments.');
   // A long video's parts count as the one post they are: the first part is checked against the day's limit, and a
   // later part needs that first part, made by the same account a little while ago.
-  if (series && series.index > 1) {
-    const { data: parts, error: partsError } = await supabaseAdmin.from('Post').select('id, series:post_metadata->moment->series')
-      .eq('user_id', user.id).eq('is_story', true).eq('post_metadata->moment->series->>id', series.id)
-      .gte('created_at', new Date(now - PARTS_WINDOW_MS).toISOString()).limit(MAX_PARTS * 2);
+  if (isLaterPart) {
+    const { data: parts, error: partsError } = limitRead;
     if (partsError) throw new Error(`Failed to read the video's parts: ${partsError.message}`);
     const made = (parts || []).map((part) => Number(part.series?.index));
     if (!made.includes(1) || made.includes(series.index) || made.length >= MAX_PARTS) {
@@ -1727,9 +1759,7 @@ async function checkPostingRules(user, { kind, location, series = null }) {
     }
     return;
   }
-  const { data: today, error } = await supabaseAdmin.from('Post').select('id, series:post_metadata->moment->series')
-    .eq('user_id', user.id).eq('is_story', true).gte('created_at', new Date(now - 24 * HOUR_MS).toISOString())
-    .limit(DAILY_LIMIT * MAX_PARTS + 1);
+  const { data: today, error } = limitRead;
   if (error) throw new Error(`Failed to count Moments: ${error.message}`);
   const count = (today || []).filter((post) => !(Number(post.series?.index) > 1)).length;
   if (count >= DAILY_LIMIT) {
@@ -1999,7 +2029,7 @@ async function deleteMoment(row) {
 module.exports = {
   KINDS, HOURS, MAX_HOURS, LONG_MAX_HOURS, validHours, storedHours, answeredEnd, BACKGROUNDS, AUDIENCES, DAILY_LIMIT, MAX_PARTS, PARTS_WINDOW_MS, HOUR_MS, MOMENT_SELECT,
   fail, meta, hasEnded, momentState, isScheduled, isPublished, sealedFor, shownAt, displayedPoint, viewerContext, canSee, loadAuthors, loadMoment,
-  serializeMoments, reportedIds, openMoment, openMomentSignedOut, openMoments, mapRings, unplacedRings, peopleRings, MAX_PEOPLE, connectionIds, unseenPeople, wentLiveAt, ownMoments, viewersOf,
+  serializeMoments, reportedIds, openMoment, openMomentSignedOut, openMoments, mapRings, unplacedRings, peopleRings, MAX_PEOPLE, connectionIds, unseenPeople, wentLiveAt, ownMoments, ownScheduledMoments, viewersOf,
   EDIT_WINDOW_MS, editableUntil,
   newMomentRow, takenAtShown, shownAltitude, markKept, heightsOn, floatOn, skyOn, reinventedOn, REINVENTED_OFF, reinventedOff, isFloating, HEIGHTS_FLAG, FLOAT_FLAG, SKY_FLAG, REINVENTED_FLAG, checkPostingRules, insertMoment, updateMoment, changeMoment, goLive, hold, holdIfReported, releaseIfReviewed,
   filesHeld, removeFilesUnlessHeld, purgeFiles, deleteMoment,

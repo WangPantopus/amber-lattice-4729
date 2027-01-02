@@ -672,60 +672,66 @@ function applyMuteHideFilters(posts, filters, surface, viewerUserId = null) {
 // Enrichment (like / save status)
 // ---------------------------------------------------------------------------
 
+// Run an `.in(...)` read in batches of IDS_PER_READ so large map/feed pages never hit HTTP 414 URI-Too-Long.
+async function queryInBatches(ids, build) {
+  if (!ids.length) return { data: [], error: null };
+  if (ids.length <= IDS_PER_READ) return build(ids);
+  const pages = await Promise.all(idBatches(ids).map((batch) => build(batch)));
+  const failed = pages.find((page) => page?.error);
+  if (failed) return { data: null, error: failed.error };
+  return { data: pages.flatMap((page) => page?.data || []), error: null };
+}
+
 // The viewer's like, save and repost rows for these posts.
 function loadUserStatusRows(posts, userId) {
   const postIds = posts.map(p => p.id);
   // Which of the viewer's own posts they pinned to their profile (PRF SRV-3), for their Pin / Unpin menu item.
   const ownIds = userId ? posts.filter(p => p.user_id === userId).map(p => p.id) : [];
   return Promise.all([
-    supabaseAdmin.from('PostLike').select('post_id, reaction').eq('user_id', userId).in('post_id', postIds),
-    supabaseAdmin.from('PostSave').select('post_id').eq('user_id', userId).in('post_id', postIds),
-    supabaseAdmin.from('PostShare').select('post_id').eq('user_id', userId).eq('share_type', 'repost').in('post_id', postIds),
+    queryInBatches(postIds, (batch) => supabaseAdmin.from('PostLike').select('post_id, reaction').eq('user_id', userId).in('post_id', batch)),
+    queryInBatches(postIds, (batch) => supabaseAdmin.from('PostSave').select('post_id').eq('user_id', userId).in('post_id', batch)),
+    queryInBatches(postIds, (batch) => supabaseAdmin.from('PostShare').select('post_id').eq('user_id', userId).eq('share_type', 'repost').in('post_id', batch)),
     ownIds.length
-      ? supabaseAdmin.from('Post').select('id').in('id', ownIds).not('profile_pinned_at', 'is', null)
+      ? queryInBatches(ownIds, (batch) => supabaseAdmin.from('Post').select('id').in('id', batch).not('profile_pinned_at', 'is', null))
       : Promise.resolve({ data: [] }),
   ]);
+}
+
+// Reads `post_reaction_counts` once and derives emoji reaction summaries (and signal summaries when requested)
+// from the same rows, eliminating duplicate sequential/racing RPC calls for `pulse_reinvented` viewers.
+async function loadReactionAndSignalSummaries(posts, includeSignals = false) {
+  const reactions = new Map();
+  const signals = includeSignals ? new Map() : null;
+  const ids = posts.filter((post) => Number(post.like_count) > 0).map((post) => post.id);
+  if (!ids.length) return { reactions, signals };
+  const { data, error } = await require('./pulse/reactionRows').reactionRows(ids);
+  if (error) {
+    logger.warn('Post reaction counts unavailable', { error: error.message, posts: ids.length });
+    return { reactions, signals };
+  }
+  const rowsByPost = new Map();
+  for (const row of Array.isArray(data) ? data : []) {
+    if (!rowsByPost.has(row.post_id)) rowsByPost.set(row.post_id, []);
+    rowsByPost.get(row.post_id).push(row);
+  }
+  for (const [postId, rows] of rowsByPost) {
+    reactions.set(postId, reactionSummary(rows));
+    if (signals) signals.set(postId, signalSummary(rows));
+  }
+  return { reactions, signals };
 }
 
 // Each post's reactions as [{ reaction, count }], the most used emoji first (utils/postReaction.js), by post id. Only
 // posts someone reacted to are read. A failed read leaves the counts out (the apps then show like_count as 👍)
 // rather than failing the page.
 async function loadReactionSummaries(posts) {
-  const summaries = new Map();
-  const ids = posts.filter((post) => Number(post.like_count) > 0).map((post) => post.id);
-  if (!ids.length) return summaries;
-  const { data, error } = await require('./pulse/reactionRows').reactionRows(ids);
-  if (error) {
-    logger.warn('Post reaction counts unavailable', { error: error.message, posts: ids.length });
-    return summaries;
-  }
-  const rowsByPost = new Map();
-  for (const row of Array.isArray(data) ? data : []) {
-    if (!rowsByPost.has(row.post_id)) rowsByPost.set(row.post_id, []);
-    rowsByPost.get(row.post_id).push(row);
-  }
-  for (const [postId, rows] of rowsByPost) summaries.set(postId, reactionSummary(rows));
-  return summaries;
+  return (await loadReactionAndSignalSummaries(posts, false)).reactions;
 }
 
 // Pulse, reinvented: each post's reactions as [{ signal, count }] (utils/postReaction.js signalSummary), read only
 // for a viewer with `pulse_reinvented` on. A failed read leaves them out, as loadReactionSummaries does.
 async function loadSignalSummaries(posts) {
-  const summaries = new Map();
-  const ids = posts.filter((post) => Number(post.like_count) > 0).map((post) => post.id);
-  if (!ids.length) return summaries;
-  const { data, error } = await require('./pulse/reactionRows').reactionRows(ids);
-  if (error) {
-    logger.warn('Post signal counts unavailable', { error: error.message, posts: ids.length });
-    return summaries;
-  }
-  const rowsByPost = new Map();
-  for (const row of Array.isArray(data) ? data : []) {
-    if (!rowsByPost.has(row.post_id)) rowsByPost.set(row.post_id, []);
-    rowsByPost.get(row.post_id).push(row);
-  }
-  for (const [postId, rows] of rowsByPost) summaries.set(postId, signalSummary(rows));
-  return summaries;
+  return (await loadReactionAndSignalSummaries(posts, true)).signals;
 }
 
 /** Whether `pulse_reinvented` is on for this viewer (read where the Moments read it; signed out: off). */
@@ -740,16 +746,18 @@ function reinventedFor(userId) {
 async function enrichWithUserStatus(posts, userId, embedsRead = null) {
   if (!posts.length) return posts;
   await refreshSkyEverywhere();
-  // The matched businesses' state, the reaction counts and the viewer's likes, saves and reposts don't depend on each
-  // other. The creators and homes of posts read without them (loadPostEmbeds) arrive before the privacy pass below.
-  const [[{ data: likes }, { data: saves }, { data: reposts }, { data: pinned }], reactionSummaries, , , signalSummaries] = await Promise.all([
+  // The matched businesses' state, the reaction/signal counts and the viewer's likes, saves and reposts don't depend on
+  // each other. The creators and homes of posts read without them (loadPostEmbeds) arrive before the privacy pass below.
+  const [[{ data: likes }, { data: saves }, { data: reposts }, { data: pinned }], reactionRead, , , isReinvented] = await Promise.all([
     loadUserStatusRows(posts, userId),
-    loadReactionSummaries(posts),
+    loadReactionAndSignalSummaries(posts, Boolean(userId)),
     dropUnpublishedMatches(posts),
     embedsRead,
-    // The five signals, only for a viewer with the switch on (null otherwise: nothing is added below).
-    reinventedFor(userId).then((on) => (on ? loadSignalSummaries(posts) : null)),
+    reinventedFor(userId),
   ]);
+  const reactionSummaries = reactionRead.reactions;
+  // The five signals, only for a viewer with the switch on (null otherwise: nothing is added below).
+  const signalSummaries = isReinvented ? reactionRead.signals : null;
   // The viewer's own reaction on each post they reacted to (a mark from before emoji reactions shows as 👍).
   const viewerReactions = new Map((likes || []).map(r => [r.post_id, shownReaction(r.reaction)]));
   const viewerSignals = signalSummaries ? new Map((likes || []).map(r => [r.post_id, shownSignal(r.reaction)])) : null;
@@ -816,7 +824,7 @@ const businessIdOfPost = (post) => post.business_id || post.business_author_id |
 async function loadBusinessAuthors(ids) {
   try {
     const [{ data, error }, hidden] = await Promise.all([
-      supabaseAdmin.from('User').select('id, username, name, profile_picture_url').in('id', ids).eq('account_type', 'business'),
+      queryInBatches(ids, (batch) => supabaseAdmin.from('User').select('id, username, name, profile_picture_url').in('id', batch).eq('account_type', 'business')),
       unpublishedBusinessIds(ids),
     ]);
     if (error) throw error;
@@ -827,9 +835,9 @@ async function loadBusinessAuthors(ids) {
   }
 }
 
-// The persona, local profile and user rows of these posts' authors, and the businesses of business posts.
-// Every post but a persona's or a business's is credited to the person who wrote it, a Home post included.
-function loadIdentityAuthorRows(posts) {
+// Starts reading persona, local profile, user and business rows for these posts; also exposes the local User read
+// so enrichPostsForViewer's loadPostEmbeds can reuse those rows instead of querying User twice for the same ids.
+function startIdentityAuthorRows(posts) {
   const personaIds = [...new Set(posts
     .filter(p => p.identity_context_type === 'persona' && p.identity_context_id)
     .map(p => p.identity_context_id))];
@@ -839,18 +847,28 @@ function loadIdentityAuthorRows(posts) {
     .filter(Boolean))];
   const businessIds = [...new Set(posts.filter(isBusinessPost).map(businessIdOfPost).filter(Boolean).map(String))];
 
-  return Promise.all([
+  const localUserPromise = localUserIds.length
+    ? queryInBatches(localUserIds, (batch) => supabaseAdmin.from('User').select(LOCAL_AUTHOR_USER_SELECT).in('id', batch))
+    : Promise.resolve({ data: [] });
+
+  const promise = Promise.all([
     personaIds.length
-      ? supabaseAdmin.from('PublicPersona').select('*').in('id', personaIds)
+      ? queryInBatches(personaIds, (batch) => supabaseAdmin.from('PublicPersona').select('*').in('id', batch))
       : Promise.resolve({ data: [] }),
     localUserIds.length
-      ? supabaseAdmin.from('LocalProfile').select('*').in('user_id', localUserIds)
+      ? queryInBatches(localUserIds, (batch) => supabaseAdmin.from('LocalProfile').select('*').in('user_id', batch))
       : Promise.resolve({ data: [] }),
-    localUserIds.length
-      ? supabaseAdmin.from('User').select(LOCAL_AUTHOR_USER_SELECT).in('id', localUserIds)
-      : Promise.resolve({ data: [] }),
+    localUserPromise,
     businessIds.length ? loadBusinessAuthors(businessIds) : Promise.resolve(new Map()),
   ]);
+
+  return { promise, localUserIds, localUserPromise };
+}
+
+// The persona, local profile and user rows of these posts' authors, and the businesses of business posts.
+// Every post but a persona's or a business's is credited to the person who wrote it, a Home post included.
+function loadIdentityAuthorRows(posts) {
+  return startIdentityAuthorRows(posts).promise;
 }
 
 // `authorRows` is loadIdentityAuthorRows' result when the caller has already read it.
@@ -960,30 +978,49 @@ async function enrichFeedPosts(posts, userId) {
 }
 
 async function enrichPostsForViewer(posts, userId) {
-  const embedsRead = loadPostEmbeds(posts);
+  const authorReads = startIdentityAuthorRows(posts);
+  const embedsRead = loadPostEmbeds(posts, authorReads);
   const [withStatus, authorRows] = await Promise.all([
     enrichWithUserStatus(posts, userId, embedsRead),
-    loadIdentityAuthorRows(posts),
+    authorReads.promise,
     embedsRead,
   ]);
   return attachIdentityAuthors(withStatus, userId, authorRows);
 }
 
+function projectSafeCreatorRow(row) {
+  return {
+    id: row.id,
+    username: row.username,
+    profile_picture_url: row.profile_picture_url,
+    account_type: row.account_type,
+    verified: row.verified,
+    bio: row.bio,
+  };
+}
+
 // The creator and home of each post read without them (FEED_POST_COLUMNS), by id, as the embeds would have given them:
 // the creator through the same serializer wall, the home as (id, address, city). A failed read fails the request, as a
 // failed Post read does: a Home post's place label depends on its home's city.
-async function loadPostEmbeds(posts) {
+async function loadPostEmbeds(posts, sharedAuthorReads = null) {
   const pending = posts.filter((post) => post[EMBEDS_TO_LOAD]);
   if (!pending.length) return;
   const userIds = [...new Set(pending.map((post) => post.user_id).filter(Boolean))];
   const homeIds = [...new Set(pending.map((post) => post.home_id).filter(Boolean))];
-  const [users, homes] = await Promise.all([
-    userIds.length ? supabaseAdmin.from('User').select(SAFE_CREATOR_SELECT).in('id', userIds) : { data: [] },
-    homeIds.length ? supabaseAdmin.from('Home').select('id, address, city').in('id', homeIds) : { data: [] },
+  const sharedIds = sharedAuthorReads ? new Set(sharedAuthorReads.localUserIds.map(String)) : null;
+  const needsShared = Boolean(sharedIds && userIds.some((id) => sharedIds.has(String(id))));
+  const extraUserIds = sharedIds ? userIds.filter((id) => !sharedIds.has(String(id))) : userIds;
+  const [sharedUsers, extraUsers, homes] = await Promise.all([
+    needsShared ? sharedAuthorReads.localUserPromise : { data: [] },
+    extraUserIds.length ? queryInBatches(extraUserIds, (batch) => supabaseAdmin.from('User').select(SAFE_CREATOR_SELECT).in('id', batch)) : { data: [] },
+    homeIds.length ? queryInBatches(homeIds, (batch) => supabaseAdmin.from('Home').select('id, address, city').in('id', batch)) : { data: [] },
   ]);
-  if (users.error) throw new Error(`Failed to load post authors: ${users.error.message}`);
+  if (needsShared && sharedUsers.error) throw new Error(`Failed to load post authors: ${sharedUsers.error.message}`);
+  if (extraUsers.error) throw new Error(`Failed to load post authors: ${extraUsers.error.message}`);
   if (homes.error) throw new Error(`Failed to load post homes: ${homes.error.message}`);
-  const userById = new Map((users.data || []).map((row) => [row.id, row]));
+  const userById = new Map();
+  for (const row of sharedUsers.data || []) userById.set(row.id, projectSafeCreatorRow(row));
+  for (const row of extraUsers.data || []) userById.set(row.id, row);
   const homeById = new Map((homes.data || []).map((row) => [row.id, row]));
   for (const post of pending) {
     const creator = userById.get(post.user_id);
@@ -1004,7 +1041,7 @@ async function attachQuotedPosts(posts, userId) {
   const originals = new Map();
   try {
     const [{ data, error }, filters] = await Promise.all([
-      onlyShownPosts(supabaseAdmin.from('Post').select(FEED_POST_SELECT).in('id', ids).is('archived_at', null)),
+      queryInBatches(ids, (batch) => onlyShownPosts(supabaseAdmin.from('Post').select(FEED_POST_SELECT).in('id', batch).is('archived_at', null))),
       getMuteAndHideFilters(userId),
     ]);
     if (error) throw error;
@@ -2853,6 +2890,7 @@ module.exports = {
   attachQuotedPosts,
   loadReactionSummaries,
   loadSignalSummaries,
+  loadReactionAndSignalSummaries,
   reinventedFor,
   applyPostLocationPrivacy,
   // Where everyone but its author is shown a post (Pulse, reinvented's search index, services/pulse/searchIndex.js).

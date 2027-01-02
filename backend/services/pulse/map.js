@@ -82,10 +82,11 @@ function knownGoing(userId) {
   return async (plans) => {
     const { people, ids } = await read;
     if (ids) return ids;
-    const { data, error } = await supabaseAdmin.from('PlanRequest').select('post_id, user_id')
-      .in('post_id', plans.map((plan) => plan.post_id)).eq('status', 'accepted');
-    if (error) throw new Error(`Failed to load who is going: ${error.message}`);
-    return new Set((data || []).filter((row) => people.has(String(row.user_id))).map((row) => row.post_id));
+    const planIds = [...new Set((plans || []).map((plan) => plan.post_id).filter(Boolean))];
+    if (!planIds.length) return new Set();
+    const data = await store.readInBatches(planIds, (batch) => supabaseAdmin.from('PlanRequest')
+      .select('post_id, user_id').in('post_id', batch).eq('status', 'accepted').limit(1000), 'who is going');
+    return new Set(data.filter((row) => people.has(String(row.user_id))).map((row) => row.post_id));
   };
 }
 
@@ -175,9 +176,9 @@ function markOf(post) {
  * tests, marks by the posts' (Heads-ups always), tickets by `kinds` and the `room` state (a pin says nothing of who hosts
  * or when it was made, so `from` and `since` leave tickets as Plans shows them).
  */
-async function filtered(answer, userId, filters) {
+async function filtered(answer, userId, filters, { preloadedConnections = null } = {}) {
   const people = filters.from === 'connections'
-    ? new Set([String(userId), ...(await store.connectionIds(userId)).map(String)])
+    ? new Set([String(userId), ...(preloadedConnections ?? await store.connectionIds(userId)).map(String)])
     : null;
   const tests = filtersOf.testsFor(filters, { chips: list.CHIPS, people, forMap: true, self: userId });
   const after = (at) => tests.since == null || Date.parse(at || '') > tests.since;
@@ -242,7 +243,7 @@ function balanceMarks(marks, box, max, userId) {
 }
 
 /** GET /api/reinvented/map for `user` (CONTRACT 6b). `box` is checked by the route. */
-async function mapFor(user, box, { time = 'live', filters = null } = {}) {
+async function mapFor(user, box, { time = 'live', filters = null, lite = false } = {}) {
   const userId = user.id;
   const forward = FORWARD.includes(time);
   const rule = ruleFor(time, box);
@@ -254,7 +255,7 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
   const wide = box.north - box.south > store.MAX_MAP_SPAN_DEGREES || box.east - box.west > store.MAX_MAP_SPAN_DEGREES;
   const wantsPosts = !filters?.kinds || filters.kinds.some((name) => list.CHIPS[name]?.posts);
   const wantsMoments = !forward && (!filters?.kinds || filters.kinds.includes('live')) && !filters?.state;
-  const wantsTickets = (!filters?.kinds || filters.kinds.includes('plans'))
+  const wantsTickets = !lite && (!filters?.kinds || filters.kinds.includes('plans'))
     && (!filters?.state || filters.state.includes('room'));
   const connectionsOnly = filters?.shared === 'connections';
   const postOpts = {
@@ -263,18 +264,19 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
     ...(forward ? { postType: 'event' } : {}),
     ...(!forward && rule.since != null ? { createdAfter: new Date(rule.since - 60000).toISOString() } : {}),
   };
-  const [rings, postFeed, tickets, spots, heights, float, stamps, kept] = await Promise.all([
+  const [rings, postFeed, tickets, spots, heights, float, stamps, kept, filterConnections] = await Promise.all([
     wantsMoments ? store.mapRings(userId, box, { keep: ringKeep, allowWide: true }) : [],
     // Read Place + readable Connections posts in one shared enrichment pass (skipping when filters exclude posts).
     wantsPosts ? feedService.getCombinedMapFeed(postOpts) : { posts: [], capped: false },
     wantsTickets ? orEmpty(ticketsFor(user, box, time), 'map_tickets') : [],
     // Guess spots are live Moments, like the rings: none on forward times, wide views, or connections-only.
-    wantsMoments && !wide && !connectionsOnly ? orEmpty(momentGuess.guessSpotsIn(userId, box), 'map_guess_spots') : [],
-    store.heightsOn(user),
-    store.floatOn(user),
+    !lite && wantsMoments && !wide && !connectionsOnly ? orEmpty(momentGuess.guessSpotsIn(userId, box), 'map_guess_spots') : [],
+    lite ? false : store.heightsOn(user),
+    lite ? false : store.floatOn(user),
     // A post made in the Studio shows its stamps (CONTRACT 6d), read alongside; a failed read only leaves them off.
-    wantsPosts && !forward ? orEmpty(postStudio.stampsInBox(box), 'map_stamps', new Map()) : new Map(),
-    wantsMoments ? orEmpty(keptIn(userId, box, rule), 'map_kept') : [],
+    !lite && wantsPosts && !forward ? orEmpty(postStudio.stampsInBox(box), 'map_stamps', new Map()) : new Map(),
+    !lite && wantsMoments ? orEmpty(keptIn(userId, box, rule), 'map_kept') : [],
+    filters?.from === 'connections' ? store.connectionIds(userId) : null,
   ]);
   // Posts within the time (Live: the last 24 hours; Tonight and the weekend: events on then), Heads-ups like any other.
   const stamped = postStudio.withStamps(postFeed.posts, stamps);
@@ -304,7 +306,7 @@ async function mapFor(user, box, { time = 'live', filters = null } = {}) {
     float_on: float,
   };
   if (!filters) return answer;
-  const narrowed = await filtered(answer, userId, filters);
+  const narrowed = await filtered(answer, userId, filters, { preloadedConnections: filterConnections });
   return { ...narrowed, marks: trimMarks(narrowed.marks) };
 }
 
@@ -326,9 +328,7 @@ async function emptyFor(user, { time = 'live', filters = null } = {}) {
  */
 async function waitingToShare(user) {
   if (!(await store.skyOn(user))) return [];
-  return (await store.ownMoments(user.id))
-    .filter((moment) => moment.state === 'scheduled')
-    .sort((a, b) => String(a.share_at).localeCompare(String(b.share_at)));
+  return store.ownScheduledMoments(user.id);
 }
 
 /**
