@@ -343,7 +343,7 @@ struct CrewDayMoneyCard: View {
         [
             ("Collected from homes", money.collectedCents), ("On its way to you", money.awaitingPayoutCents),
             ("Paid out to you", money.paidOutCents), ("In review", money.inReviewCents),
-            ("Paused with support", money.pausedCents), ("Not on the route yet", money.cardProblemCents),
+            ("Paused with support", money.pausedCents), ("Not on the route yet", money.offRouteCents),
             ("Refunded", money.refundedCents)
         ]
         .filter { $0.1 > 0 }

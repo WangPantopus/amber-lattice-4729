@@ -31,7 +31,8 @@ struct CrewDayRouteTimeDTO: Decodable, Hashable {
     @Kept var freeText: String
     /// In place of the free time where the homes left don't fit any more.
     @KeptPart var shortText: String?
-    @Kept var cardsText: String
+    /// Nil where how many cards hold isn't said.
+    @KeptPart var cardsText: String?
     @KeptPart var newHomesText: String?
     @KeptPart var note: String?
 

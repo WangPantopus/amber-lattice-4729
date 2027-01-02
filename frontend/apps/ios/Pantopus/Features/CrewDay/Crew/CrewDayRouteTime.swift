@@ -51,7 +51,8 @@ struct CrewDayRouteTime: View {
 
     private var rows: [CrewDayRows.Row] {
         let more = takesHomes ? time.newHomesText : nil
-        return (showsCards ? [.init(label: "Cards held", value: time.cardsText)] : [])
+        let cards = showsCards ? time.cardsText.flatMap { $0.isEmpty ? nil : $0 } : nil
+        return (cards.map { [.init(label: "Cards held", value: $0)] } ?? [])
             + (more.map { [.init(label: "New homes", value: $0)] } ?? [])
     }
 

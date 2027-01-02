@@ -22,7 +22,8 @@ struct CrewDayFormSections: View {
             FormFieldGroup("The work") {
                 CrewDayPicker(
                     label: "Service",
-                    choices: list.services.map { ($0.key, $0.label) },
+                    hint: list.services.first { $0.key == model.draft.service }?.closedText,
+                    choices: list.services.map { ($0.key, $0.formLabel ?? $0.label) },
                     selection: Binding(get: { model.draft.service }, set: { model.pick(service: $0) }),
                     identifier: "crewDay.form.service"
                 )

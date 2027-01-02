@@ -46,6 +46,7 @@ extension CrewDayFormModel {
         guard !names.isEmpty || teamToSend != nil else { return }
         var body = CrewDayEditBody(fields: fields.keeping(saved.editableFields.filter(names.contains)))
         body.version = saved.form.version
+        body.hasPickedPlaces = hasPickedPlaces && body.fields.capacity != nil
         do {
             let _: CrewDayDetailAnswer = try await sendOnceChecked(CrewDayCrewEndpoints.edit(day: day, body))
         } catch {

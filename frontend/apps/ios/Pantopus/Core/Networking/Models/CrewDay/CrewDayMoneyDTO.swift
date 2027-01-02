@@ -28,7 +28,9 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
     @Kept var inReviewCents: Int
     @Kept var pausedCents: Int
     @Kept var refundedCents: Int
-    @Kept var cardProblemCents: Int
+    /// What homes pay that aren't on the route yet: in no sum above. An older server has it under a card's name.
+    @KeptPart private var offRoute: Int?
+    @Kept private var cardProblemCents: Int
     /// Counted in `homes` and in no sum: their work stopped, and no price for it is agreed yet.
     @Kept var stoppedHomes: Int
     /// Homes that moved to another date are in no sum until their work is done; nil where there is none.
@@ -36,6 +38,10 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
 
     struct Moved: Decodable, Hashable {
         @KeptPart var text: String?
+    }
+
+    var offRouteCents: Int {
+        offRoute ?? cardProblemCents
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -53,6 +59,7 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
         case inReviewCents = "in_review_cents"
         case pausedCents = "paused_cents"
         case refundedCents = "refunded_cents"
+        case offRoute = "off_route_cents"
         case cardProblemCents = "card_problem_cents"
         case stoppedHomes = "stopped_homes"
     }

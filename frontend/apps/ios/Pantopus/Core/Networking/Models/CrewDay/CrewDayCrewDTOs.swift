@@ -67,10 +67,20 @@ struct CrewDayListDTO: Decodable, Hashable {
     struct Service: Decodable, Hashable, Identifiable {
         @Kept var key: String
         @Kept var label: String
+        /// The name in the crew's own list, which also says that no such day can open yet. Homes read `label`.
+        @KeptPart var formLabel: String?
+        /// Why no day of this kind can open now.
+        @KeptPart var closedText: String?
         @Kept var included: [String]
 
         var id: String {
             key
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case key, label, included
+            case formLabel = "form_label"
+            case closedText = "closed_text"
         }
     }
 
@@ -332,7 +342,9 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         @Kept var date: String
         @Kept var dateText: String
         @KeptList var stops: [CrewDayHomeDTO]
-        @KeptList var offRoute: [CrewDayHomeDTO]
+        /// The homes that aren't on it yet, never why. An older server has them in `off_route` alone, a newer one in both.
+        @KeptPart private var notOnRoute: [CrewDayHomeDTO]?
+        @KeptList private var listedOff: [CrewDayHomeDTO]
         @Kept var done: Int
         @Kept var total: Int
         /// None on a day that doesn't say how long a home takes.
@@ -342,10 +354,15 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
             date
         }
 
+        var offRoute: [CrewDayHomeDTO] {
+            notOnRoute ?? listedOff
+        }
+
         private enum CodingKeys: String, CodingKey {
             case date, stops, done, total, time
             case dateText = "date_text"
-            case offRoute = "off_route"
+            case notOnRoute = "not_on_route"
+            case listedOff = "off_route"
         }
     }
 
