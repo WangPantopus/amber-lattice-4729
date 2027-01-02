@@ -637,8 +637,9 @@ async function calendar(offerId, userId) {
 
 /** Another team of the crew can go than the one it offered: from here on the offer is that team's. */
 const whoGoes = (read, { team_id: teamId } = {}) => (teams.on() && teamId ? { ...read, offer: { ...read.offer, team_id: String(teamId).toLowerCase() } } : read);
-/** POST /offers/:id/confirm { discoverable? }: the crew's yes. Only now a day opens, at the terms it offered. `ahead`: it was given beforehand (./yesAhead.js), and is recorded as that, never as a tap. */
-async function confirm(offerId, userId, body = {}, { ahead = null } = {}) {
+/** POST /offers/:id/confirm { discoverable? }: the crew's yes. Only now a day opens, at the terms it offered. `ahead`: it was given beforehand (./yesAhead.js), and is recorded as that, never as a tap. `tapped`: the reservation whose home
+ * opened it in its own tap. At `night` that home alone hears at once, and the clock tells everybody else in the morning. */
+async function confirm(offerId, userId, body = {}, { ahead = null, tapped = null, night = false } = {}) {
   const { offer, request } = whoGoes(await forCrew(offerId, userId), body);
   if (offer.status === 'opened' && offer.crew_day_id) return offer.crew_day_id;
   // In a pool the crew opens its day by itself; nobody chose it for the others.
@@ -660,7 +661,7 @@ async function confirm(offerId, userId, body = {}, { ahead = null } = {}) {
   await require('./insured').must(offer.business_user_id, offer.service_date, 'offer');
   if (pilot.takesPart(offer.business_user_id)) await require('./duty').must(request, offer.service_date, 'crew', 'offer');
   // A yes from beforehand has to be there still, in this very step: whoever took it back is first. What opened by it says so from here on.
-  const taken = await move(offer, [from], { status: 'opened', ...(ahead ? { worth: { ...offer.worth, yes_ahead: { ...ahead, opened: nowIso() } } } : {}) }, (q) => {
+  const taken = await move(offer, [from], { status: 'opened', ...(ahead ? { worth: { ...offer.worth, yes_ahead: { ...ahead, opened: nowIso(), ...(night ? { night: true } : {}) } } } : {}) }, (q) => {
     const open = q.gt(from === 'pending' ? 'expires_at' : 'confirm_by', nowIso());
     return ahead ? open.eq('worth->yes_ahead->>id', ahead.id).eq('worth->yes_ahead->>used', ahead.used) : open;
   });
@@ -680,8 +681,8 @@ async function confirm(offerId, userId, body = {}, { ahead = null } = {}) {
   }
   await finish(taken, request, day, ahead);
   // Who reserved this day before it was open has its visit now, and isn't asked to confirm anything.
-  if (pooled) await require('./reservations').takeAll({ ...taken, crew_day_id: day.id }, day).catch((err) => logger.warn('crewDay.reservations_later', { offerId: offer.id, error: err.message }));
-  if (pooled) await tellPool(taken, request, day).catch((err) => logger.warn('crewDay.pool_not_told', { offerId: offer.id, error: err.message }));
+  if (pooled) await require('./reservations').takeAll({ ...taken, crew_day_id: day.id }, day, { tapped }).catch((err) => logger.warn('crewDay.reservations_later', { offerId: offer.id, error: err.message }));
+  if (pooled && !night) await tellPool(taken, request, day).catch((err) => logger.warn('crewDay.pool_not_told', { offerId: offer.id, error: err.message }));
   return day.id;
 }
 
@@ -871,4 +872,4 @@ async function run() {
   return result;
 }
 
-module.exports = { dayThatGoes, finish, forCrew, load, move, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
+module.exports = { dayThatGoes, finish, tellPool, forCrew, load, move, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };

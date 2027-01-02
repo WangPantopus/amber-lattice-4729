@@ -59,7 +59,10 @@ const membersOf = async (offer) => (await reservations().waitingFor(offer.id)).f
 const sumOf = async (offer) => { const members = await membersOf(offer); return { cents: sum(members, ({ option }) => option.price_cents), charges: members.length }; };
 /** The time that runs on from `now`: a long run of the clock doesn't stay at the minute it began. */
 const runningFrom = (now) => { const from = Date.now(); return () => new Date(now.getTime() + Date.now() - from); };
-const isStaffed = (now, timezone) => { const { hour } = DateTime.fromJSDate(now).setZone(timezone); return hour >= ASKED.from && hour < ASKED.to; };
+const hourOf = (now, timezone) => DateTime.fromJSDate(now).setZone(timezone).hour;
+const isStaffed = (now, timezone) => hourOf(now, timezone) >= ASKED.from && hourOf(now, timezone) < ASKED.to;
+/** Whether people may be told of something that they didn't just do themselves. At night it waits for the morning. */
+const mayHear = (now, timezone) => hourOf(now, timezone) >= ASKED.from && hourOf(now, timezone) < LAST_HOUR;
 
 /** What the crew read, in a few letters: another home, another work or another sum is another group. */
 const versionOf = (members) => crypto.createHash('sha256').update(JSON.stringify(members.map(({ reservation, option }) => [reservation.id, option.id, option.price_cents, option.consent_at]).sort())).digest('hex').slice(0, 16);
@@ -75,10 +78,22 @@ async function quietCrews(requestIds) {
 
 /** Whether this offer could go to its crew now, with time to answer and for homes to be served. */
 async function canBeAsked(offer, asked, quiet, now, tapped) {
-  const { timezone } = asked;
-  if (offers().standing(offer) !== 'pending' || quiet.has(String(offer.business_user_id)) || !(isStaffed(now, timezone) || (tapped && require('./yesAhead').atOnce(offer, asked))) || offers().lacksDuty(offer, asked)) return false;
-  if (!offers().fits(offer, timezone, offers().confirmBy(now, timezone))) return false;
+  if (offers().standing(offer) !== 'pending' || quiet.has(String(offer.business_user_id))) return false;
+  return isStaffed(now, asked.timezone) ? hasTime(offer, asked, now) : Boolean(tapped) && require('./yesAhead').atOnce(offer, asked, now);
+}
+async function hasTime(offer, asked, at) {
+  if (offers().lacksDuty(offer, asked) || !offers().fits(offer, asked.timezone, offers().confirmBy(at, asked.timezone))) return false;
   return !(await offers().check(offer, asked)).clash;
+}
+/** Whether this crew can still be asked, now or from 8 AM on: only then may a home read that it is. */
+async function stillAsked(offer, asked, now = new Date()) {
+  const here = DateTime.fromJSDate(now).setZone(asked.timezone);
+  const morning = here.set({ hour: ASKED.from, minute: 0, second: 0, millisecond: 0 });
+  const open = isStaffed(now, asked.timezone);
+  const at = open ? here : here < morning ? morning : morning.plus({ days: 1 });
+  // In the morning the clock needs a moment for it.
+  if (Date.parse(offer.expires_at) <= at.plus({ hours: open ? 0 : 1 }).toMillis()) return false;
+  return !(await quietCrews((await pool.street(asked)).map((one) => one.id))).has(String(offer.business_user_id)) && hasTime(offer, asked, at.toJSDate());
 }
 
 // Only the current home of the person who reserved, at the same address.
@@ -134,10 +149,23 @@ async function form(request, now = new Date(), tapped = null) {
   return sent;
 }
 
-/** As it was before these homes were put together. Nobody was told anything. */
+/** As it was before these homes were put together. Nobody was told anything. The offer is first: once its crew's own yes opened the day, its homes are on it and stay. Answers whether the day is open. */
 async function undo(chosen, inIt) {
-  for (const one of inIt) await reservations().back(one, ['assigned']); // eslint-disable-line no-await-in-loop
-  await offers().move(chosen, ['chosen'], { status: 'pending', pooled: false, chosen_at: null, confirm_by: null });
+  const waits = await offers().move(chosen, ['chosen'], { status: 'pending', pooled: false, chosen_at: null, confirm_by: null }, (q) => q.eq('chosen_at', chosen.chosen_at));
+  for (const one of waits ? inIt : []) {
+    /* eslint-disable no-await-in-loop -- eight at most */
+    // The crew can say yes to it again from that moment on, and then these homes are being booked.
+    if ((await offers().load(chosen.id))?.status === 'opened') return true;
+    await reservations().back(one, ['assigned'], { since: one.assigned_at });
+    /* eslint-enable no-await-in-loop */
+  }
+  return (await offers().load(chosen.id))?.status === 'opened';
+}
+/** Whether the crew was told of this group. */
+async function wasSent(offer) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('kind', KINDS.sent).eq('data->>offer_id', String(offer.id)).gte('created_at', offer.chosen_at).limit(1);
+  if (error) throw store.unavailable('groups_sent', error);
+  return data.length > 0;
 }
 /** Asks one crew about these homes, or leaves everything as it was. */
 async function send(offer, asked, members, now, tapped = null) {
@@ -164,11 +192,8 @@ async function send(offer, asked, members, now, tapped = null) {
       logger.info('crewDay.group_without', { offerId: offer.id, reservationId: reservation.id, code: err.code });
     }
   }
-  if (inIt.length < needsOf(offer)) {
-    // Somebody changed in this very moment.
-    await undo(chosen, inIt);
-    return false;
-  }
+  // Somebody changed in this very moment.
+  if (inIt.length < needsOf(offer)) return undo(chosen, inIt);
   // A yes that the crew gave beforehand opens the day now, and the homes hear what they hear after its tap. Else it is asked.
   let [stands, there] = [chosen, inIt];
   if (chosen.worth?.yes_ahead) {
@@ -177,19 +202,13 @@ async function send(offer, asked, members, now, tapped = null) {
     stands = await offers().load(offer.id);
     if (!stands || !isGroup(stands)) return stands?.status === 'opened';
     there = (await membersOf(stands)).map(({ reservation }) => reservation);
-    if (!there.length) return false;
-  }
-  if (night) {
-    // It couldn't open at once. The crew is asked in the morning, as always.
-    await undo(stands, there);
-    return false;
+    // It couldn't open at once: at night the crew is asked in the morning, as always. And of homes that left meanwhile it never heard.
+    if (night || there.length < needsOf(stands)) return undo(stands, there);
   }
   await store.addEvent({ day: asked, actorRole: 'system', kind: KINDS.sent, data: { offer_id: offer.id, business_user_id: offer.business_user_id, homes: there.length }, visibleTo: 'operator' });
-  // Too few by now: the crew has heard that already (homeLeft).
-  if (there.length >= needsOf(stands)) await notices().groupForCrew(asked, stands, 'ready', { homes: there.length }).catch(() => {});
+  await notices().groupForCrew(asked, stands, 'ready', { homes: there.length }).catch(() => {});
   const name = (await store.crewFacts([offer.business_user_id])).get(String(offer.business_user_id))?.name || 'The crew';
-  const knows = new Set(inIt.map((one) => String(one.id)));
-  for (const one of there.filter(({ id }) => knows.has(String(id)))) await notices().reservationAssigned(asked, one, stands, name).catch(() => {}); // eslint-disable-line no-await-in-loop
+  for (const one of there) await notices().reservationAssigned(asked, one, stands, name).catch(() => {}); // eslint-disable-line no-await-in-loop
   return true;
 }
 
@@ -207,6 +226,14 @@ async function withoutBlocked(offer) {
   }
   if (gone) await homeLeft(offer.id);
 }
+/** For a day that opens by a yes given beforehand: only homes without a block that agreed to exactly what this offer says now. */
+async function onlyAgreed(offer) {
+  await withoutBlocked(offer);
+  const other = [];
+  for (const one of await membersOf(offer)) if (!await reservations().agreedTo(offer, one.option)) other.push(one); // eslint-disable-line no-await-in-loop -- eight at most
+  for (const { reservation, option } of other) await reservations().release(reservation, { tell: false, from: ['assigned'], tried: [String(offer.id)], without: option.id }); // eslint-disable-line no-await-in-loop -- hardly ever one
+  if (other.length) await homeLeft(offer.id);
+}
 
 /** A home left this group. Another that agreed to this very offer takes its place, or the crew hears that it is short. */
 async function homeLeft(offerId) {
@@ -215,6 +242,8 @@ async function homeLeft(offerId) {
   const request = await store.getDay(offer.request_id, { kind: 'request' });
   let members = await membersOf(offer);
   let replaced = false;
+  // While a yes from beforehand is being used, the crew and the homes haven't heard of this group: whoever put it together goes on (send).
+  const untold = Boolean(offer.worth?.yes_ahead) && !await wasSent(offer);
   if (switches.on('replacements') && isOn()) {
     for (const { reservation, option } of (await reservations().waitingFor(offer.id)).filter((one) => one.reservation.status === 'open')) {
       try {
@@ -222,6 +251,7 @@ async function homeLeft(offerId) {
         if (!await stillTogether(offer, request, [...members, { reservation }])) continue; // eslint-disable-line no-await-in-loop, no-continue
         const theirs = await reservations().assign(reservation, option, offer.confirm_by); // eslint-disable-line no-await-in-loop -- the first that can
         replaced = true;
+        if (untold) break;
         const name = (await store.crewFacts([offer.business_user_id])).get(String(offer.business_user_id))?.name || 'The crew'; // eslint-disable-line no-await-in-loop
         await notices().reservationAssigned(request, theirs, offer, name).catch(() => {}); // eslint-disable-line no-await-in-loop
         break;
@@ -232,6 +262,7 @@ async function homeLeft(offerId) {
     if (replaced) members = await membersOf(offer);
   }
   await store.addEvent({ day: request, actorRole: 'system', kind: KINDS.changed, data: { offer_id: offer.id, replaced }, visibleTo: 'operator' });
+  if (untold) return;
   if (!members.length) {
     await over(offer, request, 'left');
     return;
@@ -354,16 +385,14 @@ async function mustBeRead(offer, request, body = {}) {
 
 /** A group a server left behind: one that was never told to its crew is undone, and one with nobody in it any more is over. */
 async function settle(offer) {
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('kind', KINDS.sent).eq('data->>offer_id', String(offer.id)).gte('created_at', offer.chosen_at).limit(1);
-  if (error) throw store.unavailable('groups_sent', error);
+  const sent = await wasSent(offer);
   await withoutBlocked(offer);
   const members = await membersOf(offer);
-  if (data.length) {
+  if (sent) {
     if (!members.length) await over(offer, await store.getDay(offer.request_id, { kind: 'request' }), 'left');
     return;
   }
-  for (const { reservation } of members) await reservations().back(reservation, ['assigned']); // eslint-disable-line no-await-in-loop -- eight at most
-  await offers().move(offer, ['chosen'], { status: 'pending', pooled: false, chosen_at: null, confirm_by: null });
+  await undo(offer, members.map(({ reservation }) => reservation));
 }
 /** Goes on where a server stopped, and asks crews whose offers have their homes by now, also in the morning after a night. */
 async function run(now = new Date()) {
@@ -385,4 +414,4 @@ async function run(now = new Date()) {
   return result;
 }
 
-module.exports = { stillTogether, isOn, isStaffed, runningFrom, isGroup, sumOf, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };
+module.exports = { stillTogether, isOn, isStaffed, mayHear, stillAsked, onlyAgreed, runningFrom, isGroup, sumOf, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };

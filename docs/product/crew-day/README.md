@@ -207,8 +207,10 @@ allow it too.
     only that the crew confirmed (`yesAhead.js`).
     The same yes can let homes reserve at once, off behind a switch of its own (`instant`) and only on an offer that comes for one home too.
     The home reads before its tap: "If the crew's calendar is free, you're booked right away. If it isn't, or we can't tell, the crew is
-    asked first." Only a tap that agreed to this opens the day, at any hour, with the calendar read in that tap. At night nobody is woken:
-    what can't open then goes to the crew in the morning.
+    asked first." Only a tap that agreed to this opens the day, at any hour, with the calendar read in that tap. It reads so only while
+    the crew can still be asked before the offer and the day run out. Homes that reserved that offer before come along when they agreed to
+    exactly its words and price. From 8 PM to 8 AM only the home that tapped hears at once: the other homes, the street and the crew hear
+    from 8 AM on, once, and the crew's page shows the day at once. What can't open at night goes to the crew in the morning.
 
 ## Packages
 

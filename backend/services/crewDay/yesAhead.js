@@ -4,13 +4,14 @@
  * A crew's yes given beforehand to one offer of its own on a street's pool (docs/product/crew-day/README.md). Two kinds, each off behind its own switch, and never in the pilot:
  *
  *   CREW_DAY_ACCEPTS_ITSELF=on   once the homes it needs have reserved, from 8 AM to 6 PM
- *   CREW_DAY_INSTANT=on          `at_once`: in a home's own tap, at any hour, on a day that comes in any case. The clock never opens one by it
+ *   CREW_DAY_INSTANT=on          `at_once`: in a home's own tap, at any hour, on a day that comes in any case. The clock never opens one by it.
+ *                                Opened at `night`, only that home hears at once: the clock tells the others and the crew from 8 AM on, once
  *
  *  - It only presses the crew's own button, offers.confirm, once for a group, with exactly the homes that stand in it then. Every check of a tap is made there, and nothing is decided, closed, booked or released here.
  *  - The day takes no more homes than the yes named, also those that book later. The crew can raise that itself, as on any day.
  *  - It belongs to what was on the screen when it was said (`seen`): another date, work, price, number or crew, whoever changed it, and it is over. It is never carried to another offer.
  *  - Anything that isn't known means that the crew is asked as always: no calendar, one that doesn't answer, a right that can't be read.
- *  - It stands in the offer's own `worth.yes_ahead`: { id, by, at, seen, more, most_homes, calendars, used, opened, told, at_once }. Homes never read of it, but for `at_once`: what their tap does (HOME_TEXT), and that is part of their yes. `opened` is written in the very step that opens the offer by it, so a day that
+ *  - It stands in the offer's own `worth.yes_ahead`: { id, by, at, seen, more, most_homes, calendars, used, opened, night, told, at_once }. Homes never read of it, but for `at_once`: what their tap does (HOME_TEXT), and that is part of their yes. `opened` is written in the very step that opens the offer by it, so a day that
  *    somebody tapped open is never told as one that opened by itself, and the clock finishes what a server that stopped left undone.
  */
 
@@ -60,8 +61,11 @@ async function moreOf(offer, request) {
     .map(async (option) => (await require('./money').shareOf({ business_user_id: offer.business_user_id }, option.price_cents, rules.taxInside(option.price_cents, offer.tax_rate_bp))).net_cents));
   return hashOf([left, await require('./teams').groupArea(offer, request)]);
 }
-/** Whether a home's tap may open this very day at once. */
-const atOnce = (offer, request) => Boolean(yesOf(offer)?.at_once) && on(true) && offers().standing(offer) === 'pending' && offer.commitment !== 'conditional' && yesOf(offer).seen === versionOf(offer, request) && !Object.hasOwn(offer.worth, 'min_proceeds_cents');
+/** Whether a home's tap may open this very day at once, and its crew can still be asked where it doesn't: both are what the home reads. */
+const atOnce = async (offer, request, now = new Date()) => mayOpen(offer, request) && await tripGroups().stillAsked(offer, request, now) === true;
+const mayOpen = (offer, request) => Boolean(yesOf(offer)?.at_once) && on(true) && offers().standing(offer) === 'pending' && offer.commitment !== 'conditional' && yesOf(offer).seen === versionOf(offer, request) && !Object.hasOwn(offer.worth, 'min_proceeds_cents');
+/** Opened at night, and only the home that did it knows so far. */
+const waits = (offer, timezone) => Boolean(yesOf(offer)?.night) && !yesOf(offer).told && !tripGroups().mayHear(new Date(), timezone);
 const without = ({ yes_ahead: _gone, ...worth }) => worth;
 const pressing = (yes) => Boolean(yes?.used) && Date.now() - Date.parse(yes.used) < PRESS_MS;
 /** The calendars that say something about this trip, each with the mark of that connection: one that went and came back has another. */
@@ -93,6 +97,7 @@ async function over(offer, request, yes = yesOf(offer)) {
 
 // ── What the crew reads, says and takes back ───────────────────
 
+const AT_ONCE = 'Homes can reserve this at once while your calendar is free. You hear it at once, at night from 8 AM.';
 const mayAtOnce = (offer) => on(true) && offer.commitment !== 'conditional';
 /** For a crew's list and its calendar page: Map of offer id → { yes_ahead } for each of its offers that has such a yes or could get one. `given`: null, or who said it and for how many homes. */
 async function forCrew(list, requestOf) {
@@ -112,9 +117,10 @@ async function forCrew(list, requestOf) {
     out.set(String(offer.id), { yes_ahead: {
       version: versionOf(offer, request), least_homes: needsOf(offer), most_homes: offer.capacity,
       given: yes ? { by_name: names.get(String(yes.by)) || 'Somebody on your team', at_text: rules.formatDeadline(yes.at, request.timezone), most_homes: yes.most_homes, stands, ...(yes.at_once ? { at_once: true } : {}) } : null,
-      text: !yes && !on() ? 'Homes can reserve this at once while your calendar is free. You hear it at once.' : !yes ? `Say yes now, and this day opens by itself once ${needsOf(offer) > 1 ? `${count(needsOf(offer))} have` : 'a home has'} reserved and your calendar is free. You hear it at once.`
-        : stands && yes.at_once ? 'A home that reserves this opens the day at once while your calendar is free. Otherwise we ask you.'
+      text: !yes && !on() ? AT_ONCE : !yes ? `Say yes now, and this day opens by itself once ${needsOf(offer) > 1 ? `${count(needsOf(offer))} have` : 'a home has'} reserved and your calendar is free. You hear it at once.`
+        : stands && yes.at_once ? 'A home that reserves this opens the day at once while your calendar is free. Otherwise we ask you. You hear it at once, at night from 8 AM.'
         : stands ? `This day opens by itself with ${yes.most_homes === needsOf(offer) ? count(yes.most_homes) : `${needsOf(offer)} to ${count(yes.most_homes)}`} while your calendar is free. Otherwise we ask you.` : 'This yes doesn\'t count any more. We ask you.',
+      ...(opens.at_once ? { at_once_text: AT_ONCE } : {}),
       can: { say: open && on(), take_back: Boolean(yes), ...opens },
     } });
   }
@@ -173,9 +179,15 @@ async function takeBack(offerId, userId) {
 
 // ── When a group is ready ──────────────────────────────────────
 
+/** Whether this crew is being asked about another offer on that date. Its own yes there is still to come, and at night nothing may take that from its homes. */
+async function askedElsewhere(offer) {
+  const { data, error } = await supabaseAdmin.from(TABLE).select('id').eq('business_user_id', offer.business_user_id).eq('service_date', offer.service_date).eq('status', 'chosen').neq('id', offer.id).gt('confirm_by', nowIso()).limit(1);
+  if (error) throw store.unavailable('yes_ahead_elsewhere', error);
+  return data.length > 0;
+}
 /** One server and one try for this group: whoever took the yes back before this is the first. */
 async function claim(offer, yes) {
-  const { data, error } = await supabaseAdmin.from(TABLE).update({ worth: { ...offer.worth, yes_ahead: { ...yes, used: nowIso(), opened: undefined, told: undefined } }, updated_at: nowIso() }).eq('id', offer.id).eq('status', 'chosen').eq('updated_at', offer.updated_at).eq(MINE, yes.id)
+  const { data, error } = await supabaseAdmin.from(TABLE).update({ worth: { ...offer.worth, yes_ahead: { ...yes, used: nowIso(), opened: undefined, night: undefined, told: undefined } }, updated_at: nowIso() }).eq('id', offer.id).eq('status', 'chosen').eq('updated_at', offer.updated_at).eq(MINE, yes.id)
     .or(`${USED}.is.null,${USED}.lt.${new Date(Date.now() - PRESS_MS).toISOString()}`).select('*').maybeSingle();
   if (error) throw store.unavailable('yes_ahead_claim', error);
   return data;
@@ -208,11 +220,14 @@ async function press(offer, request, now = new Date(), tapped = null) {
     if (!(await store.readiness(offer.business_user_id)).documents_verified) return no('documents');
     if (!await calendars.readAnew(await offers().dayThatGoes(offer, request))) return no('calendar_unread');
     if (late()) return no('night');
+    const night = !tripGroups().mayHear(at(), request.timezone);
+    if (night && await askedElsewhere(offer)) return no('asked_elsewhere');
     mine = await claim(offer, yes);
     if (!mine) return no('claimed');
+    await tripGroups().onlyAgreed(mine);
     const group = await tripGroups().view(mine, request);
     if (group.state !== 'checking' || group.waits_for_pantopus || group.stops < needsOf(mine) || group.stops > yes.most_homes) { await unclaim(mine.id, yes); return no('homes'); }
-    const dayId = await offers().confirm(mine.id, yes.by, { version: group.version, stops: group.stops, total_cents: group.total_cents }, { ahead: yesOf(mine) });
+    const dayId = await offers().confirm(mine.id, yes.by, { version: group.version, stops: group.stops, total_cents: group.total_cents }, { ahead: yesOf(mine), tapped: tapped?.id, night });
     await tell(mine.id, request, group.stops);
     return dayId;
   } catch (err) {
@@ -223,12 +238,12 @@ async function press(offer, request, now = new Date(), tapped = null) {
     return no(err.code || err.message);
   }
 }
-/** The crew hears that its day opened by itself, once (the notice's own key), and that is written down. Nothing while the day isn't open to homes, or wasn't opened by this yes. */
+/** The crew hears that its day opened by itself, once (the notice's own key), and that is written down. Nothing while the day isn't open to homes, wasn't opened by this yes, or opened at night. */
 async function tell(offerId, request, homes = null) {
   try {
     const offer = await offers().load(offerId);
     const yes = yesOf(offer);
-    if (offer?.status !== 'opened' || !offer.crew_day_id || !yes?.opened || yes.told) return;
+    if (offer?.status !== 'opened' || !offer.crew_day_id || !yes?.opened || yes.told || waits(offer, request.timezone)) return;
     const day = await store.getDay(offer.crew_day_id, { kind: 'offer' });
     if (day && NOT_YET.includes(day.status)) return;
     if (day && day.status !== 'cancelled') {
@@ -238,10 +253,15 @@ async function tell(offerId, request, homes = null) {
     await offers().move(offer, ['opened'], { worth: { ...offer.worth, yes_ahead: { ...yes, told: nowIso() } } }, (q) => q.eq(MINE, yes.id));
   } catch (err) { logger.warn('crewDay.yes_ahead_untold', { offerId, error: err.message }); }
 }
-/** What a server that stopped right after the opening left undone: the record of whose yes it was, and the crew's notice. */
+/** In the morning after: the homes that came along, and the street, hear what they hear after a crew's own yes. Each notice has its own key, so nobody hears it twice, and the home that tapped not again. */
+async function tellMorning(offer, request, day) {
+  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)) || [];
+  for (const home of homes.filter((b) => b.reservation_id && rules.COMMITTED.includes(b.status))) await require('./notices').reservationVisit(day, home, { id: home.reservation_id }); // eslint-disable-line no-await-in-loop -- one day's homes
+  if (day.status === 'open') await offers().tellPool(offer, request, day);
+}
+/** What is still to do after an opening: the record of whose yes it was, where a server stopped, and the notices of a night. */
 async function finishOpened() {
-  const { data, error } = await supabaseAdmin.from(TABLE).select('*').eq('status', 'opened').not('crew_day_id', 'is', null).not(OPENED, 'is', null).is(TOLD, null).lt('updated_at', new Date(Date.now() - PRESS_MS).toISOString()).limit(50);
-  if (error) throw store.unavailable('yes_ahead_opened', error);
+  const data = await require('./clock').everyRow(() => supabaseAdmin.from(TABLE).select('*').eq('status', 'opened').not('crew_day_id', 'is', null).not(OPENED, 'is', null).is(TOLD, null).lt('updated_at', new Date(Date.now() - PRESS_MS).toISOString()), 'yes_ahead_opened');
   for (const offer of data) {
     /* eslint-disable no-await-in-loop -- hardly ever one */
     try {
@@ -250,6 +270,8 @@ async function finishOpened() {
       const { data: said, error: unread } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('kind', 'offer_opened').eq('data->>offer_id', String(offer.id)).eq('data->>crew_day_id', String(day.id)).limit(1);
       if (unread) throw store.unavailable('yes_ahead_record', unread);
       if (!said.length) await offers().finish(offer, request, day, yesOf(offer));
+      if (waits(offer, request.timezone)) continue;
+      if (yesOf(offer).night && day.status !== 'cancelled') await tellMorning(offer, request, day);
       await tell(offer.id, request);
     } catch (err) { logger.warn('crewDay.yes_ahead_later', { offerId: offer.id, error: err.message }); }
     /* eslint-enable no-await-in-loop */
@@ -279,4 +301,4 @@ async function run() {
   return { yes_ahead_ended: ended };
 }
 
-module.exports = { HOME_TEXT, on, atOnce, forCrew, say, takeBack, press, run, versionOf };
+module.exports = { HOME_TEXT, on, atOnce, waits, forCrew, say, takeBack, press, run, versionOf };

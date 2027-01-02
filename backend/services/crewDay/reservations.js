@@ -102,7 +102,10 @@ async function about(requestId, userId) {
   const askedOf = new Map(street.map((one) => [String(one.id), one]));
   const list = [...rows].flatMap(([id, some]) => some.filter((offer) => !blocks.has(userId, offer.business_user_id)).map((offer) => ({ offer, asked: askedOf.get(String(id)) })));
   const [facts, paid, places] = await Promise.all([store.crewFacts(list.map(({ offer }) => offer.business_user_id)), require('./paidRoutes').view('household'), placesOf(list.map(({ offer }) => offer))]);
-  return { request, homes, list, facts, paid, places };
+  const once = new Set();
+  // What can't be read is no promise.
+  for (const { offer, asked } of list) if (await yesAhead().atOnce(offer, asked).catch(() => false)) once.add(String(offer.id)); // eslint-disable-line no-await-in-loop -- the few that have such a yes
+  return { request, homes, list, facts, paid, places, once };
 }
 
 /** The alternatives a home's newest yes is about. One of an older yes, left by a change that was cut in half, is none. */
@@ -181,7 +184,7 @@ async function view(requestId, userId, homeId = null) {
     const yes = (yeses.get(String(offer.id)) || []).find((row) => row.address_key === home.address_key && String(row.user_id) === String(userId));
     return { offer_id: offer.id, crew: store.publicCrew(facts.get(String(offer.business_user_id))), service_date: offer.service_date, date_text: rules.formatDay(offer.service_date, { long: true }), window_text: rules.formatWindow(offer.window_start, offer.window_end), needs_text: needsText(offer), ...rainFor(offer),
       options: forHome(offer, home, asked.service).map((option) => ({ option_id: option.id, label: option.label, price_cents: option.price_cents, tax_cents: rules.taxInside(option.price_cents, offer.tax_rate_bp), suggested: option.id === suits })), add_ons: offer.add_ons || [],
-      works: yes ? { yes: true, first: yes.first_choice } : null, can: { reserve: !why }, why, ...(!why && yesAhead().atOnce(offer, asked) ? { at_once_text: yesAhead().HOME_TEXT } : {}) };
+      works: yes ? { yes: true, first: yes.first_choice } : null, can: { reserve: !why }, why, ...(!why && found.once.has(String(offer.id)) ? { at_once_text: yesAhead().HOME_TEXT } : {}) };
   });
   const could = shown.filter((one) => one.can.reserve).length;
   const taken = mine && mine.status !== 'ended';
@@ -240,8 +243,7 @@ function parse(found, body = {}, kept = new Set()) {
     return { offer_id: row.offer.id, crew_name: name, date: row.offer.service_date, when_text: whenText(row.offer), ...rainFor(row.offer), option_id: quote.option_id, add_on_ids: quote.add_on_ids, line_items: quote.line_items, price_cents: quote.price_cents, tax_cents: quote.tax_cents, first: one.first === true, consent_text: wordsFor(row.offer, name, quote) };
   });
   // One yes stands for all of it, as when a home reserves an open day: the card, the frame, and that it may arrange this work there.
-  const only = found.list.find(({ offer }) => String(offer.id) === String(alternatives[0].offer_id));
-  const atOnce = mode === 'this_crew' && yesAhead().atOnce(only.offer, only.asked);
+  const atOnce = mode === 'this_crew' && found.once.has(String(alternatives[0].offer_id));
   const consent = [PERMISSION(), FRAME[mode], ...(atOnce ? [yesAhead().HOME_TEXT] : []), FREE].join(' ');
   const version = crypto.createHash('sha256').update(JSON.stringify([mode, String(home.home_id), consent, alternatives.map((one) => [one.offer_id, one.option_id, one.add_on_ids, one.price_cents, one.first, one.consent_text, one.rain_text])])).digest('hex').slice(0, 16);
   return { mode, home, consent_text: consent, alternatives, version, at_once: atOnce };
@@ -684,9 +686,9 @@ async function assign(reservation, option, until = null) {
   if (!data) throw refuse('CHANGED', 'This reservation just changed.');
   return data;
 }
-/** Waiting again, and nothing more. Null when it changed meanwhile. */
-async function back(reservation, from) {
-  const { data, error } = await supabaseAdmin.from('CrewDayReservation').update({ status: 'open', assigned_option_id: null, assigned_at: null, protected_until: null, updated_at: nowIso() }).eq('id', reservation.id).in('status', from).select('*, options:CrewDayReservationOption!CrewDayReservationOption_reservation_id_fkey(*)').maybeSingle();
+/** Waiting again, and nothing more. Null when it changed meanwhile. `since`: only as long as it is in the trip it was given to then. */
+async function back(reservation, from, { since = null } = {}) {
+  const { data, error } = await (since ? (q) => q.eq('assigned_at', since) : (q) => q)(supabaseAdmin.from('CrewDayReservation').update({ status: 'open', assigned_option_id: null, assigned_at: null, protected_until: null, updated_at: nowIso() }).eq('id', reservation.id).in('status', from)).select('*, options:CrewDayReservationOption!CrewDayReservationOption_reservation_id_fkey(*)').maybeSingle();
   if (error) throw failed(error, 'reservation_release');
   return data;
 }
@@ -762,8 +764,19 @@ async function noteVisit(reservation) {
   if (error) throw failed(error, 'reservation_visit');
   return Boolean(data);
 }
-/** One home that is in the trip gets its visit on the open day. Answers it, or null when it couldn't be. */
-async function toVisit(reservation, option, offer, day) {
+/** Whether this is still exactly what its home agreed to: the same words and the same price. */
+async function agreedTo(offer, option) {
+  const facts = await store.crewFacts([offer.business_user_id]);
+  try {
+    const quote = quoteOf(offer, option.option_id, option.add_on_ids || []);
+    return quote.price_cents === option.price_cents && (quote.tax_cents || 0) === (option.tax_cents || 0) && wordsFor(offer, nameOf(facts, offer), quote) === option.consent_text;
+  } catch (err) {
+    if (err instanceof CrewDayError) return false;
+    throw err;
+  }
+}
+/** One home that is in the trip gets its visit on the open day. Answers it, or null when it couldn't be. `tell` false: it hears in the morning (./yesAhead.js). */
+async function toVisit(reservation, option, offer, day, { tell = true } = {}) {
   const who = { userId: reservation.user_id };
   const begun = `reservation:${reservation.id}:${option.id}`;
   // One that was begun for another of its days and never came to be is no visit, and would stand in the way of this one.
@@ -801,7 +814,7 @@ async function toVisit(reservation, option, offer, day) {
     return null;
   }
   // As the day is now: with this home it may have become sure.
-  await notices().reservationVisit(await store.getDay(day.id).catch(() => null) || day, booking, reservation).catch(() => {});
+  if (tell) await notices().reservationVisit(await store.getDay(day.id).catch(() => null) || day, booking, reservation).catch(() => {});
   return booking;
 }
 
@@ -821,11 +834,13 @@ async function waitingFor(offerId) {
 const WHY = { DAY_FULL: (name) => `${name}'s day filled up before it was your turn.`, PAID_ROUTES_PAUSED: (name, date) => `${name} on ${date} couldn't take another home.` };
 /**
  * The crew's day is open: its homes become visits, those of its group first, then whoever else reserved it, while there are places. Answers how many.
- * It may be called again after a crash and goes on where it stopped.
+ * It may be called again after a crash and goes on where it stopped. `tapped`: the home that opened it in its own tap, which hears at once also at night.
  */
-async function takeAll(offer, day) {
+async function takeAll(offer, day, { tapped = null } = {}) {
   if (!offer?.crew_day_id || !day) return 0;
   let taken = 0;
+  const waits = yesAhead().waits(offer, day.timezone);
+  const byItself = Boolean(offer.worth?.yes_ahead?.opened);
   const facts = await store.crewFacts([offer.business_user_id]);
   const [name, date] = [nameOf(facts, offer), rules.formatDay(offer.service_date, { long: true })];
   for (const { reservation, option } of await waitingFor(offer.id)) {
@@ -842,15 +857,20 @@ async function takeAll(offer, day) {
         if (reservation.status === 'assigned') await release(reservation, { from: ['assigned'], tell: false, tried: [String(offer.id)], without: option.id });
         continue; // eslint-disable-line no-continue
       }
+      // The crew never looked at these homes: only who agreed to exactly this comes along.
+      if (byItself && !rules.COMMITTED.includes((await visitOf(reservation))?.status) && !await agreedTo(offer, option)) {
+        await release(reservation, { from: ['open', 'assigned'], tell: false, tried: [String(offer.id)], without: option.id });
+        continue; // eslint-disable-line no-continue
+      }
       if (reservation.status === 'open') theirs = await assign(reservation, option);
-      if (await toVisit(theirs, option, offer, day)) taken += 1;
+      if (await toVisit(theirs, option, offer, day, { tell: !waits || String(reservation.id) === String(tapped) })) taken += 1;
     } catch (err) {
       logger.warn('crewDay.reservation_no_visit', { reservationId: reservation.id, code: err.code, error: err.message });
       if (LEFT_TO_CLOCK.includes(err.code) || err.status >= 500) continue; // eslint-disable-line no-continue -- the clock tries again
       if (err.code === 'CARD_DECLINED') await cardFailed(theirs, ['assigned']).catch((again) => logger.warn('crewDay.reservation_not_ended', { reservationId: reservation.id, error: again.message }));
-      else if (theirs.status === 'assigned') await release(theirs, { from: ['assigned'], tried: [String(offer.id)], text: (WHY[err.code] || ((n, d) => `${n} on ${d} didn't work out.`))(name, date) }).catch((again) => logger.warn('crewDay.reservation_not_released', { reservationId: reservation.id, error: again.message }));
+      else if (theirs.status === 'assigned') await release(theirs, { from: ['assigned'], tried: [String(offer.id)], tell: !waits, text: (WHY[err.code] || ((n, d) => `${n} on ${d} didn't work out.`))(name, date) }).catch((again) => logger.warn('crewDay.reservation_not_released', { reservationId: reservation.id, error: again.message }));
       // It missed the last place: it waits for its other days, or hears at once that there is none.
-      else if (err.code === 'DAY_FULL') await endIfNoneLeft(reservation).catch((again) => logger.warn('crewDay.reservation_later', { reservationId: reservation.id, error: again.message }));
+      else if (err.code === 'DAY_FULL' && !waits) await endIfNoneLeft(reservation).catch((again) => logger.warn('crewDay.reservation_later', { reservationId: reservation.id, error: again.message }));
     }
     /* eslint-enable no-await-in-loop */
   }
@@ -962,6 +982,8 @@ async function run(now = Date.now()) {
         // Its yes, or a change of it, was cut in half and never sent again.
         if (await finish(one, 'unfinished', ['open'])) { result.reservations_ended += 1; const asked = await request(); if (asked) await notices().reservationEnded(asked, one, ...ENDED.unfinished).catch(() => {}); }
       } else if (one.status === 'open' && !one.options.some((o) => stand.get(String(o.id)).state === 'possible')) {
+        // Its day opened by itself at night, for others: it hears in the morning too.
+        if (one.options.some((o) => { const { offer, asked } = stand.get(String(o.id)); return offer && asked && yesAhead().waits(offer, asked.timezone); })) continue; // eslint-disable-line no-continue
         await endAsUnable(one, await request());
         result.reservations_ended += 1;
       } else if (one.status === 'open' && one.consent_at <= at(SOON_DAYS)) {
@@ -979,7 +1001,9 @@ async function run(now = Date.now()) {
         if (offer?.status === 'opened' && day && bookings().isTaking(day)) await takeAll(offer, day);
         // Its crew has said yes and the day is being opened this very moment. Should that fail, the offer goes back to its crew (./offers.js, run).
         else if (offer?.status === 'opened' && (!day || ['draft', 'pending_review'].includes(day.status))) continue; // eslint-disable-line no-continue
-        else if (!offer || !['pending', 'chosen'].includes(offers().standing(offer))) await release(one, { from: ['assigned'], text: 'That day can\'t take place.' });
+        // A server stopped while it put a group back (./tripGroups.js, undo).
+        else if (offer && offers().standing(offer) === 'pending') await back(one, ['assigned'], { since: one.assigned_at });
+        else if (!offer || offers().standing(offer) !== 'chosen') await release(one, { from: ['assigned'], text: 'That day can\'t take place.' });
       }
     } catch (err) {
       logger.warn('crewDay.reservation_later', { reservationId: one.id, error: err.message });
@@ -989,4 +1013,4 @@ async function run(now = Date.now()) {
   return result;
 }
 
-module.exports = { MOST, KEPT_DAYS, GONE_DAYS, isOn, view, preview, cardSetup, make, change, numbered, settle, leave, forPage, mustStillFit, bandsFor, waitingFor, assign, back, protect, fill, release, takeAll, visitEnded, bookedElsewhere, theirsIs, leftStreet, forgetPerson, run };
+module.exports = { MOST, KEPT_DAYS, GONE_DAYS, isOn, view, preview, cardSetup, make, change, numbered, settle, leave, forPage, mustStillFit, bandsFor, waitingFor, agreedTo, assign, back, protect, fill, release, takeAll, visitEnded, bookedElsewhere, theirsIs, leftStreet, forgetPerson, run };
