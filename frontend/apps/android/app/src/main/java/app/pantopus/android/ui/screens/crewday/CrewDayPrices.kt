@@ -79,7 +79,7 @@ internal val TOTAL_UNKNOWN =
 /** What the server says of a tax it can't tell; null from an older server, whose own sentence stays. A new reason is the first of them. */
 internal val NetworkError.taxTrouble: CrewDayPriceTrouble?
     get() {
-        val reason = crewDayReason.takeIf { crewDayCode == "TAX_NOT_KNOWN" && it != "CHANGED" } ?: return null
+        val reason = crewDayReason.takeIf { crewDayCode == "TAX_NOT_KNOWN" } ?: return null
         return when (reason) {
             "DATE_NOT_COVERED" -> TOTAL_UNKNOWN.copy(body = "The sales tax for this date isn't known yet. Nothing was charged.")
             // The address as the lookup wrote it isn't in the answer yet, so a corrected one is looked at as well.
@@ -89,7 +89,7 @@ internal val NetworkError.taxTrouble: CrewDayPriceTrouble?
                     "We can't tell which sales tax applies at this address. Check the street, unit and ZIP code.",
                     CrewDayPriceTrouble.Way.FixAddress,
                 )
-            "UNAVAILABLE" ->
+            "UNAVAILABLE", "CHANGED" ->
                 CrewDayPriceTrouble(
                     "We couldn't check your total",
                     "Something didn't answer on our side. Nothing was charged. Try again in a few minutes.",

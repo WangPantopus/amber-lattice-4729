@@ -1286,7 +1286,11 @@ class CrewDayDebitBody(
 }
 
 @JsonClass(generateAdapter = true)
-data class CrewDayCardDeviceBody(val device: Map<String, String>? = null)
+data class CrewDayCardDeviceBody(
+    val device: Map<String, String>? = null,
+    /** With the tax on top: the price that was read. Without it the server opens no card form. */
+    @Json(name = "package_revision") val packageRevision: String? = null,
+)
 
 @JsonClass(generateAdapter = true)
 data class CrewDayPayWithDto(

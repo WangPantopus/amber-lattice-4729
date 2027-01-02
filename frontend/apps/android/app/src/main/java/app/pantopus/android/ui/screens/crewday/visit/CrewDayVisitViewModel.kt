@@ -1623,17 +1623,30 @@ class CrewDayVisitViewModel
                     }
                     val ready = wallet.ready()
                     if (!stillAsking(request)) return@launch
-                    val setup = repository.cardSetup(id, ready != null)
+                    val setup = repository.cardSetup(id, ready != null, request.revision())
                     if (!stillAsking(request)) return@launch
                     when (setup) {
                         is NetworkResult.Success -> offerForm(typed, CrewDayCardAsk.Form(setup.data, ready, button))
                         is NetworkResult.Failure -> {
                             pendingForm = null
                             working(null)
-                            refused(setup.error)
+                            noForm(setup.error, forTerms)
                         }
                     }
                 }
+        }
+
+        /** Only a price with its tax on top is named before its card. */
+        private fun CardRequest.revision(): String? =
+            kept.get<String>(PACKAGE_REVISION).takeIf { !forTerms && visit.quote?.taxAdded == true }
+
+        private suspend fun noForm(
+            error: NetworkError,
+            forTerms: Boolean,
+        ) {
+            val agreed = kept.get<Int>(TOTAL).takeIf { !forTerms }
+            refused(error)
+            if (agreed != null && priceRefused(error, agreed)) finish(CARD)
         }
 
         private fun offerForm(
@@ -1828,10 +1841,7 @@ class CrewDayVisitViewModel
             refresh()
             val lost = error.missingCardReply
             val now = visit ?: return
-            now.priceTrouble(error, agreed)?.let { trouble ->
-                forgetCard()
-                clearProblem()
-                _priceTrouble.value = trouble
+            if (priceRefused(error, agreed)) {
                 // With another price the sheet has closed already.
                 if (error.crewDayCode != QUOTE_CHANGED) finish(CARD)
                 return
@@ -1843,6 +1853,18 @@ class CrewDayVisitViewModel
                 clearProblem()
                 finish(CARD)
             }
+        }
+
+        /** The page says it under the visit's state, and the card that was given for that price is let go. */
+        private fun priceRefused(
+            error: NetworkError,
+            agreed: Int?,
+        ): Boolean {
+            val trouble = visit?.priceTrouble(error, agreed) ?: return false
+            forgetCard()
+            clearProblem()
+            _priceTrouble.value = trouble
+            return true
         }
 
         /** [isClosed]: whether the payment that was asked about is canceled by now; asked where the page ended without a yes. */

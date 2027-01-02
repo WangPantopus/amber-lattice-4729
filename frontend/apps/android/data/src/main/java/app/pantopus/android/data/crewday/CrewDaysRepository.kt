@@ -216,10 +216,12 @@ open class CrewDaysRepository
         open suspend fun cardSetup(
             id: String,
             googlePay: Boolean = false,
+            /** Only for a price with its tax on top. */
+            revision: String? = null,
         ): NetworkResult<CrewDayCardSetupDto> =
             crewDayCall {
                 val device = if (googlePay) mapOf("google_pay" to "now") else null
-                api.cardSetup(id, CrewDayCardDeviceBody(device))
+                api.cardSetup(id, CrewDayCardDeviceBody(device, revision))
             }
 
         /** Reserves with the card just saved, for exactly the total that was shown. */

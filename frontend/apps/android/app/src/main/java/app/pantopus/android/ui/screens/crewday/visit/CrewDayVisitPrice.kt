@@ -68,7 +68,7 @@ internal fun CrewDayVisitDto.priceTrouble(
     if (agreement != null) return null
     val code = error.crewDayCode
     val changed = code == "QUOTE_CHANGED" || (code == "TAX_NOT_KNOWN" && error.crewDayReason == "CHANGED")
-    return if (changed) agreed?.let(::totalChanged) else error.taxTrouble?.copy(about = quote)
+    return agreed?.takeIf { changed }?.let(::totalChanged) ?: error.taxTrouble?.copy(about = quote)
 }
 
 /** Null where only the revision is new: the total is the same, and nothing says that it changed. */
@@ -86,7 +86,8 @@ private fun CrewDayVisitDto.totalChanged(was: Int): CrewDayPriceTrouble? =
 /** What stands on the page now: a refusal until the price is another one, or a price that isn't whole. */
 internal fun CrewDayVisitDto.troubleNow(refused: CrewDayPriceTrouble?): CrewDayPriceTrouble? =
     when {
-        agreement != null -> null
+        // Without a quote the visit's own state says why, in the server's words.
+        agreement != null || quote == null -> null
         refused != null && refused.about == quote -> refused
         quote?.priced == false -> TOTAL_UNKNOWN
         else -> null
