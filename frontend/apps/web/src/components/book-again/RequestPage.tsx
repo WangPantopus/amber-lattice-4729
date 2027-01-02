@@ -240,7 +240,7 @@ function words(request: GigRequest, name: string): { tone: 'good' | 'info' | 'pl
       : { tone: 'plain', icon: Undo2, title: `${name} took ${helper ? 'this request' : 'the change'} back`, line: 'This request has ended. Nothing is booked.' };
     case 'ended': return { tone: 'plain', icon: Info, title: 'This request has ended', line: 'Nothing is booked.' };
     // A state this page doesn't know yet.
-    default: return { tone: 'plain', icon: Info, title: request.title, line: 'Reload this page to see the latest version.' };
+    default: return { tone: 'plain', icon: Info, title: request.title, line: 'Open the latest version of this page to see where it stands.' };
   }
 }
 
@@ -250,6 +250,7 @@ function Standing({ request, name, sending, problem, send }: { request: GigReque
   const helper = role === 'helper';
   const said = words(request, name);
   const over = ['declined', 'passed', 'no_answer', 'taken_back', 'ended'].includes(state);
+  const known = over || ['asked', 'suggested', 'booked'].includes(state);
   const choosing = state === 'suggested' && !helper && change;
   const day = change ? new Date(change.start).toLocaleDateString('en-US', { ...(zone ? { timeZone: zone } : {}), weekday: 'long' }) : '';
 
@@ -293,7 +294,8 @@ function Standing({ request, name, sending, problem, send }: { request: GigReque
         </>
       )}
       {state === 'asked' && <p className="text-[14px] leading-5 text-app-text-secondary">Nothing is booked until {name} says yes. If {name} can’t, you choose what’s next. It never becomes a public task by itself.</p>}
-      {can.includes('take_back') && (
+      {!known && <button type="button" onClick={() => window.location.reload()} className={`w-full sm:w-auto ${FILLED_BUTTON}`}>Open the latest version</button>}
+      {known && can.includes('take_back') && (
         <button type="button" onClick={() => void takeBack()} disabled={sending !== null} data-testid="request-take-back" className={`w-full sm:w-auto ${QUIET_BUTTON}`}>{sending === 'take_back' ? 'Taking it back…' : helper ? 'Take my change back' : 'Take back this request'}</button>
       )}
 
