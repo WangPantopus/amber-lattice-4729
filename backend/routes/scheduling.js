@@ -37,6 +37,7 @@ const bookingMetrics = require('../services/scheduling/bookingMetricsService');
 const myBookings = require('../services/scheduling/myBookings');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const packages = require('../services/scheduling/packageService');
+const businessResources = require('../services/scheduling/businessResources');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const { NOT_AN_UNPAID_COUNTER_ROW } = require('../services/businessMoney/invoices');
 const { readAllRows, readByIds } = require('../services/businessMoney/shared');
@@ -367,7 +368,12 @@ router.get('/event-types/:id', asyncHandler(async (req, res) => {
     supabaseAdmin.from('EventTypeAssignee').select('*').eq('event_type_id', et.id),
     supabaseAdmin.from('EventTypeQuestion').select('*').eq('event_type_id', et.id).order('sort_order'),
   ]);
-  res.json({ eventType: et, assignees: assignees || [], questions: questions || [] });
+  // What a business's service needs of its rooms and equipment (businessResources.js); left out when it can't be read.
+  const needs = et.owner_type === 'business' && schedulingOn() && !isVisitType(et)
+    ? await businessResources.readNeeds(et.owner_id, { eventTypeId: et.id, place: et.location_id, seats: et.assignment_mode === 'group' })
+      .catch((err) => { logger.warn('scheduling: what a service needs unread', { eventTypeId: et.id, error: err.message }); return null; })
+    : null;
+  res.json({ eventType: et, assignees: assignees || [], questions: questions || [], ...(needs ? { needs } : {}) });
 }));
 
 // Partial-update schema: every field optional, NO defaults (so omitted fields are left untouched).
@@ -427,6 +433,9 @@ router.put('/event-types/:id', validate(eventTypePatchSchema), asyncHandler(asyn
     if (!isBookedOnline(item)) {
       return res.status(409).json({ error: 'SERVICE_NOT_ACTIVE', message: item && item.status === 'active' ? 'Only a service, class or rental can be booked online.' : 'Publish this service first.' });
     }
+  }
+  if (et.owner_type === 'business' && body.assignment_mode === 'group' && et.assignment_mode !== 'group' && await businessResources.hasNeeds(et.owner_id, et.id)) {
+    return res.status(409).json({ error: 'NEEDS_A_RESOURCE', message: 'This service reserves a room or equipment, and a class with several places can’t yet. Take that off first.' });
   }
   if (body.durations && body.default_duration && !body.durations.includes(body.default_duration)) {
     body.durations.unshift(body.default_duration);
@@ -506,6 +515,59 @@ router.put('/event-types/:id/assignees', validate(assigneesSchema), asyncHandler
   const { data, error } = await supabaseAdmin.from('EventTypeAssignee').insert(rows).select('*');
   if (error) throw error;
   res.json({ assignees: data });
+}));
+
+/** Runs a change of a business's rooms and equipment; a refusal says why, and names the visits in the way. */
+const resourceChange = (run) => asyncHandler(async (req, res) => {
+  try {
+    res.json(await run(req));
+  } catch (err) {
+    if (!err.safe) throw err;
+    res.status(err.statusCode).json({ error: err.code, message: err.message, ...(err.visits ? { visits: err.visits } : {}) });
+  }
+});
+function requireBusiness(req, _res, next) {
+  next(req.scheduling.ownerType === 'business' ? undefined : Object.assign(new Error('Only a business has these.'), { statusCode: 400 }));
+}
+const resourceFields = {
+  owner_type: Joi.string().valid('business'),
+  owner_id: Joi.string(),
+  name: Joi.string().trim().min(1).max(60),
+  kind: Joi.string().valid(...businessResources.KINDS.map((kind) => kind.key)),
+  location_id: Joi.string().uuid(),
+  count: Joi.number().integer().min(1).max(businessResources.MAX_COUNT),
+};
+const businessResourceSchema = Joi.object({ ...resourceFields, name: resourceFields.name.required(), kind: resourceFields.kind.required() });
+const isId = (value) => !Joi.string().uuid().validate(value).error;
+const resourceId = (req) => {
+  if (!isId(req.params.rid)) throw Object.assign(new Error("That isn't on your list any more."), { statusCode: 404 });
+  return req.params.rid.toLowerCase();
+};
+
+/** A business's rooms, chairs and equipment: its team reads them, whoever edits its services changes them. */
+const resourceList = async (req) => businessResources.listResources(req.scheduling.ownerId, {
+  canChange: await canManageOwner('business', req.scheduling.ownerId, req.user.id, 'catalog'),
+});
+router.get('/business-resources', requireSchedulingOn, withOwner('view'), requireBusiness, resourceChange(resourceList));
+router.post('/business-resources', requireSchedulingOn, withOwner('catalog'), requireBusiness, validate(businessResourceSchema), resourceChange(async (req) => {
+  const id = await businessResources.saveResource({ businessId: req.scheduling.ownerId, actorUserId: req.user.id, body: req.body });
+  return { id, ...await resourceList(req) };
+}));
+router.put('/business-resources/:rid', requireSchedulingOn, withOwner('catalog'), requireBusiness, validate(Joi.object(resourceFields)), resourceChange(async (req) => {
+  const id = await businessResources.saveResource({ businessId: req.scheduling.ownerId, actorUserId: req.user.id, thingId: resourceId(req), body: req.body });
+  return { id, ...await resourceList(req) };
+}));
+router.delete('/business-resources/:rid', requireSchedulingOn, withOwner('catalog'), requireBusiness, resourceChange(async (req) => {
+  await businessResources.removeResource({ businessId: req.scheduling.ownerId, actorUserId: req.user.id, thingId: resourceId(req) });
+  return resourceList(req);
+}));
+
+const needsList = Joi.array().items(Joi.object({ id: Joi.string().uuid().lowercase().required(), count: Joi.number().integer().min(1).max(businessResources.MAX_COUNT).default(1) })).max(businessResources.MAX_NEEDS);
+router.put('/event-types/:id/needs', requireSchedulingOn, validate(Joi.object({ owner_type: Joi.string(), owner_id: Joi.string(), needs: needsList.required() })), resourceChange(async (req) => {
+  const et = await loadOwnedEventType(req, 'catalog');
+  if (et.owner_type !== 'business' || isVisitType(et)) throw Object.assign(new Error('Only a business’s service needs these.'), { statusCode: 400 });
+  await businessResources.setNeeds({ businessId: et.owner_id, actorUserId: req.user.id, service: et, needs: req.body.needs });
+  return { needs: await businessResources.readNeeds(et.owner_id, { eventTypeId: et.id, place: et.location_id, seats: et.assignment_mode === 'group' }) };
 }));
 
 const questionsSchema = Joi.object({
@@ -914,11 +976,13 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     const money = canReadMoney ? (await moneyShown([booking], 'business')).get(booking.id) || null : null;
     const payLink = canBill ? await payLinkFor(booking, money, null) : null;
     const [row] = await teamCalendar([booking], booking.owner_id, req.user.id);
+    // Whoever goes to it reads which room it is in; the rest of the team, only that the time is taken.
+    const held = row.service_name ? await heldBy(booking) : null;
     const level = canBill ? 'finance.manage' : canReadMoney ? 'finance.view' : 'view';
     await assertCanManageOwner('business', booking.owner_id, req.user.id, level);
     return res.json({
       booking: row, attendees: [], eventType: null,
-      where_text: row.where_text || null, service_name: row.service_name || null,
+      where_text: row.where_text || null, service_name: row.service_name || null, reserved_text: held,
       ...(canReadMoney ? { money, pay_link: payLink } : {}),
       actions: { ...bookingActions(booking, { canChange: false }), collect_balance: canBill && canCollect(booking, money), pay_link: Boolean(payLink) },
     });
@@ -949,9 +1013,10 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     business ? Promise.all([type, changing]).then(([eventType, canGive]) => (canGive ? bookingService.reassignCandidates(booking, eventType) : [])) : null,
   ]);
   const owed = money?.get(booking.id) || null;
-  const [payLink, team] = await Promise.all([
+  const [payLink, team, reserved] = await Promise.all([
     canBill ? payLinkFor(booking, owed, et?.name) : null,
     business && canChange ? teamPeople(booking, candidates) : null,
+    business ? heldBy(booking) : null,
   ]);
   const actions = business ? bookingActions(booking, { canChange, waiting: waiting.has(booking.id), others: candidates.length > 0 }) : null;
   const result = {
@@ -960,6 +1025,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
       money: owed,
       cancellation_payment: outcome ? paymentForBusiness(booking, await outcome, canChange) || null : null,
       ...described.get(booking.id),
+      reserved_text: reserved,
       actions: { ...actions, collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
       // What a pending one waits for, for a reader with no buttons too: its customer's payment, or the business's yes.
       waiting_for: booking.status === 'pending' ? (waiting.has(booking.id) ? 'payment' : 'approval') : null,
@@ -977,6 +1043,12 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
   }
   res.json(result);
 }));
+
+/** The rooms and equipment a business's booking holds, in words for its team; null for none, and when it can't be read. */
+const heldBy = (booking) => businessResources.heldText(booking.owner_id, booking.id).catch((err) => {
+  logger.warn('scheduling: what a booking holds unread', { bookingId: booking.id, error: err.message });
+  return null;
+});
 
 /**
  * For someone who runs a business's bookings: who one is with now (`assigned_member`, null when that is nobody on the
