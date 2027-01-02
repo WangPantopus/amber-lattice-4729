@@ -159,13 +159,13 @@ const waitsOnly = (delayed) => `${m(delayed.amount_cents)} waits.`;
  * field that is added above stays out until it is named too. Of how a visit goes it says only whether it is paid, and of money that waits or went
  * back only that: whether for a case, a bank or Pantopus is the home's affair. Of the keys the apps know, "paused" promises nothing. The apps' lists
  * need an `id` of its own for each home: this one is its letter's, and `homes_open: false` says that it opens nothing. Nobody else's answer has that field.
- * When money goes out follows the minute of the charge: here it is the day alone, at its start.
+ * When money goes out follows the minute of the charge: here `at` is the date alone.
  */
 const SUMS = ['label', 'basis_text', 'paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'net_cents', 'tax_cents', 'final', 'counted'];
 const SAID = ['Paid', 'Refunded', NO_PRICE];
 const only = (keys, from) => from && Object.fromEntries(keys.map((key) => [key, from[key]]));
 function sumsOnly(statement, timezone) {
-  const dayOf = (at) => at && DateTime.fromISO(at, { zone: timezone }).startOf('day').toUTC().toISO();
+  const dayOf = (at) => at && DateTime.fromISO(at, { zone: timezone }).toISODate();
   const { state, delayed } = statement;
   const waits = delayed && waitsOnly(delayed);
   // Where nothing else is sent or due, the day's own sentence (untilSettled) says what it waits for.
