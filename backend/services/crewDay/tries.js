@@ -141,9 +141,10 @@ const currentVisit = async (id, who) => (await require('./bookings').householdBo
 
 /** Whether a tap began after the bank had answered for all that was tried (`known_at`): what stands from before isn't its doing, and it ends without it. */
 const began = (b, line) => again.answered(b) && Boolean(line?.at) && Date.parse(line.at) > Date.parse(b.proposal.case.known_at);
+// A yes that waits for nothing but money on its way back asks nobody (./again.js, backFirst): what may be pressed meanwhile the visit itself says, and a charge turns back while it is (./money.js, mustLetGo).
 /** Whether something of this visit is still being asked, or will be by itself, besides the tap `line`. */
 const pending = (b, line = null, now = Date.now(), id = line?.try_id) => Boolean(money().claimLive(b.hold_claimed_at) || money().claimLive(b.charge_claimed_at) || b.proposal?.letting_go || b.proposal?.late_holds || b.proposal?.claim || b.extra?.claim
-  || (b.proposal?.try && b.proposal.try.id !== id) || again.silent(b) || (again.unanswered(b) && !began(b, line) && !again.backFirst(b))
+  || (b.proposal?.try && b.proposal.try.id !== id) || (!again.backFirst(b) && (again.silent(b) || (again.unanswered(b) && !began(b, line))))
   // Nothing was taken so far, but its hold stands, and it is taken once the report is closed: that tap isn't over.
   || (again.answered(b) && b.proposal.case.known_open === true && !began(b, line))
   || (b.status === 'done' && b.problem_status !== 'open' && (b.household_confirmed_at || (b.charge_due_at && Date.parse(b.charge_due_at) <= now))));

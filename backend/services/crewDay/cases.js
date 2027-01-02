@@ -508,6 +508,8 @@ async function view(booking, day, side, events, reader = {}) {
       ...(side === 'household' && open && offer.status === 'open' && offer.total_cents !== undefined && booking.status !== 'paid' ? { pay: again.words(booking, offer.total_cents, { accepting: true }) } : {}),
       ...(side === 'crew' && reader.seesMoney && offer.total_cents !== undefined ? { you_keep_cents: offer.total_cents ? await money.keeps(day, booking, offer.total_cents, offer.tax_cents) : 0 } : {}),
     } : null,
+    // Its own side asked for another look already; whose it was of the other side isn't said, and nothing of who of the crew did.
+    ...((side === 'household' || (side === 'crew' && reader.canEdit)) && now.appeals?.[side] ? { my_appeal: true } : {}),
     return: await visitView(visit),
     // One that was made and is over: to be read, never to be answered.
     last_return: await visitView(now.last_return),
