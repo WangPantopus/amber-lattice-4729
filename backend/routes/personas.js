@@ -1189,6 +1189,25 @@ function paidMembershipConflict(res) {
   });
 }
 
+// Ends what an ended membership may have left running at Stripe. False when Stripe refuses for good, or the creator's account isn't
+// known: then the row must stay. Throws when a new try can help (no answer, too many requests, or our own key).
+async function endEarlierSubscription(membership, persona) {
+  // 'canceled' is only written on Stripe's own word, or staff's.
+  if (!membership.stripe_subscription_id || membership.status === 'canceled') return true;
+  const lifecycle = require('../services/personaSubscriptionLifecycleService');
+  if (!await lifecycle.getStripeAccountId(persona.user_id)) return false;
+  try {
+    await lifecycle.cancelSubscriptionImmediately({ ...membership, persona });
+    return true;
+  } catch (err) {
+    if (err.statusCode >= 400 && err.statusCode < 500 && ![401, 409, 429].includes(err.statusCode)) {
+      logger.warn('personas.unfollow.subscription_refused', { membershipId: membership.id, errorCode: err.code || null });
+      return false;
+    }
+    throw err;
+  }
+}
+
 async function getAudienceIdentityForHandshake(req, res, {
   fanHandle,
   fanDisplayName,
@@ -1706,11 +1725,25 @@ router.delete('/:id/follow', verifyToken, personaFollowLimiter, async (req, res)
       return paidMembershipConflict(res);
     }
 
+    // An ended one may still run at Stripe (a block or a refund whose end there failed). Without its row nothing here would know.
+    let keepRow = false;
+    try {
+      keepRow = !(await endEarlierSubscription(existingMembership, persona));
+    } catch (err) {
+      logger.warn('personas.unfollow.subscription_not_ended', {
+        error: err.message, personaId: persona.id, userId: req.user.id,
+      });
+      return res.status(503).json({
+        code: 'membership_not_ended',
+        error: "We couldn't end your earlier membership yet. Please try again.",
+      });
+    }
+
     const existing = projectMembershipAsLegacyFollow(existingMembership);
-    const { error: deleteError } = await supabaseAdmin
-      .from('PersonaMembership')
-      .delete()
-      .eq('id', existingMembership.id);
+    const rows = supabaseAdmin.from('PersonaMembership');
+    const { error: deleteError } = await (keepRow
+      ? rows.update({ status: 'removed', updated_at: new Date().toISOString() })
+      : rows.delete()).eq('id', existingMembership.id);
 
     if (deleteError) {
       logger.error('personas.unfollow.delete_error', {
