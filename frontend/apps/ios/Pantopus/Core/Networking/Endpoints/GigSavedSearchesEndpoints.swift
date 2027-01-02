@@ -27,6 +27,12 @@ public enum GigSavedSearchesEndpoints {
         Endpoint(method: .post, path: "/api/gigs/saved-searches", body: body)
     }
 
+    /// `POST /api/gigs/saved-searches/several` — one alert for several kinds of work: all are saved, or none. Without
+    /// `previous` nothing is written, and the answer is each kind as it is now.
+    static func several(_ body: SeveralTaskSearchesBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/gigs/saved-searches/several", body: body)
+    }
+
     /// `PATCH /api/gigs/saved-searches/:id` — rename / toggle notify /
     /// adjust radius (≥ one field). Returns `{search}`. Route
     /// `backend/routes/gigSavedSearches.js:143`.
