@@ -1062,11 +1062,17 @@ async function letGo(booking) {
 
 /** What a home paid for extra work of a visit that is called off or isn't paid yet, and its bank gave back or a part of it: the visit names only the rest by then (lessOfIt), or nothing. */
 const wasBack = (b, bill) => (['cancelled', 'done', 'payment_failed'].includes(b.status) && b.invoice_id !== bill && b.proposal?.gave_back?.extras?.[bill]) || 0;
-/** Nothing of a visit that goes on is being paid right now, and no bill of it is open for another sum than `next`, as it will be, has left to pay. Or its home pays that sum, and what was won beside it. */
+/**
+ * Nothing of a visit that goes on is being paid right now: no claim, no other card or bank account, and the bank isn't taking its bill. One that only waits for its home's approval holds nothing up: for another sum
+ * than `next`, as the visit will be, has left to pay, it is never taken (mayCapture), and the next charge closes it and asks anew.
+ */
 async function nothingRuns(next) {
   if (next.status === 'cancelled') return true;
   if (next.charge_claimed_at || next.hold_claimed_at || again.firstOpen(next) || await require('./debits').underWay(next.id)) return false;
-  return !next.invoice_id || (await rail().readInvoice(next.invoice_id))?.total_cents === rules.basePart(next).price_cents;
+  const bill = next.invoice_id ? await rail().readInvoice(next.invoice_id) : null;
+  if (!bill || bill.total_cents === rules.basePart(next).price_cents) return true;
+  const payment = bill.payment_id ? await rail().readPayment(bill.payment_id) : null;
+  return bill.status !== 'paid' && (!payment || [...OVER, 'authorize_pending', 'authorized'].includes(payment.payment_status));
 }
 /**
  * That dispute was won later, so the money is with us again: the visit names all that isn't back now, as before the loss, and says no longer that it went back. Of a visit that is called off it goes back from
@@ -1130,14 +1136,14 @@ async function owedAfterWin(payment) {
 /** The payments of visits that we lost in a dispute and won later, less those that are back. */
 const wonLater = async () => (await clock.everyRow(() => supabaseAdmin.from('Payment').select('id, metadata, amount_total, refunded_amount, payment_status, dispute_status, dispute, stripe_payment_intent_id').eq('dispute_status', 'won').not('metadata->>crew_day_booking_id', 'is', null), 'extras_won'))
   .filter((p) => (p.refunded_amount || 0) < p.amount_total && require('../disputeDesk').wonLate(p.dispute));
-/** Those of them that only a person can give back, for staff's list: [{ booking, owed }], `owed` as owedAfterWin answers. One whose refund is on its way isn't there. */
+/** Those of them that only a person can give back, for staff's list, each visit once: [{ booking, owed }], `owed` as owedAfterWin answers for each of its payments. One whose refund is on its way isn't there. */
 async function wonForStaff() {
   const won = await wonLater();
   const { data, error } = await store.inParts([...new Set(won.map((p) => p.metadata.crew_day_booking_id))], 100, (some) => supabaseAdmin.from('CrewDayBooking').select('*').in('id', some));
   if (error) throw store.unavailable('won_visits', error);
-  const of = new Map(data.map((b) => [String(b.id), b]));
-  const left = won.filter((p) => of.has(String(p.metadata.crew_day_booking_id)) && leftToStaff(of.get(String(p.metadata.crew_day_booking_id)), p) > 0);
-  return (await Promise.all(left.map(async (p) => ({ booking: of.get(String(p.metadata.crew_day_booking_id)), owed: await owedAfterWin(p) })))).filter((one) => one.owed?.payment && !one.owed.how);
+  const left = (b) => won.filter((p) => String(p.metadata.crew_day_booking_id) === String(b.id) && leftToStaff(b, p) > 0);
+  const each = await Promise.all(data.map(async (booking) => ({ booking, owed: (await Promise.all(left(booking).map(owedAfterWin))).filter((one) => one?.payment && !one.how) })));
+  return each.filter((one) => one.owed.length);
 }
 /** How what was paid on this payment goes back to the home of a visit that is called off: { how, person, asks }. `asks`: no refund is on record yet, and the clock asks for it (runCharges, `over`). */
 async function howBack(payment) {

@@ -198,7 +198,7 @@ async function list(tab, { userId, find = null } = {}) {
       // Money the bank took, or doesn't speak about, before all the rest; each visit once.
       const first = new Set(lost.map((one) => String(one.booking.id)));
       const rest = (b) => !first.has(String(b.id));
-      return Promise.all([...lost.map(async (one) => { const day = dayOf.get(String(one.booking.crew_day_id)); return { ...await item(one.booking, day, null), payment_waits: one.owed ? { unanswered: true, since_text: null, text: disputeDesk.owedWords(one.owed) } : lostHolds.line(one, day) }; }),
+      return Promise.all([...lost.map(async (one) => { const day = dayOf.get(String(one.booking.crew_day_id)); return { ...await item(one.booking, day, null), payment_waits: one.owed ? { unanswered: true, since_text: null, text: one.owed.map((owed) => disputeDesk.owedWords(owed)).join(' ') } : lostHolds.line(one, day) }; }),
         ...risky.filter((one) => rest(one.booking)).map((one) => item(one.booking, one.day, one.proof)), ...unpaid.filter(rest).map((b) => item(b, dayOf.get(String(b.crew_day_id)), null))]);
     },
     requests: async () => {
