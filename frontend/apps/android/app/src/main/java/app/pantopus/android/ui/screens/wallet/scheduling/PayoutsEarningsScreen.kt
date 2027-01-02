@@ -548,7 +548,7 @@ private fun PayoutMethodSection(
                     WalletPayoutMethod(
                         bankLabel = "Bank account",
                         last4 = "••••",
-                        bodyText = "Instant payout · 1–3 min",
+                        bodyText = "Usually 2–3 business days",
                         warn = false,
                     ),
                 onManage = onOpenDashboard,
@@ -570,7 +570,9 @@ private fun WithdrawBar(
         AlertDialog(
             onDismissRequest = { showConfirm = false },
             title = { Text("Withdraw $${model.availableDisplay} to your bank?") },
-            text = { Text("Instant payout · funds arrive in 1–3 minutes.") },
+            text = {
+                Text("This goes out through Stripe. It usually reaches your bank in 2–3 business days. A first payout can take longer.")
+            },
             confirmButton = {
                 TextButton(onClick = {
                     showConfirm = false

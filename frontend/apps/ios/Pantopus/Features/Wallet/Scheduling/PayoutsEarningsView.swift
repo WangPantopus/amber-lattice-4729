@@ -63,7 +63,7 @@ struct PayoutsEarningsView: View {
             Button("Withdraw $\(model.availableDisplay)") { Task { await model.withdraw() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Instant payout · funds arrive in 1–3 minutes.")
+            Text("This goes out through Stripe. It usually reaches your bank in 2–3 business days. A first payout can take longer.")
         }
     }
 
@@ -328,7 +328,7 @@ extension PayoutsEarningsView {
                 method: WalletPayoutMethod(
                     bankLabel: "Bank account",
                     last4: "••••",
-                    bodyText: "Instant payout · 1–3 min",
+                    bodyText: "Usually 2–3 business days",
                     warn: false
                 ),
                 onManage: { Task { await model.openDashboard() } },
